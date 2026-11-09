@@ -15,5 +15,4 @@ app.autodiscover_tasks(
         "strava_integration",
         "mcp_server",
     ],
-    force=True,
 )
