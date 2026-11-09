@@ -69,8 +69,6 @@
     <link rel="micropub" href="{% url 'micropub-endpoint' %}">
     <link rel="webmention" href="{% url 'webmention-endpoint' %}">
 
-    {# Analytics beacon + admin bar script uses the visit-id meta tag #}
-    <meta name="visit-id" content="{{ request.visit_id }}">
     <script src="{% static 'js/webstead.js' %}"></script>
 
     {% with og_title=og_title|default:settings.title og_description=og_description|default:settings.tagline og_image=og_image|default:og_default_image og_url=og_url|default:request_url og_type=og_type|default:"website" og_image_alt=og_image_alt|default:settings.title %}
