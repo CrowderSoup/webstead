@@ -6,16 +6,20 @@ def get_client_ip(request):
         return xff.split(",")[0].strip()
     return request.META.get("REMOTE_ADDR")
 
+GEOLOCATION_TIMEOUT_SECONDS = 2
+
+
 def geolocate_ip(ip):
+    """Country/region/city from ipapi.co; empty when the service can't answer."""
     if not ip:
         return {}
     try:
-        r = requests.get(f"https://ipapi.co/{ip}/json/", timeout=0.5)
+        r = requests.get(f"https://ipapi.co/{ip}/json/", timeout=GEOLOCATION_TIMEOUT_SECONDS)
         data = r.json()
-        return {
-            "country": data.get("country_code"),
-            "region": data.get("region"),
-            "city": data.get("city"),
-        }
-    except Exception:
+    except (requests.RequestException, ValueError):
         return {}
+    return {
+        "country": data.get("country_code"),
+        "region": data.get("region"),
+        "city": data.get("city"),
+    }

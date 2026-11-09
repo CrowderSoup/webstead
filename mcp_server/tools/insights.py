@@ -1,20 +1,20 @@
 """Visit counts and imported Strava activities. Both are read-only."""
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import date
 
 from django.db.models import Count
-from django.db.models.functions import TruncDate
-from django.utils import timezone
 
+from analytics.models import Visit
+from analytics.reports import InvalidDateRange, daily_counts, date_range
 from blog import services
+from strava_integration.models import StravaAccount, StravaActivity
 
 from . import READ_ONLY, ToolError, tool
 
 # Issue #48 asks the admin for this clamp. The MCP tool does it now so a
 # wide or future range cannot scan the whole visits table.
 MAX_WINDOW_DAYS = 90
-DEFAULT_WINDOW_DAYS = 30
 DEFAULT_LIMIT = 20
 
 
@@ -27,49 +27,21 @@ def _parse_day(value, name):
         raise ToolError(f"{name} must be an ISO date (YYYY-MM-DD).") from None
 
 
-def _as_date(value):
-    if isinstance(value, datetime):
-        return value.date()
-    if isinstance(value, date):
-        return value
-    if isinstance(value, str):
-        return date.fromisoformat(value[:10])
-    return value
-
-
 def _range(arguments):
-    today = timezone.localdate()
-    notes = []
-    until = _parse_day(arguments["until"], "until") if arguments.get("until") else today
+    until = _parse_day(arguments["until"], "until") if arguments.get("until") else None
     since = _parse_day(arguments["since"], "since") if arguments.get("since") else None
-    moved_future = False
-    if until > today:
-        until = today
-        moved_future = True
-    if since is not None and since > today:
-        since = today
-        moved_future = True
-    if moved_future:
-        notes.append("Future dates were moved to today.")
-    if since is None:
-        since = until - timedelta(days=DEFAULT_WINDOW_DAYS - 1)
-    if since > until:
-        raise ToolError("since is after until.")
-    if (until - since).days + 1 > MAX_WINDOW_DAYS:
-        since = until - timedelta(days=MAX_WINDOW_DAYS - 1)
-        notes.append(f"The range was clamped to {MAX_WINDOW_DAYS} days.")
-    return since, until, notes
+    try:
+        return date_range(since, until, max_days=MAX_WINDOW_DAYS, clamp_future=True)
+    except InvalidDateRange as exc:
+        raise ToolError(str(exc)) from None
 
 
 def _groups(qs, group_by, since, until, limit):
     if group_by == "day":
-        rows = qs.annotate(day=TruncDate("started_at")).values("day").annotate(count=Count("id"))
-        counts = {_as_date(row["day"]): row["count"] for row in rows}
-        groups = []
-        current = since
-        while current <= until:
-            groups.append({"day": current.isoformat(), "count": counts.get(current, 0)})
-            current += timedelta(days=1)
+        groups = [
+            {"day": day.isoformat(), "count": count}
+            for day, count in daily_counts(qs, since, until)
+        ]
         return groups, False
 
     field = group_by
@@ -107,18 +79,14 @@ def _groups(qs, group_by, since, until, limit):
     annotations=READ_ONLY,
 )
 def analytics(ctx, arguments):
-    from analytics.models import Visit
-
-    since, until, notes = _range(arguments)
+    days = _range(arguments)
+    since, until, notes = days.since, days.until, days.notes
     group_by = arguments.get("group_by", "path")
     include_bots = bool(arguments.get("include_bots", False))
     limit = arguments.get("limit", DEFAULT_LIMIT)
-    visits = Visit.objects.filter(
-        started_at__date__gte=since,
-        started_at__date__lte=until,
-    ).exclude(path__startswith="/admin").exclude(path__startswith="/analytics")
+    visits = Visit.objects.tracked().between(since, until)
     if not include_bots:
-        visits = visits.filter(is_suspected_bot=False)
+        visits = visits.humans()
     groups, truncated = _groups(visits, group_by, since, until, limit)
     total = visits.count()
     bots = "Bots included." if include_bots else "Bots excluded."
@@ -158,8 +126,6 @@ def analytics(ctx, arguments):
     annotations=READ_ONLY,
 )
 def strava_recent(ctx, arguments):
-    from strava_integration.models import StravaAccount, StravaActivity
-
     limit = arguments.get("limit", DEFAULT_LIMIT)
     connected = StravaAccount.get_active() is not None
     rows = []
