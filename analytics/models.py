@@ -12,7 +12,6 @@ class Visit(models.Model):
     path = models.CharField(max_length=512)
     referrer = models.TextField(blank=True)
     started_at = models.DateTimeField(auto_now_add=True)
-    ended_at = models.DateTimeField(null=True, blank=True)
     duration_seconds = models.PositiveIntegerField(null=True, blank=True)
     country = models.CharField(max_length=2, blank=True)
     region = models.CharField(max_length=64, blank=True)
