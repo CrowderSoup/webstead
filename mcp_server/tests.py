@@ -1536,7 +1536,9 @@ class McpRequestLogRetentionTests(TestCase):
     def test_prune_deletes_logs_older_than_the_window(self):
         from django.conf import settings
 
-        from mcp_server.tasks import RETENTION_DAYS, prune_mcp_request_logs
+        from mcp_server.tasks import prune_mcp_request_logs
+
+        RETENTION_DAYS = McpRequestLog.RETENTION_DAYS
 
         fresh = McpRequestLog.objects.create(
             method="tools/call", tool="get_site", status=McpRequestLog.OK, http_status=200
