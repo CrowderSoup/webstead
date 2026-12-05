@@ -68,7 +68,7 @@ env:
     DB_NAME: blog
     DB_USER: blog
     DB_HOST: crowder-cloud-do-user-4979145-0.g.db.ondigitalocean.com
-    DB_PORT: "25060"
+    DB_PORT: "25061"  # PgBouncer pool (crowder-cloud docs/database-users.md)
     AWS_ACCESS_KEY_ID: DO801WGZZVCC4KXWACUK
     AWS_STORAGE_BUCKET_NAME: crowdersoup-blog
     AWS_S3_ENDPOINT_URL: https://sfo3.digitaloceanspaces.com
