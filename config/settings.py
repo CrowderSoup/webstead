@@ -77,6 +77,8 @@ STRAVA_CLIENT_SECRET = env("STRAVA_CLIENT_SECRET", default="")
 MCP_ENABLED = env.bool("MCP_ENABLED", default=False)
 MCP_RATE_LIMIT = env.int("MCP_RATE_LIMIT", default=60)  # tool calls per minute per token
 MCP_MAX_UPLOAD_BYTES = env.int("MCP_MAX_UPLOAD_BYTES", default=10 * 1024 * 1024)
+# Threads MCP token checks and tool calls run on (mcp_server/threads.py).
+MCP_THREADS = env.int("MCP_THREADS", default=4)
 
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 USE_X_FORWARDED_HOST = True

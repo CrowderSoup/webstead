@@ -13,7 +13,7 @@ service: blog
 image: crowdersoup/webstead
 
 # Startup (db wait, migrate, storage bootstrap, theme reconcile, collectstatic) takes
-# ~15s before gunicorn binds, so give the health check more room than the 30s default.
+# ~15s before uvicorn binds, so give the health check more room than the 30s default.
 deploy_timeout: 90
 
 servers:

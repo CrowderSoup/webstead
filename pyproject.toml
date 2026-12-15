@@ -24,8 +24,13 @@ dependencies = [
   "Mastodon.py>=1.8",
   "django-encrypted-model-fields>=0.6",
   "requests>=2.32.5",
+  "mcp>=2.3.0",
+  "uvicorn>=0.32",
 ]
 
 [dependency-groups]
-dev = ["django-debug-toolbar>=6.0.0"]
+dev = [
+    "django-debug-toolbar>=6.0.0",
+    "httpx>=0.28",
+]
 prod = ["gunicorn>=23.0.0"]

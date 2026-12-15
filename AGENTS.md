@@ -10,7 +10,8 @@
 
 ## Build, Test, and Development Commands
 
-- `uv run manage.py runserver` — start the local dev server.
+- `uv run manage.py runserver` — start the local dev server (Django only; it doesn't serve `/mcp`).
+- `uv run uvicorn config.asgi:application --reload` — serve the site the way production does, including the MCP server at `/mcp` (`mcp_server/server.py`, built on the MCP Python SDK).
 - `uv run manage.py migrate` — apply database migrations.
 - `uv run manage.py test` — run the Django test suite.
 - `uv run manage.py collectstatic` — gather static + theme assets for serving.

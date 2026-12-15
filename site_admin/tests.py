@@ -8,7 +8,7 @@ from unittest import mock
 from django.contrib.auth import get_user_model
 from django.contrib.messages import get_messages
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase
+from django.test import TestCase, TransactionTestCase
 from django.test.utils import override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -2500,7 +2500,9 @@ class SiteAdminPostRevisionTests(TestCase):
         )
 
 
-class SiteAdminPersonalTokenTests(TestCase):
+class SiteAdminPersonalTokenTests(TransactionTestCase):
+    # The minted token is checked on the MCP thread pool, which can't see a
+    # TestCase's open transaction.
     def setUp(self):
         super().setUp()
         self.staff = get_user_model().objects.create_user(
@@ -2530,11 +2532,12 @@ class SiteAdminPersonalTokenTests(TestCase):
         self.assertIsNotNone(token.expires_at)
         self.assertNotContains(self.client.get(self.url), raw)
 
-        mcp = lambda: self.client.post(
-            "/mcp",
-            data=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}),
-            content_type="application/json",
-            headers={"Authorization": f"Bearer {raw}"},
+        from mcp_server.tests import mcp_post
+
+        mcp = lambda: mcp_post(
+            {"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+            raw_token=raw,
+            headers={"MCP-Protocol-Version": "2025-11-25"},
         )
         self.assertEqual(mcp().status_code, 200)
         self.assertContains(self.client.get(self.url), "Claude Code")
