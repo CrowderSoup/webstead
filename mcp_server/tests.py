@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import json
 import tempfile
@@ -6,25 +7,88 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
-from django.test import TestCase, override_settings
+from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 
 from blog.models import Post
 from files.models import File
 from indieauth.tokens import mint_personal_token
-from mcp_server import protocol as p
 from mcp_server.models import McpRequestLog
 from mcp_server.resources import _DOCS
 
-MODERN = p.MODERN_VERSION
+import httpx
+
+MODERN = "2026-07-28"
+META_PROTOCOL_VERSION = "io.modelcontextprotocol/protocolVersion"
+META_CLIENT_INFO = "io.modelcontextprotocol/clientInfo"
+META_CLIENT_CAPABILITIES = "io.modelcontextprotocol/clientCapabilities"
+# Methods whose 2026-07-28 request must carry an Mcp-Name header, and the
+# params key it mirrors.
+NAMED_METHODS = {"tools/call": "name", "resources/read": "uri", "prompts/get": "name"}
+PARSE_ERROR = -32700
+INVALID_REQUEST = -32600
+METHOD_NOT_FOUND = -32601
+INVALID_PARAMS = -32602
+HEADER_MISMATCH = -32020
+UNSUPPORTED_PROTOCOL_VERSION = -32022
 # 1x1 transparent PNG
 PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
 )
 
 
+class McpResponse:
+    """An httpx response that reads like a Django test response."""
+
+    def __init__(self, response: httpx.Response):
+        self._response = response
+        self.status_code = response.status_code
+        self.content = response.content
+
+    def json(self):
+        return self._response.json()
+
+    def __getitem__(self, header):
+        return self._response.headers[header]
+
+    def __contains__(self, header):
+        return header in self._response.headers
+
+
+def mcp_request(method="POST", *, body=b"", headers=None, path="/mcp") -> McpResponse:
+    """One request to the ASGI app (config/asgi.py), the way uvicorn serves it."""
+    return McpResponse(asyncio.run(_mcp_request(method, path, body, headers or {})))
+
+
+async def _mcp_request(method, path, body, headers):
+    from config.asgi import build, make_mcp_app
+
+    mcp_app = make_mcp_app()
+    async with mcp_app.router.lifespan_context(mcp_app):
+        transport = httpx.ASGITransport(app=build(mcp_app))
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as http:
+            return await http.request(method, path, content=body, headers=headers)
+
+
+def mcp_post(body, *, raw_token=None, headers=None) -> McpResponse:
+    all_headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/json, text/event-stream",
+    }
+    if raw_token:
+        all_headers["Authorization"] = f"Bearer {raw_token}"
+    all_headers.update(headers or {})
+    data = body if isinstance(body, (bytes, str)) else json.dumps(body)
+    return mcp_request(
+        body=data.encode() if isinstance(data, str) else data,
+        headers={k: v for k, v in all_headers.items() if v is not None},
+    )
+
+
 @override_settings(MCP_ENABLED=True, MCP_RATE_LIMIT=60)
-class McpTestCase(TestCase):
+class McpTestCase(TransactionTestCase):
+    # Tools run on the MCP thread pool (mcp_server/threads.py), which can't
+    # see a TestCase's open transaction.
     scopes = ("read", "draft", "create", "update", "delete", "undelete", "media")
 
     def setUp(self):
@@ -45,24 +109,17 @@ class McpTestCase(TestCase):
         return mint_personal_token(self.user, name="test", scopes=scopes, me="http://testserver/", **kwargs)
 
     def post(self, body, *, raw_token=None, headers=None):
-        all_headers = {"Authorization": f"Bearer {raw_token or self.raw}"}
-        all_headers.update(headers or {})
-        return self.client.post(
-            "/mcp",
-            data=json.dumps(body),
-            content_type="application/json",
-            headers={k: v for k, v in all_headers.items() if v is not None},
-        )
+        return mcp_post(body, raw_token=raw_token or self.raw, headers=headers)
 
     def modern(self, method, params=None, *, raw_token=None, headers=None, meta=None):
         params = dict(params or {})
         params["_meta"] = meta if meta is not None else {
-            p.META_PROTOCOL_VERSION: MODERN,
-            p.META_CLIENT_INFO: {"name": "test-client", "version": "1.0"},
-            p.META_CLIENT_CAPABILITIES: {},
+            META_PROTOCOL_VERSION: MODERN,
+            META_CLIENT_INFO: {"name": "test-client", "version": "1.0"},
+            META_CLIENT_CAPABILITIES: {},
         }
         all_headers = {"MCP-Protocol-Version": MODERN, "Mcp-Method": method}
-        key = p.NAMED_METHODS.get(method)
+        key = NAMED_METHODS.get(method)
         if key:
             all_headers["Mcp-Name"] = params.get(key)
         all_headers.update(headers or {})
@@ -90,27 +147,44 @@ class McpTestCase(TestCase):
 
 
 class McpTransportTests(McpTestCase):
+    """/mcp over HTTP. The MCP SDK speaks the protocol; these pin what
+    Webstead adds around it (mcp_server/asgi.py) and what clients rely on."""
+
     def test_disabled_returns_404(self):
         with override_settings(MCP_ENABLED=False):
-            self.assertEqual(self.modern("server/discover").status_code, 404)
+            # Django answers once MCP is off.
+            self.assertEqual(self.client.post("/mcp", data="{}", content_type="application/json").status_code, 404)
 
     def test_get_and_delete_are_not_allowed(self):
-        for method in (self.client.get, self.client.delete):
-            response = method("/mcp")
+        for method in ("GET", "DELETE"):
+            response = mcp_request(
+                method, headers={"Authorization": f"Bearer {self.raw}", "Accept": "text/event-stream"}
+            )
             self.assertEqual(response.status_code, 405)
             self.assertEqual(response["Allow"], "POST")
 
-    def test_missing_token_is_401_and_logged(self):
-        response = self.client.post(
-            "/mcp",
-            data=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping"}),
-            content_type="application/json",
+    def test_trailing_slash_is_the_same_endpoint(self):
+        response = mcp_request(
+            path="/mcp/",
+            body=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).encode(),
+            headers={
+                "Authorization": f"Bearer {self.raw}",
+                "Content-Type": "application/json",
+                "Accept": "application/json, text/event-stream",
+                "MCP-Protocol-Version": "2025-11-25",
+            },
         )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("tools", response.json()["result"])
+
+    def test_missing_token_is_401_and_logged(self):
+        response = mcp_post({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
 
         self.assertEqual(response.status_code, 401)
         self.assertIn("Bearer", response["WWW-Authenticate"])
+        self.assertIn('scope="read draft media"', response["WWW-Authenticate"])
         log = McpRequestLog.objects.get()
-        self.assertEqual((log.status, log.http_status), (McpRequestLog.ERROR, 401))
+        self.assertEqual((log.status, log.http_status, log.method), (McpRequestLog.ERROR, 401, "tools/list"))
 
     def test_revoked_expired_and_unknown_tokens_are_401(self):
         revoked, revoked_raw = self.mint(["read"])
@@ -119,22 +193,24 @@ class McpTransportTests(McpTestCase):
         _, expired_raw = self.mint(["read"], expires_in=timezone.timedelta(seconds=-1))
 
         for raw in (revoked_raw, expired_raw, "not-a-token"):
-            self.assertEqual(self.modern("ping", raw_token=raw).status_code, 401)
+            response = self.modern("tools/list", raw_token=raw)
+            self.assertEqual(response.status_code, 401)
+            self.assertIn('error="invalid_token"', response["WWW-Authenticate"])
 
     def test_token_without_mcp_scopes_is_403(self):
         _, raw = self.mint(["channels", "follow"])
 
-        response = self.modern("ping", raw_token=raw)
+        response = self.modern("tools/list", raw_token=raw)
 
         self.assertEqual(response.status_code, 403)
         self.assertIn("insufficient_scope", response["WWW-Authenticate"])
 
     def test_foreign_origin_is_403(self):
-        self.assertEqual(self.modern("ping", headers={"Origin": "https://evil.example"}).status_code, 403)
-        self.assertEqual(self.modern("ping", headers={"Origin": "http://testserver"}).status_code, 200)
+        self.assertEqual(self.modern("tools/list", headers={"Origin": "https://evil.example"}).status_code, 403)
+        self.assertEqual(self.modern("tools/list", headers={"Origin": "http://testserver"}).status_code, 200)
 
     def test_marks_token_used(self):
-        self.modern("ping")
+        self.modern("tools/list")
 
         self.token.refresh_from_db()
         self.assertIsNotNone(self.token.last_used_at)
@@ -144,27 +220,37 @@ class McpTransportTests(McpTestCase):
 
         self.assertEqual(result["resultType"], "complete")
         self.assertIn(MODERN, result["supportedVersions"])
-        self.assertIn("2025-11-25", result["supportedVersions"])
         self.assertEqual(set(result["capabilities"]), {"tools", "resources", "prompts"})
-        self.assertEqual(result["_meta"][p.META_SERVER_INFO]["name"], "webstead")
+        self.assertEqual(result["_meta"]["io.modelcontextprotocol/serverInfo"]["name"], "webstead")
         self.assertIn("get_site", result["instructions"])
 
-    def test_header_validation(self):
-        cases = [
-            {"MCP-Protocol-Version": None},
-            {"MCP-Protocol-Version": "2025-11-25"},
-            {"Mcp-Method": None},
-            {"Mcp-Method": "tools/list"},
+    def test_cacheable_results_carry_cache_hints(self):
+        """2026-07-28 requires ttlMs and cacheScope on these results; clients
+        that validate against the schema (OpenCode) reject results without them."""
+        requests = [
+            ("server/discover", None),
+            ("tools/list", None),
+            ("resources/list", None),
+            ("resources/templates/list", None),
+            ("resources/read", {"uri": "webstead://docs/agent-guide"}),
+            ("prompts/list", None),
         ]
-        for headers in cases:
-            response = self.modern("ping", headers=headers)
+        for method, params in requests:
+            result = self.modern(method, params).json()["result"]
+            self.assertEqual(result["ttlMs"], 0, method)
+            # Lists depend on the token's scopes: never share them across tokens.
+            self.assertEqual(result["cacheScope"], "private", method)
+
+    def test_header_validation(self):
+        for headers in ({"Mcp-Method": None}, {"Mcp-Method": "prompts/list"}):
+            response = self.modern("tools/list", headers=headers)
             self.assertEqual(response.status_code, 400, headers)
-            self.assertEqual(response.json()["error"]["code"], p.HEADER_MISMATCH, headers)
+            self.assertEqual(response.json()["error"]["code"], HEADER_MISMATCH, headers)
 
         response = self.modern("tools/call", {"name": "get_site"}, headers={"Mcp-Name": "search_posts"})
-        self.assertEqual(response.json()["error"]["code"], p.HEADER_MISMATCH)
+        self.assertEqual(response.json()["error"]["code"], HEADER_MISMATCH)
         response = self.modern("tools/call", {"name": "get_site"}, headers={"Mcp-Name": None})
-        self.assertEqual(response.json()["error"]["code"], p.HEADER_MISMATCH)
+        self.assertEqual(response.json()["error"]["code"], HEADER_MISMATCH)
 
     def test_base64_encoded_name_header(self):
         encoded = "=?base64?" + base64.b64encode(b"get_site").decode() + "?="
@@ -174,35 +260,40 @@ class McpTransportTests(McpTestCase):
         self.assertEqual(response.status_code, 200)
 
     def test_unsupported_version(self):
-        meta = {p.META_PROTOCOL_VERSION: "1900-01-01", p.META_CLIENT_CAPABILITIES: {}}
+        meta = {META_PROTOCOL_VERSION: "1900-01-01", META_CLIENT_CAPABILITIES: {}}
 
-        response = self.modern("ping", meta=meta, headers={"MCP-Protocol-Version": "1900-01-01"})
+        response = self.modern("tools/list", meta=meta, headers={"MCP-Protocol-Version": "1900-01-01"})
 
         self.assertEqual(response.status_code, 400)
         error = response.json()["error"]
-        self.assertEqual(error["code"], p.UNSUPPORTED_PROTOCOL_VERSION)
+        self.assertEqual(error["code"], UNSUPPORTED_PROTOCOL_VERSION)
         self.assertEqual(error["data"]["requested"], "1900-01-01")
         self.assertIn(MODERN, error["data"]["supported"])
 
     def test_missing_client_capabilities_is_invalid_params(self):
-        response = self.modern("ping", meta={p.META_PROTOCOL_VERSION: MODERN})
+        response = self.modern("tools/list", meta={META_PROTOCOL_VERSION: MODERN})
 
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.json()["error"]["code"], p.INVALID_PARAMS)
+        self.assertEqual(response.json()["error"]["code"], INVALID_PARAMS)
 
     def test_unknown_method_is_404(self):
         response = self.modern("sampling/createMessage")
 
         self.assertEqual(response.status_code, 404)
-        self.assertEqual(response.json()["error"]["code"], p.METHOD_NOT_FOUND)
+        self.assertEqual(response.json()["error"]["code"], METHOD_NOT_FOUND)
 
     def test_malformed_bodies(self):
-        response = self.client.post(
-            "/mcp", data="{", content_type="application/json", headers={"Authorization": f"Bearer {self.raw}"}
-        )
-        self.assertEqual(response.json()["error"]["code"], p.PARSE_ERROR)
-        response = self.post([{"jsonrpc": "2.0", "id": 1, "method": "ping"}])
-        self.assertEqual(response.json()["error"]["code"], p.INVALID_REQUEST)
+        response = mcp_post(b"{", raw_token=self.raw)
+        self.assertEqual(response.json()["error"]["code"], PARSE_ERROR)
+        response = self.post([{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}])
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("error", response.json())
+
+    def test_oversized_body_is_413(self):
+        with override_settings(MCP_MAX_UPLOAD_BYTES=1024):
+            response = self.post({"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {"pad": "x" * 400_000}})
+
+        self.assertEqual(response.status_code, 413)
 
     def test_legacy_handshake_session(self):
         """A handshake-era client: initialize, initialized, then plain requests."""
@@ -237,21 +328,36 @@ class McpTransportTests(McpTestCase):
         ).json()["result"]["tools"]
         self.assertIn("create_post", [t["name"] for t in tools])
 
+        site = self.post(
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "get_site", "arguments": {}}},
+            headers={"MCP-Protocol-Version": "2025-06-18"},
+        ).json()["result"]
+        self.assertFalse(site["isError"])
+
         unknown = self.post(
-            {"jsonrpc": "2.0", "id": 2, "method": "nope"}, headers={"MCP-Protocol-Version": "2025-06-18"}
+            {"jsonrpc": "2.0", "id": 3, "method": "nope"}, headers={"MCP-Protocol-Version": "2025-06-18"}
         )
-        self.assertEqual(unknown.status_code, 200)
-        self.assertEqual(unknown.json()["error"]["code"], p.METHOD_NOT_FOUND)
+        self.assertEqual(unknown.json()["error"]["code"], METHOD_NOT_FOUND)
         self.assertEqual(
             McpRequestLog.objects.filter(client_name="legacy-client", protocol_version="2025-06-18").count(), 1
         )
+        self.assertEqual(McpRequestLog.objects.filter(protocol_version="2025-06-18").count(), 4)
 
     def test_legacy_initialize_with_unknown_version_gets_newest_legacy(self):
         init = self.post(
-            {"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": "2099-01-01"}}
+            {
+                "jsonrpc": "2.0",
+                "id": 0,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2099-01-01",
+                    "capabilities": {},
+                    "clientInfo": {"name": "future-client", "version": "1"},
+                },
+            }
         )
 
-        self.assertEqual(init.json()["result"]["protocolVersion"], p.LEGACY_VERSIONS[0])
+        self.assertEqual(init.json()["result"]["protocolVersion"], "2025-11-25")
 
     def test_modern_session_replay(self):
         """discover -> tools/list -> tools/call, as a 2026-07-28 client sends them."""
@@ -264,11 +370,13 @@ class McpTransportTests(McpTestCase):
         self.assertEqual(names[0], "get_site")
         for definition in tools["tools"]:
             self.assertEqual(definition["inputSchema"]["type"], "object")
+            self.assertEqual(definition["annotations"]["title"], definition["title"])
 
         site = self.ok("get_site")
         self.assertEqual(site["scopes"], sorted(self.scopes))
         log = McpRequestLog.objects.filter(tool="get_site").get()
         self.assertEqual((log.status, log.client_name, log.token), (McpRequestLog.OK, "test-client", self.token))
+        self.assertEqual((log.method, log.protocol_version, log.http_status), ("tools/call", MODERN, 200))
 
     def test_resources(self):
         listed = self.modern("resources/list").json()["result"]["resources"]
@@ -281,6 +389,7 @@ class McpTransportTests(McpTestCase):
             ],
         )
         self.assertNotIn("text", listed[0])
+        self.assertEqual(listed[0]["mimeType"], "text/markdown")
 
         read = self.modern("resources/read", {"uri": "webstead://docs/agent-guide"}).json()["result"]
         self.assertIn("Draft first", read["contents"][0]["text"])
@@ -290,13 +399,28 @@ class McpTransportTests(McpTestCase):
         self.assertIn("presentation only", guide["contents"][0]["text"])
 
         missing = self.modern("resources/read", {"uri": "webstead://nope"})
-        self.assertEqual(missing.json()["error"]["code"], p.INVALID_PARAMS)
+        self.assertEqual(missing.json()["error"]["code"], INVALID_PARAMS)
         self.assertEqual(missing.json()["error"]["data"], {"uri": "webstead://nope"})
 
-    def test_unknown_tool_is_protocol_error(self):
-        response = self.modern("tools/call", {"name": "launch_rocket", "arguments": {}})
+    def test_unknown_tool_is_a_tool_error(self):
+        message = self.error("launch_rocket", {})
 
-        self.assertEqual(response.json()["error"]["code"], p.INVALID_PARAMS)
+        self.assertIn("Unknown tool: launch_rocket", message)
+
+    def test_a_crashing_tool_does_not_leak_its_error(self):
+        from dataclasses import replace
+
+        from mcp_server.server import server
+
+        def crash(ctx, arguments):
+            raise RuntimeError("secret detail")
+
+        tool = server._tool_manager.get_tool("get_site")
+        with patch.object(tool, "entry", replace(tool.entry, handler=crash)):
+            message = self.error("get_site")
+
+        self.assertNotIn("secret detail", message)
+        self.assertIn("Error executing tool get_site", message)
 
     def test_invalid_arguments_are_tool_errors(self):
         message = self.error("create_post", {"kind": "podcast", "colour": "blue"})
@@ -445,8 +569,8 @@ class McpContentToolTests(McpTestCase):
         self.assertEqual(scheduled["status"], "scheduled")
         self.assertIn("on_go_live", scheduled)
 
-        with self.captureOnCommitCallbacks(execute=True):
-            now = self.ok("create_post", {"kind": "like", "like_of": "https://other.example/x", "status": "published"})
+        # No open transaction here (TransactionTestCase): on_commit hooks run at once.
+        now = self.ok("create_post", {"kind": "like", "like_of": "https://other.example/x", "status": "published"})
         self.assertEqual(now["status"], "published")
         self.assertEqual(now["sent"]["webmention_targets"], ["https://other.example/x"])
         self.assertNotIn("preview_url", now)
@@ -576,8 +700,7 @@ class McpMediaToolTests(McpTestCase):
         self.assertEqual(asset.alt_text, "A dot")
 
         with patch("micropub.tasks.download_post_photo.delay") as download:
-            with self.captureOnCommitCallbacks(execute=True):
-                post = self.ok("create_post", {"kind": "photo", "content": "pic", "photos": [upload["url"]]})
+            post = self.ok("create_post", {"kind": "photo", "content": "pic", "photos": [upload["url"]]})
         download.assert_not_called()
         self.assertEqual(list(Post.objects.get(pk=post["id"]).attachments.values_list("asset_id", flat=True)), [asset.pk])
 
@@ -658,7 +781,7 @@ def _challenge_for(verifier):
 
 
 @override_settings(MCP_ENABLED=True)
-class McpOAuthTests(TestCase):
+class McpOAuthTests(TransactionTestCase):
     """Connecting an MCP client with OAuth instead of a personal token."""
 
     def setUp(self):
@@ -674,11 +797,10 @@ class McpOAuthTests(TestCase):
         return dict(re.findall(r'(\w+)="([^"]*)"', header))
 
     def _mcp(self, token, method="tools/list"):
-        return self.client.post(
-            "/mcp",
-            data=json.dumps({"jsonrpc": "2.0", "id": 1, "method": method}),
-            content_type="application/json",
-            headers={"Authorization": f"Bearer {token}", "MCP-Protocol-Version": "2025-11-25"},
+        return mcp_post(
+            {"jsonrpc": "2.0", "id": 1, "method": method},
+            raw_token=token,
+            headers={"MCP-Protocol-Version": "2025-11-25"},
         )
 
     def _authorize(self, *, verifier="v" * 43, redirect_uri="http://localhost:53682/callback", **extra):
@@ -752,7 +874,7 @@ class McpOAuthTests(TestCase):
         from indieauth.models import IndieAuthAccessToken
 
         # 1. No token: 401 pointing at the protected resource metadata.
-        unauthorized = self.client.post("/mcp", data="{}", content_type="application/json")
+        unauthorized = mcp_post({})
         self.assertEqual(unauthorized.status_code, 401)
         challenge = self._parse_challenge(unauthorized["WWW-Authenticate"])
         self.assertEqual(challenge["resource_metadata"], "http://testserver/.well-known/oauth-protected-resource/mcp")
@@ -1130,7 +1252,7 @@ class McpPromptTests(McpTestCase):
         notes = listed[0]
         self.assertEqual(notes["arguments"][0]["name"], "notes")
         self.assertTrue(notes["arguments"][0]["required"])
-        self.assertNotIn("arguments", listed[1])
+        self.assertFalse(listed[1].get("arguments"))
 
         _, raw = self.mint(["media"])
         names = [item["name"] for item in self.modern("prompts/list", raw_token=raw).json()["result"]["prompts"]]
@@ -1138,24 +1260,24 @@ class McpPromptTests(McpTestCase):
 
     def test_unknown_missing_and_hidden_prompts(self):
         unknown = self.modern("prompts/get", {"name": "launch-rocket"})
-        self.assertEqual(unknown.json()["error"]["code"], p.INVALID_PARAMS)
+        self.assertEqual(unknown.json()["error"]["code"], INVALID_PARAMS)
 
         missing = self.modern("prompts/get", {"name": "new-post-from-notes", "arguments": {}})
-        self.assertEqual(missing.json()["error"]["code"], p.INVALID_PARAMS)
+        self.assertEqual(missing.json()["error"]["code"], INVALID_PARAMS)
         self.assertIn("notes", missing.json()["error"]["message"])
 
         blank = self.modern("prompts/get", {"name": "new-post-from-notes", "arguments": {"notes": "  "}})
-        self.assertEqual(blank.json()["error"]["code"], p.INVALID_PARAMS)
+        self.assertEqual(blank.json()["error"]["code"], INVALID_PARAMS)
 
         _, raw = self.mint(["media"])
         hidden = self.modern(
             "prompts/get", {"name": "weekly-recap"}, raw_token=raw
         )
-        self.assertEqual(hidden.json()["error"]["code"], p.INVALID_PARAMS)
+        self.assertEqual(hidden.json()["error"]["code"], INVALID_PARAMS)
         self.assertIn("`read` scope", hidden.json()["error"]["message"])
 
         nameless = self.modern("prompts/get", {"name": "weekly-recap"}, headers={"Mcp-Name": None})
-        self.assertEqual(nameless.json()["error"]["code"], p.HEADER_MISMATCH)
+        self.assertEqual(nameless.json()["error"]["code"], HEADER_MISMATCH)
 
     def test_new_post_from_notes_follows_published_articles_and_stays_a_draft(self):
         Post.objects.create(
