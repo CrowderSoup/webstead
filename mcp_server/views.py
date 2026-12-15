@@ -353,13 +353,21 @@ def _dispatch(call: _Call, ctx: ToolContext, params: dict) -> dict:
         return {}
     if method == "tools/list":
         tools = load_tools()
-        return {"tools": [t.definition() for t in tools.values() if t.visible_to(ctx.scopes)]}
+        return {
+            "tools": [t.definition() for t in tools.values() if t.visible_to(ctx.scopes)],
+            "ttlMs": 0,
+            "cacheScope": "private",
+        }
     if method == "tools/call":
         return _call_tool(call, ctx, params)
     if method == "resources/list":
-        return {"resources": [{k: v for k, v in r.items() if k != "text"} for r in RESOURCES.values()]}
+        return {
+            "resources": [{k: v for k, v in r.items() if k != "text"} for r in RESOURCES.values()],
+            "ttlMs": 0,
+            "cacheScope": "private",
+        }
     if method == "resources/templates/list":
-        return {"resourceTemplates": []}
+        return {"resourceTemplates": [], "ttlMs": 0, "cacheScope": "private"}
     if method == "resources/read":
         uri = params.get("uri")
         resource = RESOURCES.get(uri)
@@ -368,7 +376,11 @@ def _dispatch(call: _Call, ctx: ToolContext, params: dict) -> dict:
         return {"contents": [{"uri": uri, "mimeType": resource["mimeType"], "text": resource["text"]}]}
     if method == "prompts/list":
         prompts = load_prompts()
-        return {"prompts": [item.definition() for item in prompts.values() if item.visible_to(ctx.scopes)]}
+        return {
+            "prompts": [item.definition() for item in prompts.values() if item.visible_to(ctx.scopes)],
+            "ttlMs": 0,
+            "cacheScope": "private",
+        }
     if method == "prompts/get":
         return _get_prompt(call, ctx, params)
     raise p.McpError(p.METHOD_NOT_FOUND, f"Method not found: {method}", status=404)
