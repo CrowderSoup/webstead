@@ -10,6 +10,8 @@ from django.utils import timezone
 from . import placement, services
 from .models import Comment, Post, Tag
 from core.models import SiteConfiguration
+from core.test_utils import build_test_theme
+from core.themes import clear_template_caches
 from micropub.models import Webmention
 from projects.models import Project
 from .views import _interaction_payload
@@ -1850,6 +1852,14 @@ class FeedPlacementTests(TestCase):
         self.assertContains(
             self.client.get(reverse("posts_feed")), "<guid>http://testserver/blog/post/the-article/</guid>"
         )
+
+    def test_the_feed_works_with_a_theme_that_has_no_feed_template(self):
+        with tempfile.TemporaryDirectory() as root, override_settings(THEMES_ROOT=root):
+            build_test_theme("bare", root)
+            SiteConfiguration.objects.update(active_theme="bare")
+            clear_template_caches()
+            self.addCleanup(clear_template_caches)
+            self.assertEqual(self.feed(), {"article"})
 
     def test_a_feed_request_keeps_its_own_state(self):
         from .feeds import render_to_string as real_render
