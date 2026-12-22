@@ -775,7 +775,7 @@ class MicrosubView(View):
                 )
             sub.deactivate()
             if sub.websub_hub:
-                base_url = getattr(settings, "MICROSUB_BASE_URL", "").rstrip("/") or request.build_absolute_uri("/").rstrip("/")
+                base_url = getattr(settings, "SITE_BASE_URL", "").rstrip("/") or request.build_absolute_uri("/").rstrip("/")
                 _unsubscribe_from_websub(sub, base_url)
             if SiteConfiguration.get_solo().microsub_unfollow_removes_entries:
                 channel.entries.filter(subscription=sub).update(is_removed=True)

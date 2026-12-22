@@ -1408,3 +1408,12 @@ class CanonicalUrlTests(TestCase):
         canonical = build_canonical_url(post)
 
         self.assertEqual(canonical, "https://example.com/blog/post/hello/")
+
+    @override_settings(SITE_BASE_URL="https://fallback.example/")
+    def test_empty_site_url_falls_back_to_site_base_url(self):
+        from core.canonical import build_canonical_url
+
+        self.assertEqual(SiteConfiguration.get_solo().site_url, "")
+        post = Post.objects.create(title="Hello", slug="hello", kind=Post.NOTE, content="Hi")
+
+        self.assertEqual(build_canonical_url(post), "https://fallback.example/blog/post/hello/")
