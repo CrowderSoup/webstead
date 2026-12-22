@@ -7,6 +7,7 @@ from django.utils.text import slugify
 
 from analytics.bot_detection import validate_bot_pattern
 from analytics.models import UserAgentBotRule
+from blog import placement
 from blog.models import Comment, Post, Tag
 from indieauth.models import IndieAuthClient
 from indieauth.tokens import PERSONAL_TOKEN_SCOPES
@@ -626,7 +627,6 @@ class SiteConfigurationForm(forms.ModelForm):
             "active_theme",
             "main_menu",
             "footer_menu",
-            "default_feed_kinds",
             "activity_units",
             "comments_enabled",
             "developer_tools_enabled",
@@ -651,6 +651,11 @@ class SiteConfigurationForm(forms.ModelForm):
             "-created_at"
         )
         self.fields["home_page"].queryset = Page.objects.order_by("title")
+        placements = placement.resolve(self.instance.feed_placement)
+        for kind, label in Post.KIND_CHOICES:
+            self.fields[f"placement_{kind}"] = forms.ChoiceField(
+                choices=placement.PLACEMENT_CHOICES, initial=placements[kind], required=False, label=label
+            )
         for field in self.fields.values():
             if isinstance(field.widget, forms.CheckboxInput):
                 field.widget.attrs.setdefault(
@@ -662,6 +667,23 @@ class SiteConfigurationForm(forms.ModelForm):
                     "class",
                     "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)",
                 )
+
+    @property
+    def placement_fields(self):
+        return [self[f"placement_{kind}"] for kind, _label in Post.KIND_CHOICES]
+
+    @property
+    def placement_help(self):
+        return SiteConfiguration._meta.get_field("feed_placement").help_text
+
+    def clean(self):
+        cleaned_data = super().clean()
+        # A kind the request leaves out keeps its placement.
+        chosen = {kind: cleaned_data.get(f"placement_{kind}") for kind, _label in Post.KIND_CHOICES}
+        self.instance.feed_placement = placement.merge(
+            self.instance.feed_placement, {kind: value for kind, value in chosen.items() if value}
+        )
+        return cleaned_data
 
 
 class ThemeUploadForm(forms.Form):

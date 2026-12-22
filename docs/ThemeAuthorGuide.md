@@ -367,12 +367,12 @@ All OG values default gracefully in `base.html` via the `{% with %}` tag if not 
 The posts listing template lives at `blog/posts.html`.
 
 - `posts` — Django `Page` object (paginator page) containing `Post` instances
-- `post_kinds` — list of `(value, label)` tuples for all post kind choices
+- `post_kinds` — list of `(value, label)` tuples for the post kinds to offer as filters. Hidden kinds are left out, and so are `release` and `digest` until the site has one
 - `selected_kinds` — list of currently filtered kind strings
 - `selected_tags` — list of currently filtered tag strings
-- `default_kinds` — list of kind strings active when no filter is applied (configurable via the site settings; defaults to `article`, `note`, `photo`, `activity`, `event`, `checkin`)
+- `default_kinds` — list of kind strings active when no filter is applied (the kinds placed in the main feed in Site settings; `article`, `note`, `photo`, and `release` on a new site)
 - `filter_query` — URL-encoded query string for pagination links
-- `feed_filter_query` — URL-encoded query string for the RSS feed link
+- `feed_filter_query` — URL-encoded query string for the RSS feed link. Without a query, the feed is the main feed kinds only; it accepts `kind`, `tag`, and `all=1` (every kind that isn't hidden), and always stops at 50 items
 - `has_active_filters` — boolean; `True` when any filter is applied
 - `has_activity` — boolean; `True` when any post in the current page is an activity post
 

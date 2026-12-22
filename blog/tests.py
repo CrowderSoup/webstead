@@ -1,4 +1,5 @@
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError, connection, transaction
 from django.db.migrations.executor import MigrationExecutor
 from django.test import TestCase, RequestFactory, TransactionTestCase
@@ -6,7 +7,7 @@ from django.test.utils import override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from . import services
+from . import placement, services
 from .models import Comment, Post, Tag
 from core.models import SiteConfiguration
 from micropub.models import Webmention
@@ -1784,3 +1785,103 @@ class StravaSourceMigrationTests(TransactionTestCase):
             ("strava", "123", "https://www.strava.com/activities/123"),
         )
         self.assertEqual((by_hand.source, by_hand.source_id, by_hand.source_url), ("manual", "", ""))
+
+
+class FeedPlacementTests(TestCase):
+    def setUp(self):
+        self.tag = Tag.objects.create(tag="soup")
+        self.posts = {}
+        for kind in (Post.ARTICLE, Post.LIKE, Post.CHECKIN):
+            self.posts[kind] = Post.objects.create(
+                title=f"The {kind}", slug=f"the-{kind}", kind=kind, content="x", published_on=timezone.now()
+            )
+            self.posts[kind].tags.add(self.tag)
+
+    def place(self, **placements):
+        config = SiteConfiguration.get_solo()
+        config.feed_placement = placements
+        config.save()
+
+    def feed(self, query=""):
+        body = self.client.get(f"{reverse('posts_feed')}{query}").content.decode()
+        return {kind for kind in self.posts if f"The {kind}" in body}
+
+    def listing(self, query=""):
+        return {post.kind for post in self.client.get(f"{reverse('posts')}{query}").context["posts"]}
+
+    def test_new_sites_list_the_main_feed_kinds(self):
+        self.assertEqual(placement.main_feed_kinds({}), ["article", "note", "photo", "release"])
+        self.assertEqual(self.feed(), {"article"})
+        self.assertEqual(self.listing(), {"article"})
+
+    def test_placement_drives_the_feed_and_the_listing(self):
+        self.place(article="hidden", checkin="main_feed")
+        for read in (self.feed, self.listing):
+            with self.subTest(read.__name__):
+                self.assertEqual(read(), {"checkin"})
+                self.assertEqual(read("?kind=article&kind=like"), {"like"})
+                self.assertEqual(read("?kind=article,like"), {"like"})
+                self.assertEqual(read("?kind=article"), set())
+                self.assertEqual(read("?kind=nope"), {"checkin"})
+        self.assertEqual(self.feed("?all=1"), {"like", "checkin"})
+        self.assertEqual(self.listing("?tag=soup"), {"like", "checkin"})
+        self.assertEqual(self.client.get(self.posts["article"].get_absolute_url()).status_code, 200)
+        self.assertEqual(list(self.client.get("/").context["recent_posts"]), [])
+
+    def test_the_feed_combines_a_tag_with_any_mode(self):
+        self.posts["like"].tags.clear()
+        self.assertEqual(self.feed("?tag=soup"), {"article"})
+        self.assertEqual(self.feed("?tag=soup&all=1"), {"article", "checkin"})
+        self.assertEqual(self.feed("?tag=soup&kind=like,checkin"), {"checkin"})
+
+    def test_a_tag_listing_links_to_the_matching_feed(self):
+        context = self.client.get(reverse("posts"), {"tag": "soup"}).context
+        self.assertEqual(self.feed("?" + context["feed_filter_query"]), self.listing("?tag=soup"))
+
+    def test_every_mode_stops_at_50_items(self):
+        for n in range(60):
+            Post.objects.create(title=f"N{n}", kind=Post.NOTE, content="x", published_on=timezone.now())
+        for query in ("", "?all=1", "?kind=note"):
+            with self.subTest(query=query):
+                body = self.client.get(f"{reverse('posts_feed')}{query}").content
+                self.assertEqual(body.count(b"<item>"), 50)
+
+    def test_guids_are_the_absolute_post_urls(self):
+        self.assertContains(
+            self.client.get(reverse("posts_feed")), "<guid>http://testserver/blog/post/the-article/</guid>"
+        )
+
+    def test_a_feed_request_keeps_its_own_state(self):
+        from .feeds import render_to_string as real_render
+
+        def render_during_another_request(*args):
+            with patch("blog.feeds.render_to_string", real_render):
+                self.client.get(reverse("posts_feed"), headers={"host": "other.test"})
+            return real_render(*args)
+
+        with override_settings(ALLOWED_HOSTS=["*"]), patch(
+            "blog.feeds.render_to_string", side_effect=render_during_another_request
+        ):
+            response = self.client.get(reverse("posts_feed") + "?all=1")
+        self.assertNotContains(response, "other.test")
+
+    def test_filters_offer_release_and_digest_only_once_used(self):
+        def offered():
+            return {kind for kind, _label in self.client.get(reverse("posts")).context["post_kinds"]}
+
+        self.place(rsvp="hidden")
+        self.assertEqual(offered(), set(dict(Post.KIND_CHOICES)) - {"rsvp", "release", "digest"})
+        self.assertEqual(self.client.get(reverse("posts")).context["filter_query"], "kind=article,note,photo")
+        Post.objects.create(kind=Post.RELEASE, content="x", published_on=timezone.now())
+        self.assertIn("release", offered())
+        self.assertIn("release", self.listing())
+
+    def test_validate_and_merge(self):
+        for bad in (["note"], {"nope": "hidden"}, {"note": "top"}):
+            with self.subTest(bad), self.assertRaises(ValidationError):
+                SiteConfiguration(feed_placement=bad).clean()
+        self.assertEqual(placement.resolve({"note": "top", "x": "hidden"}), placement.DEFAULTS)
+        self.assertEqual(
+            placement.merge({"like": "hidden"}, {"note": "main_feed", "photo": "hidden"}),
+            {"like": "hidden", "photo": "hidden"},
+        )

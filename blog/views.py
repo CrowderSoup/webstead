@@ -14,7 +14,7 @@ from django.utils import timezone
 
 from urllib.parse import urlencode, urlparse
 
-from . import previews, services
+from . import placement, previews, services
 from .models import Comment, Post, Tag
 from .forms import CommentForm
 from .mf2 import DEFAULT_AVATAR_URL, fetch_target_from_url
@@ -325,23 +325,23 @@ def build_posts_listing_context(request, *, include_og=True):
     selected_tags = _split_filter_values(request.GET.getlist("tag"))
     valid_kinds = {kind for kind, _ in Post.KIND_CHOICES}
     selected_kinds = [kind for kind in requested_kinds if kind in valid_kinds]
-    raw_default_kinds = settings.default_feed_kinds
-    if raw_default_kinds:
-        default_kinds = [
-            k.strip() for k in raw_default_kinds.split(",")
-            if k.strip() in valid_kinds
-        ]
+    visible_kinds = placement.visible_kinds(settings.feed_placement)
+    # Offer kinds that collectors write only once the site has some.
+    unused_kinds = {Post.RELEASE, Post.DIGEST} - set(
+        Post.objects.live()
+        .filter(kind__in=(Post.RELEASE, Post.DIGEST))
+        .order_by()
+        .values_list("kind", flat=True)
+        .distinct()
+    )
+    default_kinds = [kind for kind in placement.main_feed_kinds(settings.feed_placement) if kind not in unused_kinds]
+    if selected_kinds:
+        selected_kinds = [kind for kind in selected_kinds if kind in visible_kinds]
+        listed_kinds = selected_kinds
+    elif selected_tags:
+        listed_kinds = visible_kinds
     else:
-        default_kinds = [
-            Post.ARTICLE,
-            Post.NOTE,
-            Post.PHOTO,
-            Post.ACTIVITY,
-            Post.EVENT,
-            Post.CHECKIN,
-        ]
-    if not selected_kinds and not selected_tags:
-        selected_kinds = default_kinds[:]
+        selected_kinds = listed_kinds = default_kinds
     filter_query = _build_filter_query(selected_kinds, selected_tags)
     has_active_filters = bool(requested_kinds or selected_tags)
 
@@ -349,10 +349,9 @@ def build_posts_listing_context(request, *, include_og=True):
         Post.objects.select_related("author", "project")
         .prefetch_related("author__hcards", "tags")
         .live()
+        .filter(kind__in=listed_kinds)
         .order_by("-published_on")
     )
-    if selected_kinds:
-        query_set = query_set.filter(kind__in=selected_kinds)
     for tag in selected_tags:
         query_set = query_set.filter(tags__tag=tag)
     query_set = query_set.distinct()
@@ -385,12 +384,17 @@ def build_posts_listing_context(request, *, include_og=True):
 
     context = {
         "posts": posts,
-        "post_kinds": Post.KIND_CHOICES,
+        "post_kinds": [
+            (kind, label)
+            for kind, label in Post.KIND_CHOICES
+            if kind in visible_kinds and kind not in unused_kinds
+        ],
         "selected_kinds": selected_kinds,
         "selected_tags": selected_tags,
         "default_kinds": default_kinds,
         "filter_query": filter_query,
-        "feed_filter_query": filter_query,
+        # A tag alone lists every visible kind; the feed needs all=1 to match.
+        "feed_filter_query": f"{filter_query}&all=1" if selected_tags and not selected_kinds else filter_query,
         "has_active_filters": has_active_filters,
         "has_activity": has_activity,
     }

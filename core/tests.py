@@ -55,6 +55,7 @@ from .themes import (
 from .theme_validation import validate_theme_dir
 from .test_utils import build_test_theme
 from .views import server_error
+from blog import placement
 from blog.models import Post, Tag
 
 
@@ -342,6 +343,44 @@ class HomeFeedMigrationTests(TransactionTestCase):
                 config = NewConfig.objects.get(pk=pk)
                 self.assertEqual((config.home_feed_mode, config.home_feed_redirect), (mode, redirect))
                 self.assertEqual(config.theme_settings, theme_settings)
+
+
+class FeedPlacementMigrationTests(TransactionTestCase):
+    before = [("core", "0060_siteconfiguration_feed_placement")]
+    after = [("core", "0061_copy_default_feed_kinds")]
+
+    def _migrate_to_latest(self):
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes())
+
+    def test_the_default_listing_stays_the_same(self):
+        everything = "article,note,photo,activity,like,repost,reply,event,rsvp,checkin,bookmark"
+        cases = {
+            # crowdersoup.com
+            "article,note,photo,event,checkin": "article,note,photo,event,checkin",
+            # azurepaige.art: blank meant the old built-in list
+            "": "article,note,photo,activity,event,checkin",
+            " note , nope": "note",
+            "nope": everything,
+        }
+        self.addCleanup(self._migrate_to_latest)
+        executor = MigrationExecutor(connection)
+        executor.migrate(self.before)
+        OldConfig = executor.loader.project_state(self.before).apps.get_model("core", "SiteConfiguration")
+        OldConfig.objects.all().delete()
+        for pk, raw in enumerate(cases, start=1):
+            OldConfig.objects.create(pk=pk, default_feed_kinds=raw)
+
+        MigrationExecutor(connection).migrate(self.after)
+
+        for pk, (raw, listed) in enumerate(cases.items(), start=1):
+            with self.subTest(raw=raw):
+                stored = OldConfig.objects.get(pk=pk).feed_placement
+                self.assertNotIn("release", stored)
+                self.assertNotIn("hidden", stored.values())
+                self.assertEqual(
+                    placement.main_feed_kinds(stored), [*listed.split(","), "release"]
+                )
 
 
 class DeleteBeatRowsMigrationTests(TransactionTestCase):

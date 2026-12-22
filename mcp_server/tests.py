@@ -2005,7 +2005,7 @@ class McpSiteToolTests(McpTestCase):
             "home_feed_redirect": True,
             "main_menu": "Main",
             "activity_units": "metric",
-            "default_feed_kinds": ["article", "note"],
+            "feed_placement": {"photo": "stream_only", "digest": "hidden", "note": "main_feed"},
             "comments_enabled": True,
             "theme_settings": {"accent_color": "#112233", "show_background_pattern": False},
         }
@@ -2024,7 +2024,8 @@ class McpSiteToolTests(McpTestCase):
         self.assertEqual(config.home_page.slug, "about")
         self.assertEqual(config.main_menu.title, "Main")
         self.assertEqual(config.activity_units, "metric")
-        self.assertEqual(config.default_feed_kinds, "article,note")
+        self.assertEqual(config.feed_placement, {"photo": "stream_only", "digest": "hidden"})
+        self.assertEqual(done["settings"]["feed_placement"]["article"], "main_feed")
         self.assertTrue(config.comments_enabled)
         stored = config.theme_settings["webstead-default-2026"]
         self.assertEqual(stored["accent_color"], "#112233")
@@ -2042,7 +2043,8 @@ class McpSiteToolTests(McpTestCase):
 
         self.assertIn("active_theme", self.error("update_settings", {"changes": {"active_theme": "other"}}))
         self.assertIn("site_url", self.error("update_settings", {"changes": {"site_url": "not a url"}}))
-        self.assertIn("Unknown post kind", self.error("update_settings", {"changes": {"default_feed_kinds": ["nope"]}}))
+        self.assertIn("nope", self.error("update_settings", {"changes": {"feed_placement": {"nope": "hidden"}}}))
+        self.assertIn("must be one of", self.error("update_settings", {"changes": {"feed_placement": {"note": "top"}}}))
         self.assertIn("No page", self.error("update_settings", {"changes": {"home_page": "missing"}}))
         self.assertIn("No menu", self.error("update_settings", {"changes": {"footer_menu": "Missing"}}))
         self.assertIn("accent_color", self.error("update_settings", {"changes": {"theme_settings": {"accent_color": "blue"}}}))

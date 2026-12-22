@@ -53,11 +53,14 @@ class RecentPostsWidget(BaseWidget):
     }
 
     def render(self, config: dict, request=None) -> str:
+        from blog import placement
         from blog.models import Post
+        from core.models import SiteConfiguration
 
         count = int(config.get("count") or 5)
         kind = config.get("kind", "")
-        qs = Post.objects.live()
+        visible_kinds = placement.visible_kinds(SiteConfiguration.get_solo().feed_placement)
+        qs = Post.objects.live().filter(kind__in=visible_kinds)
         if kind:
             qs = qs.filter(kind=kind)
         posts = qs.order_by("-published_on")[:count]

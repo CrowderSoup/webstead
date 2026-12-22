@@ -224,11 +224,15 @@ class SiteConfiguration(SingletonModel):
     footer_menu = models.ForeignKey(Menu, null=True, on_delete=models.SET_NULL, related_name="footer_siteconfigurations")
     comments_enabled = models.BooleanField("Comments enabled", default=False)
     developer_tools_enabled = models.BooleanField("Developer tools enabled", default=False)
-    default_feed_kinds = models.CharField(
-        max_length=255,
-        default="",
+    feed_placement = models.JSONField(
+        "Feed placement",
+        default=dict,
         blank=True,
-        help_text="Comma-separated list of post kinds shown by default when no filter is applied. Leave blank for the default (article, note, photo, activity, event, checkin). Valid values: article, note, photo, activity, like, repost, reply, event, rsvp, checkin, bookmark.",
+        help_text=(
+            "Main feed kinds make up the default listing and RSS feed. Stream only kinds show when "
+            "someone filters for them. Hidden kinds never show in a listing or feed, but each "
+            "post's own URL still works."
+        ),
     )
     ACTIVITY_UNITS_IMPERIAL = "imperial"
     ACTIVITY_UNITS_METRIC = "metric"
@@ -254,6 +258,11 @@ class SiteConfiguration(SingletonModel):
 
     class Meta:
         verbose_name = "Site Configuration"
+
+    def clean(self):
+        from blog import placement
+
+        placement.validate(self.feed_placement)
 
     def save(self, *args, **kwargs):
         previous_theme = None

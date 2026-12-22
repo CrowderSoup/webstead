@@ -1252,7 +1252,8 @@ class SiteAdminProfileEditTests(TestCase):
                 "title": "Updated title",
                 "main_menu": str(main_menu.id),
                 "footer_menu": str(footer_menu.id),
-                "default_feed_kinds": "article,note",
+                "placement_photo": "hidden",
+                "placement_article": "main_feed",
                 "home_feed_mode": "blog",
                 "activity_units": "imperial",
                 "analytics_retention_days": 90,
@@ -1262,6 +1263,7 @@ class SiteAdminProfileEditTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Settings saved.")
+        self.assertEqual(SiteConfiguration.get_solo().feed_placement, {"photo": "hidden"})
 
     def test_site_settings_groups_primary_and_advanced_controls(self):
         self.client.force_login(self.staff)
