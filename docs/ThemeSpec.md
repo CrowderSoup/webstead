@@ -56,7 +56,7 @@ Keep the error templates (`400.html`, `403.html`, `404.html`, `500.html`) simple
 A theme is checked as a whole before it is saved, and nothing is saved when a check fails:
 
 - Every template must compile. A template named by a plain string in `{% extends %}` or `{% include %}` must exist, in the theme, in the site's own templates, or in the built-in theme.
-- `{% load %}` may only name `static`, `i18n`, `l10n`, `tz`, `cache`, `author`, `widgets`, or `theme`.
+- `{% load %}` may only name `static`, `i18n`, `l10n`, `tz`, `cache`, `author`, or `theme`.
 - Files under `templates/` must be UTF-8 text ending in `.html`, `.htm`, `.txt`, `.xml`, `.md`, `.css`, `.js`, `.json`, or `.svg`, and at most 256 KB each.
 - Files under `static/` may also be `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.woff2`, or `.ico`, and at most 5 MB each.
 - A theme has at most 300 files and 25 MB.
@@ -77,7 +77,6 @@ Files under `static/` are public and cached for a year. Every revision has its o
 - `version` (string): Theme version for display. The site numbers revisions itself.
 - `author` (string): Theme author for display.
 - `description` (string): Short description for display.
-- `widget_areas` (array of `{slug, label}`): Where widgets can go. Render one with `{% load widgets %}{% render_widget_area "footer" %}`.
 - `settings` (object): Constants for templates (see below).
 - Any extra keys. Templates can read all of `theme.json` as `theme.metadata`.
 

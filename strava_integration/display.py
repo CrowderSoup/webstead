@@ -1,7 +1,9 @@
-"""Activity totals as text, in the site's units, for templates."""
+"""Activities and their totals as text, in the site's units, for templates."""
 import re
 from dataclasses import dataclass, field
 from datetime import date, datetime
+
+from blog.models import Post
 
 from . import stats
 from .models import StravaActivity
@@ -31,6 +33,17 @@ class DistanceBar:
     end: date
     distance: str  # like "10.6 mi"
     percent: int  # of the longest bar
+
+
+@dataclass(frozen=True)
+class ActivityRow:
+    post: Post
+    type: str  # like "trail run"
+    date: datetime
+    distance: str  # like "10.6 mi"; this and the rest are empty when unknown
+    moving_time: str  # h:mm
+    pace: str  # like "10:33/mi"
+    elevation: str  # like "312 ft"
 
 
 @dataclass(frozen=True)
@@ -67,6 +80,26 @@ def pace(activity: StravaActivity, units: str) -> str:
     distance, unit = stats.distance_value(activity.distance_m, units)
     minutes, seconds = divmod(round(activity.moving_time_s / distance), 60)
     return f"{minutes}:{seconds:02d}/{unit}"
+
+
+def activity_row(activity: StravaActivity, units: str) -> ActivityRow:
+    return ActivityRow(
+        post=activity.post,
+        type=type_label(activity.activity_type),
+        date=activity.started_at or activity.post.published_on,
+        distance=stats.distance_display(activity.distance_m, units) if activity.distance_m else "",
+        moving_time=hours_minutes(activity.moving_time_s) if activity.moving_time_s else "",
+        pace=pace(activity, units),
+        elevation=stats.elevation_display(activity.elevation_m, units) if activity.elevation_m else "",
+    )
+
+
+def stored_metrics(post: Post) -> ActivityRow | None:
+    """The post's stored numbers. None without any, as for one written by hand."""
+    activity = getattr(post, "strava_activity", None)
+    if activity is None or not (activity.distance_m or activity.moving_time_s or activity.elevation_m):
+        return None
+    return activity_row(activity, stats.activity_units())
 
 
 def summarize(totals: stats.Totals, units: str, parts=()) -> ActivitySummary:

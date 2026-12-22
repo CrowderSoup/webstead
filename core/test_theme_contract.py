@@ -114,7 +114,7 @@ class ThemeContractTests(ThemeStorageMixin, TestCase):
 
         self.assertEqual(found["files"]["limits"]["bytes_per_template"], theme_bundle.MAX_TEMPLATE_BYTES)
         self.assertEqual(set(found["template_tags"]["loadable"]), theme_bundle.ALLOWED_TEMPLATE_LIBRARIES)
-        self.assertIn("render_widget_area", found["template_tags"]["loadable"]["widgets"]["tags"])
+        self.assertFalse(theme_bundle.RETIRED_TEMPLATE_LIBRARIES & set(found["template_tags"]["loadable"]))
         # A theme with only what it calls required is accepted, and one without any of them isn't.
         self.assertEqual(len(found["files"]["required"]), 3)
         minimal = {"theme.json": b'{"label": "x"}', "templates/a.html": b"", "static/a.css": b""}

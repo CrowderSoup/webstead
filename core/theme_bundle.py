@@ -25,9 +25,10 @@ STATIC = "static/"
 
 TEXT_SUFFIXES = (".html", ".htm", ".txt", ".xml", ".md", ".css", ".js", ".json", ".svg")
 ALLOWED_SUFFIXES = (*TEXT_SUFFIXES, ".png", ".jpg", ".jpeg", ".webp", ".gif", ".woff2", ".ico")
-ALLOWED_TEMPLATE_LIBRARIES = frozenset(
-    {"static", "i18n", "l10n", "tz", "cache", "author", "widgets", "theme"}
-)
+ALLOWED_TEMPLATE_LIBRARIES = frozenset({"static", "i18n", "l10n", "tz", "cache", "author", "theme"})
+# Accepted so that older themes can still be saved, but not offered to authors.
+# See core/templatetags/widgets.py.
+RETIRED_TEMPLATE_LIBRARIES = frozenset({"widgets"})
 
 MAX_FILES = 300
 MAX_PATH_LENGTH = 200
@@ -167,7 +168,7 @@ def library_issues(templates: Mapping[str, str]) -> list[Issue]:
                 continue
             # {% load a b from library %} loads one library; otherwise each word is one.
             names = [bits[-1]] if len(bits) >= 4 and bits[-2] == "from" else bits[1:]
-            blocked = sorted(set(names) - ALLOWED_TEMPLATE_LIBRARIES)
+            blocked = sorted(set(names) - ALLOWED_TEMPLATE_LIBRARIES - RETIRED_TEMPLATE_LIBRARIES)
             if blocked:
                 allowed = ", ".join(sorted(ALLOWED_TEMPLATE_LIBRARIES))
                 issues.append(

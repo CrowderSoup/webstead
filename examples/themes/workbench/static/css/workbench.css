@@ -343,7 +343,7 @@ main:focus { outline: none; }
 .tags a[aria-current] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
 .tags .s3, .tags .s4 { font-size: 13.5px; color: var(--ink); }
 
-/* ---------- activity page (js/activity_map.js fills these in) ---------- */
+/* ---------- activity page (js/activity_map.js draws the elevation) ---------- */
 .activity-elevation { margin-bottom: var(--gap); }
 .activity-elevation__header { display: flex; justify-content: space-between; gap: 10px; font: 12px var(--mono); color: var(--muted); margin-bottom: 10px; flex-wrap: wrap; }
 .activity-elevation__chart { display: block; width: 100%; height: 120px; }
@@ -351,7 +351,7 @@ main:focus { outline: none; }
 .activity-elevation__line { fill: none; stroke: var(--go); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .activity-elevation__cursor { fill: var(--hot); display: none; }
 .activity-elevation__overlay { fill: transparent; }
-.activity-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 26px; }
+.activity-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 14px; margin-bottom: 26px; }
 .activity-stats dt { font: 11.5px var(--mono); color: var(--muted); }
 .activity-stats dd { font: 700 20px/1.4 var(--display); letter-spacing: -.02em; }
 
@@ -553,7 +553,7 @@ main:focus { outline: none; }
   .plist, .plist.three, .cols-2, .field-pair { grid-template-columns: minmax(0, 1fr); }
   .cols-2 > :only-child { grid-column: auto; }
   .row > .w3 { flex-basis: 100%; }
-  .stats-row, .activity-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stats-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .site-nav { margin-left: 0; width: 100%; }
   .site-nav ul { overflow-x: auto; scrollbar-width: none; flex: 1; }
   .site-nav a { padding: 8px 12px; }

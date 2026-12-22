@@ -6,7 +6,7 @@ request (Celery, commands, MCP tools) nothing is kept, so every call is fresh.
 
 A stored theme is used only when every one of its templates can be read. If
 storage is down and they aren't cached, the whole request uses the built-in
-theme: templates, settings, widget areas and static URLs together.
+theme: templates, settings and static URLs together.
 """
 from __future__ import annotations
 
@@ -61,7 +61,6 @@ class RenderTheme:
     static_files: frozenset[str] = field(default=frozenset(), repr=False)
     # The constants that theme.json's settings.fields give as defaults.
     settings: dict = field(default_factory=dict, repr=False)
-    widget_areas: list = field(default_factory=list, repr=False)
 
     @property
     def author(self):
@@ -159,21 +158,11 @@ def builtin_theme() -> RenderTheme:
         template_prefix=f"{root}{TEMPLATES}",
         key="builtin",
         settings=default_settings(metadata),
-        widget_areas=_widget_areas(metadata),
     )
 
 
 def _label(slug: str, metadata: dict) -> str:
     return str(metadata.get("label") or metadata.get("name") or slug.replace("-", " ").title())
-
-
-def _widget_areas(metadata: dict) -> list[dict]:
-    areas = metadata.get("widget_areas")
-    return [
-        area
-        for area in (areas if isinstance(areas, list) else [])
-        if isinstance(area, dict) and area.get("slug") and area.get("label")
-    ]
 
 
 def builtin_root() -> Path:
@@ -221,8 +210,8 @@ def load_revision(revision) -> RenderTheme:
 def configured_theme() -> RenderTheme:
     """The active theme's metadata, read from the database only.
 
-    Admin screens use this rather than get_active_theme(), so that a storage
-    outage doesn't make them show the built-in theme's widget areas.
+    Unlike get_active_theme(), this still names the active theme during a
+    storage outage, when pages render with the built-in one.
     ``templates`` is empty here; this isn't for rendering.
     """
     from .models import SiteConfiguration, Theme
@@ -365,5 +354,4 @@ def _render_theme(slug: str, revision, templates: Mapping[str, str]) -> RenderTh
             path.removeprefix("static/") for path in revision.files if path.startswith("static/")
         ),
         settings=default_settings(metadata),
-        widget_areas=_widget_areas(metadata),
     )

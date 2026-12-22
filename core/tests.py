@@ -455,6 +455,35 @@ class MicrosubOffTests(TestCase):
         self.assertIn("microsub_entry", tables)
 
 
+class ForgetWidgetsMigrationTests(TransactionTestCase):
+    before = [("widgets", "0001_initial")]
+    after = [("widgets", "0002_forget_models")]
+
+    def tearDown(self):
+        MigrationExecutor(connection).migrate(self.after)
+        super().tearDown()
+
+    def test_the_rows_survive_the_upgrade_and_a_rollback(self):
+        executor = MigrationExecutor(connection)
+        executor.migrate(self.before)
+        model = executor.loader.project_state(self.before).apps.get_model("widgets", "WidgetInstance")
+        model.objects.all().delete()
+        model.objects.create(widget_type="text", area="footer", config={"title": "Webring"})
+
+        executor = MigrationExecutor(connection)
+        executor.migrate(self.after)
+
+        with self.assertRaises(LookupError):
+            executor.loader.project_state(self.after).apps.get_model("widgets", "WidgetInstance")
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT widget_type, area FROM widgets_widgetinstance")
+            self.assertEqual(cursor.fetchall(), [("text", "footer")])
+
+        MigrationExecutor(connection).migrate(self.before)
+        self.assertEqual(model.objects.get().config, {"title": "Webring"})
+        model.objects.all().delete()
+
+
 class PurgeExpiredSessionsTests(TestCase):
     def _sessions(self, prefix, count, age):
         # Higher numbers expired longer ago.

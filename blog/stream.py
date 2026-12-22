@@ -22,7 +22,7 @@ from django.utils.formats import date_format
 from core.models import SiteConfiguration
 from core.theme_pages import TEMPLATES, get_posts_index_url, redirect_keeping, theme_page
 from strava_integration import stats
-from strava_integration.display import ActivitySummary, hours_minutes, pace, summarize, type_label
+from strava_integration.display import ActivityRow, ActivitySummary, activity_row, summarize
 from strava_integration.models import StravaActivity
 
 from . import placement
@@ -30,17 +30,6 @@ from .models import Post
 from .views import attach_interactions, split_filter_values
 
 PER_PAGE = 20
-
-
-@dataclass(frozen=True)
-class ActivityRow:
-    post: Post
-    type: str  # like "trail run"
-    date: datetime
-    distance: str  # like "10.6 mi"; this and the rest are empty when unknown
-    moving_time: str  # h:mm
-    pace: str  # like "10:33/mi"
-    elevation: str  # like "312 ft"
 
 
 @dataclass(frozen=True)
@@ -168,18 +157,7 @@ def _week(posts, units) -> ActivityWeek | None:
             units,
             [stats.fill(stats.Totals(day, day), by_day[day]) for day in days],
         ),
-        activities=[
-            ActivityRow(
-                post=activity.post,
-                type=type_label(activity.activity_type),
-                date=activity.started_at,
-                distance=stats.distance_display(activity.distance_m, units) if activity.distance_m else "",
-                moving_time=hours_minutes(activity.moving_time_s) if activity.moving_time_s else "",
-                pace=pace(activity, units),
-                elevation=stats.elevation_display(activity.elevation_m, units) if activity.elevation_m else "",
-            )
-            for activity in activities
-        ],
+        activities=[activity_row(activity, units) for activity in activities],
         photos=[photo for activity in activities for photo in activity.post.photos],
     )
 

@@ -155,7 +155,7 @@ Provided by the `core.context_processors.site_configuration` context processor:
 
 Provided by the `core.context_processors.theme` context processor:
 
-- `active_theme` — the active theme (`slug`, `label`, `metadata`, `widget_areas`, `static_prefix`)
+- `active_theme` — the active theme (`slug`, `label`, `metadata`, `static_prefix`)
 - `theme.slug` — the theme slug
 - `theme.label` — the human-friendly label
 - `theme.metadata` — all of `theme.json`
@@ -172,6 +172,7 @@ The `settings` object in templates is the `SiteConfiguration` singleton. Fields 
 - `settings.favicon` — a `File` object if a favicon is configured, or `None`
 - `settings.site_author` — the designated author user, or `None`
 - `settings.comments_enabled` — boolean
+- `settings.activity_units` — `"imperial"` or `"metric"`
 - `settings.developer_tools_enabled` — boolean
 
 ### `MenuItem` fields
@@ -263,7 +264,10 @@ Set when `post.kind == "activity"`:
 - `activity` — dict with keys:
   - `activity.name` — activity type string (e.g. `"Run"`, `"Ride"`)
   - `activity.track_url` — URL to GPX track or external activity link
+- `activity_metrics` — the stored numbers of an imported activity as text in the site's units: `type`, `date`, `distance` (`"10.6 mi"`), `moving_time` (h:mm), `pace` (`"10:33/mi"`) and `elevation` (`"312 ft"`), each empty when unknown. `None` for an activity without any, such as one written by hand
 - `activity_photos` — list of `Attachment` objects with `role="photo"`
+
+`js/activity_map.js` draws `activity.track_url` in an `.activity-map` element and fills in `data-stat` elements with numbers worked out from the track. It uses the site's units if the map element says them, and kilometers otherwise: `<div class="activity-map" data-gpx-url="{{ activity.track_url }}" data-units="{{ settings.activity_units }}"></div>`.
 
 ### Checkin context
 
