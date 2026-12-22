@@ -40,7 +40,6 @@ class Migration(migrations.Migration):
                 ('is_on_bench', models.BooleanField(default=False, editable=False)),
                 ('bench_blurb', models.CharField(blank=True, help_text="What you're doing on it right now.", max_length=500)),
                 ('bench_target', models.CharField(blank=True, help_text='What done looks like, e.g. v1.0.', max_length=255)),
-                ('vtodo_project_id', models.CharField(blank=True, max_length=64, verbose_name='vTodo project id')),
                 ('created_at', models.DateTimeField(auto_now_add=True)),
                 ('updated_at', models.DateTimeField(auto_now=True)),
                 ('related_projects', models.ManyToManyField(blank=True, to='projects.project')),

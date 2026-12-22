@@ -57,7 +57,7 @@
         {% endfor %}
       </ul>
       {% if bench %}
-        <p class="mt-4 text-sm text-(--admin-muted)">On the bench: {{ bench.project.name }}{% if bench.snapshot %}, {{ bench.snapshot.done }} of {{ bench.snapshot.total }} tasks done as of {{ bench.snapshot.synced_at|date:"M j, Y H:i" }}{% if bench.snapshot.is_stale %} (out of date){% endif %}{% else %}, no tasks copied yet{% endif %}.</p>
+        <p class="mt-4 text-sm text-(--admin-muted)">On the bench: {% if bench.project %}{{ bench.project.name }}{% else %}no project{% endif %}{% if bench.snapshot %}, {{ bench.snapshot.done }} of {{ bench.snapshot.total }} tasks done as of {{ bench.snapshot.synced_at|date:"M j, Y H:i" }}{% if bench.snapshot.is_stale %} (out of date){% endif %}{% else %}, no tasks tagged bench{% endif %}.</p>
       {% endif %}
     </section>
   </div>

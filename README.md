@@ -129,7 +129,7 @@ Themes can include `blog/social_responses.html`, or use `post_responses` (webmen
 
 ### The bench
 
-With `VTODO_API_URL` and `VTODO_API_TOKEN` set, the titles and state of the bench project's vTodo tasks are copied every ten minutes. Titles become public with the project; nothing else about a task is stored. vTodo tokens have no scopes. This site only reads with it, but the safest token is one from an account that is just a viewer in the project's workspace.
+With `VTODO_API_URL` and `VTODO_API_TOKEN` set, every vTodo task tagged `bench` is copied here every ten minutes, from any workspace the token can see. **Tagging a task makes its title public.** Taking the tag off removes it at the next sync. Only the title and state are stored, and a finished task counts for two weeks. vTodo tokens have no scopes. This site only reads with it, but the safest token is one from an account that is just a viewer in the workspaces.
 
 ## Admin UX roadmap
 

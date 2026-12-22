@@ -6,7 +6,7 @@ from django.db import close_old_connections
 
 from projects.models import ForgeCommit
 
-from .bench import VTodoError, project_to_sync, sync_bench
+from .bench import VTodoError, is_configured, sync_bench
 from .forge.api import ForgeAPIError
 from .forge.commits import collect_push
 from .forge.digests import last_finished_week, write_digests
@@ -60,16 +60,15 @@ def write_weekly_digests() -> None:
 
 @shared_task
 def sync_vtodo_bench() -> None:
-    """Copy the bench project's tasks from vTodo. Runs every ten minutes."""
+    """Copy the tasks tagged bench from vTodo. Runs every ten minutes."""
     close_old_connections()
     try:
-        project = project_to_sync()
-        if project is None:
+        if not is_configured():
             return
         with only_one("vtodo-bench", seconds=540) as free:
             if free:
-                with CollectorState.run("vtodo-bench") as state:
-                    sync_bench(project, state.cursor)
+                with CollectorState.run("vtodo-bench"):
+                    sync_bench()
     except VTodoError as exc:
         logger.warning("sync_vtodo_bench: %s", exc)
     finally:

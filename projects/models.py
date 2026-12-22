@@ -123,7 +123,6 @@ class Project(models.Model):
     is_on_bench = models.BooleanField(default=False, editable=False)
     bench_blurb = models.CharField(max_length=500, blank=True, help_text="What you're doing on it right now.")
     bench_target = models.CharField(max_length=255, blank=True, help_text="What done looks like, e.g. v1.0.")
-    vtodo_project_id = models.CharField("vTodo project id", max_length=64, blank=True)
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
