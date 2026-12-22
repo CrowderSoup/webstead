@@ -1,5 +1,7 @@
 from django.db import models
 
+from .widget_types import get_widget_type
+
 
 class WidgetInstance(models.Model):
     widget_type = models.CharField(max_length=64)
@@ -20,9 +22,7 @@ class WidgetInstance(models.Model):
 
     @property
     def widget_type_label(self):
-        from core.plugins import registry
-
-        widget_cls = registry.get_widget_type(self.widget_type)
+        widget_cls = get_widget_type(self.widget_type)
         if widget_cls:
             return widget_cls.label
         return self.widget_type.replace("_", " ").title()
