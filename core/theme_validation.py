@@ -17,6 +17,7 @@ class ThemeValidationIssue:
     message: str
     hint: Optional[str] = None
     field: Optional[str] = None
+    line: Optional[int] = None
 
 
 @dataclass

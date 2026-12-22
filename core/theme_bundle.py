@@ -26,7 +26,7 @@ STATIC = "static/"
 TEXT_SUFFIXES = (".html", ".htm", ".txt", ".xml", ".md", ".css", ".js", ".json", ".svg")
 ALLOWED_SUFFIXES = (*TEXT_SUFFIXES, ".png", ".jpg", ".jpeg", ".webp", ".gif", ".woff2", ".ico")
 ALLOWED_TEMPLATE_LIBRARIES = frozenset(
-    {"static", "i18n", "l10n", "tz", "humanize", "cache", "author", "widgets", "theme"}
+    {"static", "i18n", "l10n", "tz", "cache", "author", "widgets", "theme"}
 )
 
 MAX_FILES = 300
@@ -176,16 +176,22 @@ def library_issues(templates: Mapping[str, str]) -> list[Issue]:
                         f"{path} line {token.lineno} loads {', '.join(blocked)}, which isn't allowed. "
                         f"Use only: {allowed}.",
                         field=path,
+                        line=token.lineno,
                     )
                 )
     return issues
 
 
-def _describe(path: str, exc: Exception) -> str:
+def _syntax_issue(path: str, exc: Exception) -> Issue:
     debug = getattr(exc, "template_debug", None)
     if not debug:
-        return f"{path} doesn't compile: {exc}"
-    return f"{path} line {debug['line']} doesn't compile: {exc} (near {debug['during']!r})"
+        return Issue("template_syntax", f"{path} doesn't compile: {exc}", field=path)
+    return Issue(
+        "template_syntax",
+        f"{path} line {debug['line']} doesn't compile: {exc} (near {debug['during']!r})",
+        field=path,
+        line=debug["line"],
+    )
 
 
 def _constant(expression) -> str | None:
@@ -243,12 +249,12 @@ def compile_issues(templates: Mapping[str, str]) -> list[Issue]:
         try:
             template = Template(source, Origin(path, name), name, engine)
         except TemplateSyntaxError as exc:
-            issues.append(Issue("template_syntax", _describe(path, exc), field=path))
+            issues.append(_syntax_issue(path, exc))
             continue
         except Exception as exc:  # a tag can fail to parse with any exception
-            issues.append(
-                Issue("template_syntax", f"{_describe(path, exc)} [{type(exc).__name__}]", field=path)
-            )
+            issue = _syntax_issue(path, exc)
+            issue.message += f" [{type(exc).__name__}]"
+            issues.append(issue)
             continue
         for node in template.nodelist.get_nodes_by_type(ExtendsNode):
             parent = _constant(node.parent_name)
@@ -266,6 +272,7 @@ def compile_issues(templates: Mapping[str, str]) -> list[Issue]:
                         "missing_template",
                         f"{path} includes {included!r}, which is neither in the theme nor in the site's own templates.",
                         field=path,
+                        line=node.token.lineno,
                     )
                 )
 

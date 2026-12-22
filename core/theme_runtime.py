@@ -28,7 +28,7 @@ from django.core.exceptions import SuspiciousOperation
 from django.templatetags.static import static
 
 from . import theme_storage
-from .theme_bundle import TEMPLATES, is_template
+from .theme_bundle import TEMPLATES, is_template, path_issue
 from .themes import (
     DEFAULT_THEME_SLUG,
     THEMES_DIRNAME,
@@ -164,6 +164,13 @@ def builtin_theme() -> RenderTheme:
 def builtin_root() -> Path:
     # Not THEMES_ROOT, which can point at a directory without the built-in theme.
     return Path(settings.BASE_DIR) / THEMES_DIRNAME
+
+
+def builtin_files() -> dict[str, bytes]:
+    """The files of the built-in theme that belong in a theme, so not its README."""
+    root = builtin_root() / DEFAULT_THEME_SLUG
+    paths = {path.relative_to(root).as_posix(): path for path in sorted(root.rglob("*")) if path.is_file()}
+    return {name: path.read_bytes() for name, path in paths.items() if path_issue(name) is None}
 
 
 def _live_revision() -> tuple | None:
