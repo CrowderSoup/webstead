@@ -270,7 +270,8 @@ AUTH_PASSWORD_VALIDATORS = [
 # ---------------------------------------------------------------------------
 
 LANGUAGE_CODE = "en-us"
-TIME_ZONE = "UTC"
+# Decides which day, week or year something falls in, and how dates are shown.
+TIME_ZONE = "UTC" if RUNNING_TESTS else env("TIME_ZONE", default="UTC")
 USE_I18N = True
 USE_TZ = True
 
