@@ -40,9 +40,6 @@ class SocialPost(models.Model):
     tags = models.JSONField(default=list, blank=True)
     images = models.JSONField(default=list, blank=True, help_text="key, url, alt, file and tries for each image.")
     images_pending = models.BooleanField(default=False)
-    fingerprint = models.CharField(
-        max_length=64, blank=True, default="", help_text="The post as last written here, to notice local edits."
-    )
     gone_at = models.DateTimeField(null=True, blank=True, help_text="When it was found deleted on the network.")
 
     # Re-reading its reactions

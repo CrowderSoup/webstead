@@ -5,19 +5,20 @@ runs of plain text, some with a link. Markdown is built from those, with
 everything Markdown or HTML could act on escaped.
 """
 import re
-import unicodedata
 from html.parser import HTMLParser
 from typing import NamedTuple
-from urllib.parse import quote, urlsplit, urlunsplit
 
+from django.utils.encoding import iri_to_uri
 from django.utils.text import Truncator, slugify
 
-MAX_URL = 2000
+from collectors.markdown import escape_inline, escape_line_start, markdown_link
+from collectors.text import clean_text, http_url
+
 MAX_TAG = 64  # blog.Tag
 
 _BARE_URL = re.compile(r"https?://[^\s<>\"]+")
 _HASHTAG_LINE = re.compile(r"\n[ \t]*#[^\s#]+(?:[ \t]+#[^\s#]+)*\s*\Z")
-_BLOCK_START = re.compile(r"(?:[#>+-]|\d+(?=\.))")
+_REORDERING = re.compile("[\ud800-\udfff\u202a-\u202e\u2066-\u2069]")
 _URLISH = re.compile(r"\S+\.\S+")
 _EMOJI_CODE = re.compile(r":[A-Za-z0-9_]{2,}:")
 
@@ -28,16 +29,10 @@ class Run(NamedTuple):
     is_mention: bool = False
 
 
-def clean(value, limit=None) -> str:
-    """Text without control characters or the marks that reorder what follows."""
-    text = str(value or "").replace("\r\n", "\n").replace("\r", "\n")
-    text = "".join(
-        char
-        for char in text
-        if char in "\n\t"
-        or not (unicodedata.category(char) in ("Cc", "Cs") or "\u202a" <= char <= "\u202e" or "\u2066" <= char <= "\u2069")
-    )
-    return text[:limit] if limit else text
+def clean(value, limit=100_000) -> str:
+    """Text without control characters, lone surrogates (which can't be stored)
+    or the marks that reorder what follows."""
+    return _REORDERING.sub("", clean_text(value, limit))
 
 
 def clean_name(value, limit=200) -> str:
@@ -46,21 +41,11 @@ def clean_name(value, limit=200) -> str:
 
 
 def safe_url(value) -> str:
-    """The URL if it is plain http(s), encoded so that it can't end a Markdown
-    link early, else ""."""
+    """The URL, encoded, if it is plain http(s), else ""."""
     try:
-        parts = urlsplit(clean(value).strip())
-        host, port = parts.hostname, parts.port
-        if parts.scheme.lower() not in ("http", "https") or not host or parts.username or parts.password:
-            return ""
-        host = host.encode("ascii" if host.isascii() else "idna").decode("ascii")
-    except (ValueError, UnicodeError):
+        return http_url(iri_to_uri(clean(value).strip()).replace("'", "%27"))
+    except ValueError:
         return ""
-    if not re.fullmatch(r"[A-Za-z0-9._-]+", host):
-        return ""
-    path, query, fragment = (quote(part, safe="%/:=&?~+!$,;'@*_-.") for part in parts[2:])
-    url = urlunsplit((parts.scheme.lower(), f"{host}:{port}" if port else host, path, query, fragment))
-    return url if len(url) <= MAX_URL else ""
 
 
 class _HTMLRuns(HTMLParser):
@@ -167,36 +152,25 @@ def tag_slugs(names) -> list[str]:
     return sorted({slug for name in names if (slug := slugify(str(name))[:MAX_TAG].strip("-"))})
 
 
-def _escape(text) -> str:
-    text = re.sub(r"([\\`*_\[\]])", r"\\\1", text)
-    return text.replace("&", "&amp;").replace("<", "&lt;")
-
-
-def _escape_line_start(line) -> str:
-    """Stop a line from opening a heading, quote, list, rule or code fence."""
+def _escape_start(line) -> str:
     line = line.strip()
+    # Below another line these make a heading, and tildes open a code block.
     if line.startswith(("=", "~")):
         return f"&#{ord(line[0])};{line[1:]}"
-    match = _BLOCK_START.match(line)
-    if not match:
-        return line
-    if match.group()[0].isdigit():
-        return f"{match.group()}\\{line[match.end():]}"
-    return f"\\{line}"
+    return escape_line_start(line)
 
 
 def link(text, url) -> str:
     """A Markdown link, or just the text if the URL isn't one we'd link to."""
-    label = _escape(" ".join(clean(text).split()))
-    url = safe_url(url)
-    return f"[{label}]({url})" if url and label else label
+    text = clean(text)
+    return markdown_link(text, safe_url(url)) if text.strip() else ""
 
 
 def markdown(runs) -> str:
-    text = "".join(link(run.text, run.url) if run.url else _escape(run.text) for run in runs)
+    text = "".join(link(run.text, run.url) if run.url else escape_inline(run.text) for run in runs)
     paragraphs = re.split(r"\n\s*\n", text.strip())
     return "\n\n".join(
-        "  \n".join(_escape_line_start(line) for line in paragraph.split("\n") if line.strip())
+        "  \n".join(_escape_start(line) for line in paragraph.split("\n") if line.strip())
         for paragraph in paragraphs
         if paragraph.strip()
     )

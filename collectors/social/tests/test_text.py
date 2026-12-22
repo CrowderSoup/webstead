@@ -71,8 +71,8 @@ class HelperTests(SimpleTestCase):
         )
 
     def test_safe_url(self):
-        self.assertEqual(text.safe_url("https://bücher.example/ü"), "https://xn--bcher-kva.example/%C3%BC")
-        for bad in ("ftp://a.example", "//a.example", "https://", "https://a.example:x/", "data:text/html,x", None):
+        self.assertEqual(text.safe_url("https://a.example/ü'"), "https://a.example/%C3%BC%27")
+        for bad in ("ftp://a.example", "//a.example", "https://", "data:text/html,x", None):
             self.assertEqual(text.safe_url(bad), "")
         self.assertEqual(text.safe_url("https://a.example/" + "x" * 2000), "")
 

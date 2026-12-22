@@ -6,13 +6,15 @@ from django.db import close_old_connections
 def collect_social() -> None:
     """Collect the owner's posts from connected networks. Scheduled by Celery
     Beat; does nothing on a site with none connected."""
-    from .collect import collect, connected, exclusive
+    from collectors.locks import only_one
+
+    from .collect import LOCK, collect, connected
 
     close_old_connections()
     try:
         if not connected():
             return
-        with exclusive() as keep_alive:
+        with only_one(**LOCK) as keep_alive:
             if keep_alive:
                 collect(keep_alive)
     finally:

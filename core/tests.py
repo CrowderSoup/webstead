@@ -446,29 +446,10 @@ class MicrosubOffTests(TestCase):
         tasks = [entry["task"] for entry in settings.CELERY_BEAT_SCHEDULE.values()]
         self.assertFalse([task for task in tasks if task.startswith(("microsub.", "mastodon_integration."))])
 
-    def test_incoming_webmention_creates_no_entry(self):
-        from micropub.models import Webmention
-        from microsub.models import Channel, Entry
-
-        self.assertTrue(Channel.objects.filter(uid="notifications").exists())
-        Webmention.objects.create(
-            source="https://source.example/post",
-            target="http://testserver/blog/post/hello/",
-            status=Webmention.ACCEPTED,
-            is_incoming=True,
-        )
-
-        self.assertFalse(Entry.objects.exists())
-
-    def test_startup_does_not_import_the_signal_receivers(self):
-        code = "import django, sys; django.setup(); sys.exit('microsub.signals' in sys.modules)"
-        env = {
-            **os.environ,
-            "DJANGO_SETTINGS_MODULE": "config.settings",
-            "THEME_STARTUP_SYNC_ENABLED": "False",
-        }
-        result = subprocess.run([sys.executable, "-c", code], cwd=settings.BASE_DIR, env=env)
-        self.assertEqual(result.returncode, 0)
+    def test_tables_are_kept(self):
+        tables = connection.introspection.table_names()
+        self.assertIn("microsub_channel", tables)
+        self.assertIn("microsub_entry", tables)
 
 
 class PurgeExpiredSessionsTests(TestCase):

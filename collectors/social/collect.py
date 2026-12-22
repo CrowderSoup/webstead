@@ -1,10 +1,7 @@
 """One run of the social collectors."""
 import logging
-import uuid
-from contextlib import contextmanager
 from datetime import datetime, timedelta
 
-from django.core.cache import cache
 from django.utils import timezone
 
 from collectors.models import CollectorState
@@ -20,25 +17,9 @@ from .remote import SocialError
 logger = logging.getLogger(__name__)
 
 CLIENTS = [MastodonClient, BlueskyClient]
-LOCK = "collectors.social.lock"
-LOCK_SECONDS = 15 * 60
+LOCK = {"name": "social", "seconds": 15 * 60}  # for only_one; every long step renews it
 OVERLAP = timedelta(hours=1)  # looked at again, for posts that show up late
 MAX_PAGES = 25
-
-
-@contextmanager
-def exclusive():
-    """Let one run at a time in: yields a function that keeps the lock alive,
-    or None if another run holds it. The lock lapses if a run dies."""
-    token = uuid.uuid4().hex
-    if not cache.add(LOCK, token, LOCK_SECONDS):
-        yield None
-        return
-    try:
-        yield lambda: cache.touch(LOCK, LOCK_SECONDS)
-    finally:
-        if cache.get(LOCK) == token:
-            cache.delete(LOCK)
 
 
 def connected(**options):

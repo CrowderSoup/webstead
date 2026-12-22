@@ -95,6 +95,10 @@ _NAV_SECTIONS = {
         "mcp_activity_list", "mcp_activity_detail",
         "micropub_error_list", "micropub_error_detail",
         "indieauth_error_list", "indieauth_error_detail",
+        "collector_list",
+    },
+    "collectors": {
+        "collector_list",
     },
     "integrations": {
         "widget_list", "widget_add", "widget_reorder",

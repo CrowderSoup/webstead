@@ -1,13 +1,12 @@
 """Read a Bluesky account's own posts through the public API, without a login."""
 import json
 import time
-from datetime import timezone as dt_timezone
 
 import requests
 from django.conf import settings
 from django.utils import timezone
-from django.utils.dateparse import parse_datetime
 
+from collectors.text import parse_date
 from core.outbound import UnsafeURLError, safe_get
 
 from . import text
@@ -75,17 +74,6 @@ def _get(method, params, *, wait=False):
     if status == 400 and data.get("error") == "NotFound":
         raise RemoteGone("Bluesky says this no longer exists.")
     raise SocialError(f"Bluesky request failed: {status}")
-
-
-def _date(value):
-    """An aware datetime. Clients write createdAt, so it can be anything."""
-    try:
-        parsed = parse_datetime(str(value or ""))
-    except ValueError:
-        return None
-    if parsed and timezone.is_naive(parsed):
-        return parsed.replace(tzinfo=dt_timezone.utc)
-    return parsed
 
 
 def facet_runs(record) -> list[text.Run]:
@@ -204,17 +192,17 @@ class BlueskyClient:
     def post(self, item):
         post, record = item["post"], item["post"].get("record") or {}
         uri = post["uri"]
-        seen = _date(post.get("indexedAt")) or timezone.now()
+        seen = parse_date(post.get("indexedAt")) or timezone.now()
         # Never later than when Bluesky first saw it, or it would be scheduled.
         remote = {
             "network": self.network,
             "remote_id": uri,
             "uri": uri,
             "url": web_url(uri),
-            "published_on": min(_date(record.get("createdAt")) or seen, seen),
+            "published_on": min(parse_date(record.get("createdAt")) or seen, seen),
         }
         if item.get("reason"):
-            remote["published_on"] = _date(item["reason"].get("indexedAt")) or seen
+            remote["published_on"] = parse_date(item["reason"].get("indexedAt")) or seen
             return RemotePost(**remote, skip=BOOST)
         reply = record.get("reply") or {}
         parent = (reply.get("parent") or {}).get("uri", "")
@@ -274,7 +262,7 @@ class BlueskyClient:
             for item in data.get(key) or []:
                 actor = item.get("actor") or item
                 if not _is_hidden(actor):
-                    people.append(RemoteReaction(self.author(actor), _date(item.get("createdAt")) if "actor" in item else None))
+                    people.append(RemoteReaction(self.author(actor), parse_date(item.get("createdAt")) if "actor" in item else None))
             if not data.get("cursor") or not data.get(key):
                 break
             if len(people) >= MAX_PEOPLE:
@@ -290,7 +278,7 @@ class BlueskyClient:
             post = node.get("post")
             if not post:
                 continue  # deleted or blocked, and Bluesky doesn't say what's below it
-            seen = _date(post.get("indexedAt")) or timezone.now()
+            seen = parse_date(post.get("indexedAt")) or timezone.now()
             replies.append(
                 RemoteReply(
                     remote_id=post["uri"],
@@ -298,7 +286,7 @@ class BlueskyClient:
                     parent_id=parent_id,
                     author=self.author(post["author"]),
                     is_owner=post["author"]["did"] == self.did,
-                    published_on=min(_date(post["record"].get("createdAt")) or seen, seen),
+                    published_on=min(parse_date(post["record"].get("createdAt")) or seen, seen),
                     url=web_url(post["uri"]),
                     content=self.reply_text(post),
                     hidden=post["uri"] in hidden_by_owner or _is_hidden(post, post["author"]),

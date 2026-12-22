@@ -7,7 +7,7 @@ from django.utils import timezone
 
 from blog import services
 from blog.models import Post
-from collectors.models import CollectorState, SocialPost
+from collectors.models import CollectedPost, CollectorState, SocialPost
 from collectors.social import images
 from collectors.social.tasks import collect_social
 from mastodon_integration.models import MastodonPost
@@ -135,10 +135,10 @@ class MastodonPostTests(SocialTestCase):
         self.webmentions.assert_not_called()
 
     def test_local_edits_win(self):
-        for change in ({"content": ["Mine"]}, {"name": ["Mine"]}, {"category": ["mine"]}):
+        for change in ({"content": ["Mine"]}, {"name": ["Mine"]}):
             with self.subTest(change):
-                SocialPost.objects.all().delete()
-                Post.objects.all().delete()
+                for model in (SocialPost, CollectedPost, Post):
+                    model.objects.all().delete()
                 self.mastodon.add(1)
                 self.poll()
                 post = self.only_post()
@@ -150,6 +150,16 @@ class MastodonPostTests(SocialTestCase):
                 self.poll()
                 post.refresh_from_db()
                 self.assertEqual((post.title, post.content, post.deleted), (*before, False))
+
+    def test_tags_are_the_owners_but_new_ones_are_added(self):
+        self.mastodon.add(1, tags=[{"name": "a"}, {"name": "b"}])
+        self.poll()
+        services.update_post(services.Actor(), self.only_post(), replace={"category": ["a", "mine"]})
+        self.mastodon.statuses["1"].update(content="<p>New</p>", tags=[{"name": "a"}, {"name": "b"}, {"name": "c"}])
+        self.poll()
+        post = self.only_post()
+        self.assertEqual(post.content, "New")
+        self.assertEqual(sorted(tag.tag for tag in post.tags.all()), ["a", "c", "mine"])
 
     def test_changed_line_endings_are_not_a_local_edit(self):
         self.mastodon.add(1, "<p>a</p><p>b</p>")
@@ -339,10 +349,11 @@ class MastodonPostTests(SocialTestCase):
         self.assertEqual(Post.objects.count(), 2)
 
     def test_task_does_nothing_while_another_run_holds_the_lock(self):
-        from collectors.social.collect import exclusive
+        from collectors.locks import only_one
+        from collectors.social.collect import LOCK
 
         self.mastodon.add(1)
-        with exclusive():
+        with only_one(**LOCK):
             collect_social()
             self.assertFalse(Post.objects.exists())
         collect_social()

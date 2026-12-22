@@ -2,21 +2,19 @@
 
 The rules, in one place:
 
-- Every imported post keeps a SocialPost row for good, so a post deleted here,
-  even permanently, is never imported again.
+- Posts are written through collectors.posts, so one that was deleted here never
+  returns, and one that was edited here no longer follows the network. Each
+  part and copy also keeps a SocialPost row for good, for the same reason.
 - A thread by the owner becomes one post: replies to their own post within a
   day join it. A later one becomes its own post, so that it isn't missed.
 - The same post on both networks is one post here (see crossposts.py). The copy
   only adds its link and its reactions.
-- Editing the title, text, tags or kind of a collected post here makes it the
-  owner's: later edits and deletions on the network no longer change it.
 - A post deleted on the network within DELETE_WINDOW is (soft) deleted here
   too. An older one stays: old posts mostly disappear because of automatic
   deletion, and the copy here is the archive.
 """
-import hashlib
-import json
 from collections import Counter
+from dataclasses import replace
 from datetime import timedelta
 from urllib.parse import urlsplit
 
@@ -26,6 +24,7 @@ from django.utils import timezone
 
 from blog import services
 from blog.models import Post
+from collectors.posts import ACTOR, UNCHANGED, UPDATED, collect_post, is_edited, withdraw_post
 from core.canonical import build_canonical_url
 from core.models import SiteConfiguration
 from mastodon_integration.models import MastodonPost
@@ -50,9 +49,9 @@ NO_THREAD = "continues a thread that isn't here"
 DELETED_HERE = "continues a post deleted here"
 
 
-def actor_for(network):
-    """The site's author. No base URL is needed: collected posts send nothing."""
-    return services.Actor(user=SiteConfiguration.get_solo().site_author, source=network)
+def actor_for_owner():
+    """The site's author, so that the posts are signed."""
+    return replace(ACTOR, user=SiteConfiguration.get_solo().site_author)
 
 
 # What a post is made of -----------------------------------------------------
@@ -75,45 +74,41 @@ def compose(parts) -> dict:
     }
 
 
-def fingerprint(values) -> str:
-    """Of a composed post. Ignores what saving a form does to line endings."""
-    content = values["content"].replace("\r\n", "\n").strip()
-    data = [values["kind"], values["title"], content, sorted(values["tags"])]
-    return hashlib.sha256(json.dumps(data).encode()).hexdigest()
-
-
-def origin_of(post):
-    return post.social_posts.filter(role=SocialPost.ORIGIN).first()
-
-
-def is_edited(post) -> bool:
-    """Whether someone changed the post here since a collector last wrote it."""
-    origin = origin_of(post)
-    current = {
-        "kind": post.kind,
-        "title": post.title,
-        "content": post.content,
-        "tags": list(post.tags.values_list("tag", flat=True)),
-    }
-    return origin is None or origin.fingerprint != fingerprint(current)
-
-
 def live_parts(post):
     return list(post.social_posts.filter(role__in=SocialPost.PARTS, gone_at=None))
 
 
-def rewrite(post):
-    """Write the post again from its parts. The caller checks is_edited first."""
-    values = compose(live_parts(post))
-    services.update_post(
-        actor_for(post.source),
-        post,
-        replace={"name": [values["title"]], "content": [values["content"]], "category": values["tags"]},
+def write(origin, parts, new_tags=()):
+    """Create or update the post that ``parts`` make up. ``origin`` is the part
+    it was first imported from, which may be gone by now."""
+    values = compose(parts)
+    actor = actor_for_owner()
+    outcome, record = collect_post(
+        origin.network,
+        origin.remote_id,
+        kind=values["kind"],
+        title=values["title"],
+        content=values["content"],
+        tags=values["tags"],
+        published_on=origin.published_on,
+        # like the slugs of untitled posts, but from its own date
+        slug=f"{values['kind']}-{int(origin.published_on.timestamp())}",
+        source_url=origin.url,
+        actor=actor,
     )
-    if post.kind != values["kind"]:
-        post.kind = values["kind"]
-        post.save(update_fields=["kind"])
-    SocialPost.objects.filter(post=post, role=SocialPost.ORIGIN).update(fingerprint=fingerprint(values))
+    post = record.post
+    if outcome in (UPDATED, UNCHANGED):
+        if new_tags:
+            services.update_post(actor, post, add={"category": new_tags})
+        if post.kind != values["kind"] and post.kind in (Post.NOTE, Post.PHOTO):
+            post.kind = values["kind"]
+            post.save(update_fields=["kind"])
+    return post
+
+
+def rewrite(post, new_tags=()):
+    """Write a post again after its parts changed."""
+    write(post.social_posts.get(role=SocialPost.ORIGIN), live_parts(post), new_tags)
 
 
 # Importing ------------------------------------------------------------------
@@ -258,27 +253,12 @@ class Importer:
     def save(self, link, outcome, uri):
         with transaction.atomic():
             if outcome == IMPORTED:
-                values = compose([link])
-                link.fingerprint = fingerprint(values)
-                link.post = services.create_post(
-                    actor_for(link.network),
-                    kind=values["kind"],
-                    name=values["title"],
-                    content=values["content"],
-                    tags=values["tags"],
-                    status=services.PUBLISHED,
-                    published_on=link.published_on,
-                    # like the slugs of untitled posts, but from its own date
-                    slug=f"{values['kind']}-{int(link.published_on.timestamp())}",
-                    source=link.network,
-                    source_id=link.remote_id,
-                    source_url=link.url,
-                )
+                link.post = write(link, [link])
             link.save()
             # It may have been read as a reply by the owner before.
             SocialResponse.objects.filter(network=link.network, remote_id=uri).delete()
             if outcome == JOINED:
-                rewrite(link.post)
+                rewrite(link.post, link.tags)
 
 
 def _image_entry(image) -> dict:
@@ -311,11 +291,12 @@ def refresh(link, remote) -> bool:
         for image in remote.images:
             if (old := old_images.get(image.key)) and old["file"] and old["alt"] != image.alt:
                 update_alt(old, image.alt)
+        new_tags = sorted(set(remote.tags) - set(link.tags))
         link.title, link.content, link.text, link.tags = remote.title, remote.content, remote.text, remote.tags
         link.images = images
         link.images_pending = any(entry["file"] is None for entry in images)
         link.save(update_fields=["title", "content", "text", "tags", "images", "images_pending"])
-        rewrite(link.post)
+        rewrite(link.post, new_tags)
     return True
 
 
@@ -338,7 +319,7 @@ def remove_gone(links):
             if post is None or post.deleted or link.role == SocialPost.SYNDICATED or is_edited(post):
                 continue
             if not post.social_posts.exclude(role=SocialPost.SYNDICATED).filter(gone_at=None).exists():
-                services.delete_post(actor_for(link.network), post)
+                withdraw_post(post.source, post.source_id)
             elif link.role in SocialPost.PARTS and live_parts(post):
                 rewrite(post)
 
