@@ -18,11 +18,9 @@ from core.models import (
     Page,
     Redirect,
     SiteConfiguration,
-    Theme,
 )
 from files.models import File
 from micropub.models import Webmention
-from core.theme_runtime import builtin_theme
 from core.widgets import EasyMDETextarea
 
 
@@ -602,7 +600,6 @@ class FileForm(forms.ModelForm):
 
 
 class SiteConfigurationForm(forms.ModelForm):
-    active_theme = forms.ChoiceField(required=False, label="Active theme")
     favicon = forms.ModelChoiceField(
         queryset=File.objects.none(),
         required=False,
@@ -621,7 +618,6 @@ class SiteConfigurationForm(forms.ModelForm):
             "home_feed_redirect",
             "favicon",
             "site_author",
-            "active_theme",
             "main_menu",
             "footer_menu",
             "default_feed_kinds",
@@ -637,14 +633,6 @@ class SiteConfigurationForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        builtin = builtin_theme()
-        choices = [("", "Default theme (built-in templates)"), (builtin.slug, builtin.label)]
-        choices += Theme.objects.exclude(published_revision=None).values_list("slug", "label")
-        current = self.instance.active_theme
-        if current not in dict(choices):
-            # Without this, saving any other setting would quietly switch themes.
-            choices.append((current, f"{current} (not available)"))
-        self.fields["active_theme"].choices = choices
         self.fields["favicon"].queryset = File.objects.filter(kind=File.IMAGE).order_by(
             "-created_at"
         )
@@ -679,62 +667,6 @@ class ThemeUploadForm(forms.Form):
         if not file.name.lower().endswith(".zip"):
             raise ValidationError("Only .zip theme archives are supported.")
         return file
-
-
-class ThemeGitInstallForm(forms.Form):
-    git_url = forms.URLField(
-        label="Git URL",
-        help_text="Provide a public git URL (https) for the theme repository.",
-    )
-    slug = forms.SlugField(label="Theme slug")
-    ref = forms.CharField(
-        label="Git ref",
-        required=False,
-        help_text="Optional branch, tag, or commit to checkout.",
-    )
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        for name in ("git_url", "slug", "ref"):
-            self.fields[name].widget.attrs.setdefault(
-                "class",
-                "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)",
-            )
-        self.fields["slug"].widget.attrs.setdefault(
-            "data-slug-source", "input[name='git_url']"
-        )
-        self.fields["slug"].widget.attrs.setdefault("data-slug-source-kind", "url")
-        self.fields["git_url"].widget.attrs.setdefault("data-git-url-input", "true")
-        self.fields["ref"].widget.attrs.setdefault("data-git-ref-input", "true")
-        self.fields["ref"].widget.attrs.setdefault("list", "theme-git-ref-options")
-
-
-class ThemeFileForm(forms.Form):
-    theme = forms.ChoiceField(label="Theme")
-    path = forms.ChoiceField(label="File")
-    content = forms.CharField(
-        widget=forms.Textarea(
-            attrs={
-                "rows": 25,
-                "class": "w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 font-mono text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)",
-            }
-        )
-    )
-
-    def __init__(self, theme_choices, path_choices, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.fields["theme"].choices = theme_choices
-        self.fields["path"].choices = [(path, path) for path in path_choices]
-        if not path_choices:
-            self.fields["path"].required = False
-        self.fields["theme"].widget.attrs.setdefault(
-            "class",
-            "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)",
-        )
-        self.fields["path"].widget.attrs.setdefault(
-            "class",
-            "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)",
-        )
 
 
 class MenuForm(forms.ModelForm):

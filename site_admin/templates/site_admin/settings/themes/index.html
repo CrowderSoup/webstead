@@ -1,330 +1,127 @@
 {% extends "site_admin/base.html" %}
-{% load static %}
 
 {% block title %}Themes{% endblock %}
-{% block head %}
-  <script src="{% static 'js/theme_git_refs.js' %}"></script>
-{% endblock %}
 
 {% block content %}
   <div class="flex flex-col gap-6">
     {% include "site_admin/_section_subnav.html" with section="settings" %}
-      <section class="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <div class="text-xs font-semibold uppercase tracking-[0.24em] text-(--admin-muted)">Appearance</div>
-          <h1 class="mt-2 text-2xl font-semibold">Themes</h1>
-          <p class="mt-1 text-sm text-(--admin-muted)">Upload new themes, edit files, and review installs.</p>
-        </div>
-        <div class="flex flex-wrap items-center gap-3">
-          {% if active_theme_slug %}
-            <a
-              href="{% url 'site_admin:theme_file_edit' slug=active_theme_slug %}"
-              class="rounded-xl border border-(--admin-border) px-4 py-2 text-sm font-semibold text-(--admin-ink) transition hover:bg-(--admin-bg)"
-            >
-              Edit active theme
-            </a>
-          {% endif %}
-          <a
-            href="{% url 'site_admin:site_settings' %}"
-            class="rounded-xl border border-(--admin-border) px-4 py-2 text-sm font-semibold text-(--admin-ink) transition hover:bg-(--admin-bg)"
-          >
-            Back to general
-          </a>
-        </div>
-      </section>
+    <section>
+      <div class="text-xs font-semibold uppercase tracking-[0.24em] text-(--admin-muted)">Appearance</div>
+      <h1 class="mt-2 text-2xl font-semibold">Themes</h1>
+      <p class="mt-1 text-sm text-(--admin-muted)">To change a theme, ask Claude or upload a zip. Changes are saved as a draft, and visitors see nothing until you publish it.</p>
+    </section>
 
+    {% if missing_theme %}
+      <p class="rounded-2xl border border-(--admin-border) bg-(--admin-bg) p-4 text-sm">The site is set to use {{ missing_theme }}, which has nothing published, so visitors see the built-in theme.</p>
+    {% endif %}
 
-      <section class="rounded-3xl border border-(--admin-border) bg-(--admin-surface) p-6 shadow-xs">
-        <h2 class="text-lg font-semibold">Install theme</h2>
-        <p class="mt-1 text-sm text-(--admin-muted)">
-          Add a theme from a zip archive or a public git repository. Files are synced to storage.
-        </p>
-        <form method="post" enctype="multipart/form-data" class="mt-4 space-y-4">
-          {% csrf_token %}
-          <input type="hidden" name="action" value="install_theme" />
+    {% for row in themes %}
+      <section class="rounded-3xl border border-(--admin-border) bg-(--admin-surface) p-6 shadow-xs" id="theme-{{ row.theme.slug }}">
+        <div class="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <div class="text-xs uppercase tracking-wide text-(--admin-muted)">Source</div>
-            <div class="mt-2 inline-flex rounded-xl border border-(--admin-border) bg-(--admin-bg) p-1">
-              <button
-                type="button"
-                class="rounded-xl px-4 py-1 text-xs font-semibold uppercase tracking-wide transition {% if install_source == 'git' %}bg-(--admin-accent) text-white{% else %}text-(--admin-muted){% endif %}"
-                data-install-source-button="git"
-              >
-                Git repository
-              </button>
-              <button
-                type="button"
-                class="rounded-xl px-4 py-1 text-xs font-semibold uppercase tracking-wide transition {% if install_source == 'upload' %}bg-(--admin-accent) text-white{% else %}text-(--admin-muted){% endif %}"
-                data-install-source-button="upload"
-              >
-                Upload zip
-              </button>
-            </div>
-            <input type="hidden" name="install_source" value="{{ install_source }}" data-install-source-input />
+            <h2 class="text-lg font-semibold">{{ row.theme.label }}{% if row.active %} <span class="ml-2 rounded-full bg-(--admin-accent) px-3 py-1 text-xs font-semibold text-white">Active</span>{% endif %}</h2>
+            <p class="mt-1 text-sm text-(--admin-muted)">{{ row.theme.slug }} · {% if row.published %}revision {{ row.published.number }}, published {{ row.published.published_at|date:"M j, Y H:i" }}{% else %}never published{% endif %}</p>
           </div>
-          <div data-install-form data-install-source="upload" class="{% if install_source != 'upload' %}hidden{% endif %}">
-            {{ upload_form.non_field_errors }}
-            <div>
-              {{ upload_form.archive.errors }}
-              {{ upload_form.archive }}
-              {% if upload_form.archive.help_text %}
-                <p class="mt-2 text-xs text-(--admin-muted)">{{ upload_form.archive.help_text }}</p>
+          <div class="flex flex-wrap items-center gap-3">
+            {% if row.published %}
+              {% include "site_admin/settings/themes/_link.html" with href=row.published_preview label="Preview" new_tab=True only %}
+              {% url 'site_admin:theme_download' slug=row.theme.slug revision_id=row.published.pk as download %}
+              {% include "site_admin/settings/themes/_link.html" with href=download label="Download" only %}
+              {% if not row.active %}
+                {% include "site_admin/settings/themes/_action.html" with action="activate" slug=row.theme.slug revision=row.published.pk label="Activate" question="Switch the live site to this theme?" primary=True %}
               {% endif %}
-            </div>
+            {% endif %}
           </div>
-          <div
-            data-install-form
-            data-install-source="git"
-            data-git-ref-endpoint="{% url 'site_admin:theme_git_refs' %}"
-            class="{% if install_source != 'git' %}hidden{% endif %}"
-          >
-            {{ git_form.non_field_errors }}
-            <div>
-              <label class="block text-xs uppercase tracking-wide text-(--admin-muted)" for="{{ git_form.git_url.id_for_label }}">
-                {{ git_form.git_url.label }}
-              </label>
-              {{ git_form.git_url.errors }}
-              {{ git_form.git_url }}
-              {% if git_form.git_url.help_text %}
-                <p class="mt-2 text-xs text-(--admin-muted)">{{ git_form.git_url.help_text }}</p>
-              {% endif %}
-            </div>
-            <div class="mt-4 grid gap-4 sm:grid-cols-2">
-              <div>
-                <label class="block text-xs uppercase tracking-wide text-(--admin-muted)" for="{{ git_form.slug.id_for_label }}">
-                  {{ git_form.slug.label }}
-                </label>
-                {{ git_form.slug.errors }}
-                {{ git_form.slug }}
+        </div>
+
+        {% if row.draft %}
+          <div class="mt-4 rounded-2xl border border-(--admin-border) bg-white p-4">
+            <div class="flex flex-wrap items-start justify-between gap-4">
+              <div class="text-sm">
+                <h3 class="font-semibold">Unpublished draft</h3>
+                <p class="mt-1 text-(--admin-muted)">Saved {{ row.draft.created_at|date:"M j, Y H:i" }}{% if row.draft.note %}: {{ row.draft.note }}{% endif %}</p>
+                {% if row.published %}
+                  {% for verb, paths in row.changes %}
+                    <details class="mt-1"><summary>{{ paths|length }} file{{ paths|length|pluralize }} {{ verb }}</summary><ul class="ml-4 mt-1 font-mono text-xs">{% for path in paths %}<li>{{ path }}</li>{% endfor %}</ul></details>
+                  {% empty %}
+                    <p class="mt-1">Same files as the published revision.</p>
+                  {% endfor %}
+                {% endif %}
               </div>
-              <div>
-                <label class="block text-xs uppercase tracking-wide text-(--admin-muted)" for="{{ git_form.ref.id_for_label }}">
-                  {{ git_form.ref.label }}
-                </label>
-                {{ git_form.ref.errors }}
-                {{ git_form.ref }}
-                <datalist id="theme-git-ref-options" data-git-ref-list></datalist>
-                {% if git_form.ref.help_text %}
-                  <p class="mt-2 text-xs text-(--admin-muted)">{{ git_form.ref.help_text }}</p>
+              <div class="flex flex-wrap items-center gap-3">
+                {% include "site_admin/settings/themes/_link.html" with href=row.draft_preview label="Preview draft" new_tab=True only %}
+                {% url 'site_admin:theme_download' slug=row.theme.slug revision_id=row.draft.pk as download %}
+                {% include "site_admin/settings/themes/_link.html" with href=download label="Download" only %}
+                {% if row.published %}
+                  {% include "site_admin/settings/themes/_action.html" with action="discard" slug=row.theme.slug revision=row.draft.pk label="Discard draft" question="Discard this draft? This can't be undone." %}
+                {% else %}
+                  {% include "site_admin/settings/themes/_action.html" with action="discard" slug=row.theme.slug revision=row.draft.pk label="Delete theme" question="This theme was never published, so discarding its draft deletes it. This can't be undone. Continue?" %}
+                {% endif %}
+                {% if row.active %}
+                  {% include "site_admin/settings/themes/_action.html" with action="publish" slug=row.theme.slug revision=row.draft.pk label="Publish draft" question="Publish this draft? It changes the live site at once." primary=True %}
+                {% elif row.published %}
+                  {% include "site_admin/settings/themes/_action.html" with action="publish" slug=row.theme.slug revision=row.draft.pk label="Publish draft" question="Publish this draft? This theme isn't active, so the live site doesn't change." primary=True %}
+                {% else %}
+                  {% include "site_admin/settings/themes/_action.html" with action="activate" slug=row.theme.slug revision=row.draft.pk label="Publish and activate" question="Publish this draft and switch the live site to it?" primary=True %}
                 {% endif %}
               </div>
             </div>
           </div>
-          <button
-            type="submit"
-            class="rounded-xl bg-(--admin-accent) px-5 py-2 text-sm font-semibold text-white transition hover:bg-(--admin-accent-strong)"
-          >
-            Install theme
-          </button>
-        </form>
-      </section>
+        {% endif %}
 
-      <script>
-        document.addEventListener("DOMContentLoaded", () => {
-          const rows = Array.from(document.querySelectorAll("[data-theme-color-row]"));
-          rows.forEach((row) => {
-            const picker = row.querySelector("input[type='color']");
-            const value = row.querySelector("[data-theme-color-value]");
-            if (!picker || !value) {
-              return;
-            }
-            const sync = () => {
-              const nextValue = picker.value || value.value;
-              value.value = nextValue;
-              value.style.borderColor = nextValue || "";
-              value.style.backgroundColor = nextValue ? `${nextValue}1A` : "";
-              value.style.boxShadow = nextValue ? `0 0 0 2px ${nextValue}33` : "";
-            };
-            sync();
-            picker.addEventListener("input", sync);
-            picker.addEventListener("change", sync);
-          });
-
-          const sourceInput = document.querySelector("[data-install-source-input]");
-          const sourceButtons = Array.from(
-            document.querySelectorAll("[data-install-source-button]")
-          );
-          if (sourceInput && sourceButtons.length) {
-            const forms = Array.from(document.querySelectorAll("[data-install-form]"));
-            const toggleForms = (selected) => {
-              sourceInput.value = selected;
-              forms.forEach((form) => {
-                const isMatch = form.dataset.installSource === selected;
-                form.classList.toggle("hidden", !isMatch);
-                form.querySelectorAll("input, select, textarea").forEach((el) => {
-                  el.disabled = !isMatch;
-                });
-              });
-              sourceButtons.forEach((button) => {
-                const isActive = button.dataset.installSourceButton === selected;
-                button.classList.toggle("bg-(--admin-accent)", isActive);
-                button.classList.toggle("text-white", isActive);
-                button.classList.toggle("text-(--admin-muted)", !isActive);
-              });
-            };
-            const initial = sourceInput.value || "git";
-            toggleForms(initial);
-            sourceButtons.forEach((button) => {
-              button.addEventListener("click", () => {
-                toggleForms(button.dataset.installSourceButton);
-              });
-            });
-          }
-
-        });
-      </script>
-
-      <section class="rounded-3xl border border-(--admin-border) bg-(--admin-surface) p-6 shadow-xs">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 class="text-lg font-semibold">Themes inventory</h2>
-            <p class="mt-1 text-sm text-(--admin-muted)">Review installed themes, local presence, and sync status.</p>
-          </div>
-          <div class="flex flex-wrap items-center gap-3">
-            <form method="post">
-              {% csrf_token %}
-              <input type="hidden" name="action" value="check_theme_storage" />
-              <button
-                type="submit"
-                class="rounded-xl border border-(--admin-border) px-4 py-2 text-sm font-semibold text-(--admin-ink) transition hover:bg-(--admin-bg)"
-              >
-                Check storage for themes
-              </button>
-            </form>
-          </div>
-        </div>
-        <form method="get" class="mt-4 flex flex-wrap items-end gap-4">
-          <div>
-            <label for="theme-inventory-source" class="block text-xs uppercase tracking-wide text-(--admin-muted)">Source</label>
-            <select
-              name="source_type"
-              id="theme-inventory-source"
-              class="mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)"
-            >
-              <option value="">All</option>
-              {% for value, label in source_choices %}
-                <option value="{{ value }}" {% if filters.source_type == value %}selected{% endif %}>{{ label }}</option>
-              {% endfor %}
-            </select>
-          </div>
-          <div>
-            <label for="theme-inventory-status" class="block text-xs uppercase tracking-wide text-(--admin-muted)">Status</label>
-            <select
-              name="status"
-              id="theme-inventory-status"
-              class="mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)"
-            >
-              <option value="">All</option>
-              {% for value, label in status_choices %}
-                <option value="{{ value }}" {% if filters.status == value %}selected{% endif %}>{{ label }}</option>
-              {% endfor %}
-            </select>
-          </div>
-          <div>
-            <label for="theme-inventory-search" class="block text-xs uppercase tracking-wide text-(--admin-muted)">Search</label>
-            <input
-              type="text"
-              name="q"
-              value="{{ filters.q }}"
-              id="theme-inventory-search"
-              placeholder="Slug or source ref"
-              class="mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)"
-            />
-          </div>
-          <div class="flex gap-2">
-            <button
-              type="submit"
-              class="rounded-xl border border-(--admin-border) px-4 py-2 text-sm font-semibold text-(--admin-ink) transition hover:bg-(--admin-bg)"
-            >
-              Filter
-            </button>
-            {% if filters.source_type or filters.status or filters.q %}
-              <a
-                href="{% url 'site_admin:theme_settings' %}"
-                class="rounded-xl border border-(--admin-border) px-4 py-2 text-sm font-semibold text-(--admin-ink) transition hover:bg-(--admin-bg)"
-              >
-                Clear
-              </a>
-            {% endif %}
-          </div>
-        </form>
-        {% if inventory_rows %}
-          <div class="mt-4 overflow-x-auto">
-            <table class="w-full table-fixed border border-(--admin-border) text-sm">
-              <thead>
-                <tr class="bg-(--admin-bg) text-left">
-                  <th class="w-5/12 p-3 font-semibold">Theme</th>
-                  <th class="w-5/12 p-3 font-semibold">Details</th>
-                  <th class="w-2/12 p-3 font-semibold">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {% for row in inventory_rows %}
-                  <tr class="border-t border-(--admin-border)">
-                    <td class="p-3">
-                      <div class="flex flex-wrap items-center gap-2">
-                        <span>{{ row.label }}</span>
-                        {% if row.is_active %}
-                          <span class="rounded-xl bg-(--admin-bg) px-2 py-1 text-xs font-semibold uppercase tracking-wide text-(--admin-muted)">
-                            Active
-                          </span>
-                        {% endif %}
-                      </div>
-                      <div class="mt-2 text-xs text-(--admin-muted)">
-                        <span class="font-mono">{{ row.slug }}</span>
-                        <span class="mx-2 text-(--admin-border)">•</span>
-                        <span>{{ row.version }}</span>
-                      </div>
-                    </td>
-                    <td class="p-3">
-                      <div class="flex flex-wrap gap-2 text-xs text-(--admin-muted)">
-                        <span>Author: {{ row.author }}</span>
-                        <span>Files: {% if row.local_present %}{{ row.file_count }}{% else %}-{% endif %}</span>
-                        {% if row.local_present %}
-                          <span class="rounded-xl bg-emerald-50 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-emerald-700">Local</span>
-                        {% else %}
-                          <span class="rounded-xl bg-rose-50 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-rose-700">Missing locally</span>
-                        {% endif %}
-                        <span>Source: {{ row.source_label }}</span>
-                        <span>Status: {{ row.install_status_label }}</span>
-                        <span>Last synced: {{ row.last_synced_at|date:"Y-m-d H:i"|default:"-" }}</span>
-                      </div>
-                      {% if row.source_ref or row.source_url %}
-                        <div class="mt-2 text-xs font-mono text-(--admin-muted) break-all">
-                          {{ row.source_ref|default:row.source_url }}
-                        </div>
+        {% if row.revisions %}
+          <details class="mt-4 text-sm">
+            <summary class="font-semibold">Published revisions</summary>
+            <ul class="mt-2 divide-y divide-(--admin-border)">
+              {% for item in row.revisions %}
+                <li class="flex flex-wrap items-center justify-between gap-3 py-3">
+                  <div>Revision {{ item.revision.number }}{% if item.revision.pk == row.published.pk %} (current){% endif %} <span class="text-(--admin-muted)">{{ item.revision.published_at|date:"M j, Y H:i" }}{% if item.revision.note %} · {{ item.revision.note }}{% endif %}</span></div>
+                  {% if item.revision.pk != row.published.pk %}
+                    <div class="flex flex-wrap items-center gap-3">
+                      {% include "site_admin/settings/themes/_link.html" with href=item.preview label="Preview" new_tab=True only %}
+                      {% if row.active %}
+                        {% include "site_admin/settings/themes/_action.html" with action="revert" slug=row.theme.slug number=item.revision.number published=row.published.pk label="Revert to this" question="Go back to this revision? It changes the live site at once." %}
+                      {% else %}
+                        {% include "site_admin/settings/themes/_action.html" with action="revert" slug=row.theme.slug number=item.revision.number published=row.published.pk label="Revert to this" question="Go back to this revision? This theme isn't active, so the live site doesn't change." %}
                       {% endif %}
-                    </td>
-                    <td class="p-3">
-                      <div class="flex flex-wrap items-center gap-2">
-                        {% if row.local_present %}
-                          <a
-                            href="{% url 'site_admin:theme_file_edit' slug=row.slug %}"
-                            class="rounded-xl border border-(--admin-border) px-3 py-1 text-xs font-semibold text-(--admin-ink) transition hover:bg-(--admin-bg)"
-                          >
-                            Manage files
-                          </a>
-                        {% endif %}
-                        {% if row.install %}
-                          <a
-                            href="{% url 'site_admin:theme_install_detail' slug=row.install.slug %}"
-                            class="rounded-xl border border-(--admin-border) px-3 py-1 text-xs font-semibold text-(--admin-ink) transition hover:bg-(--admin-bg)"
-                          >
-                            Install info
-                          </a>
-                        {% endif %}
-                      </div>
-                    </td>
-                  </tr>
-                {% endfor %}
-              </tbody>
-            </table>
-          </div>
-        {% else %}
-          <div class="mt-4 rounded-2xl border border-dashed border-(--admin-border) bg-(--admin-bg) p-6 text-center text-sm text-(--admin-muted)">
-            No themes found yet. Upload a theme or sync storage to get started.
-          </div>
+                    </div>
+                  {% endif %}
+                </li>
+              {% endfor %}
+            </ul>
+          </details>
         {% endif %}
       </section>
+    {% endfor %}
+
+    <section class="rounded-3xl border border-(--admin-border) bg-(--admin-surface) p-6 shadow-xs">
+      <div class="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h2 class="text-lg font-semibold">{{ builtin.label }}{% if builtin_active %} <span class="ml-2 rounded-full bg-(--admin-accent) px-3 py-1 text-xs font-semibold text-white">Active</span>{% endif %}</h2>
+          <p class="mt-1 text-sm text-(--admin-muted)">Built in and read-only. Copy it to make your own.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-3">
+          {% include "site_admin/settings/themes/_link.html" with href=builtin_preview label="Preview" new_tab=True only %}
+          {% url 'site_admin:theme_download' slug=builtin.slug as download %}
+          {% include "site_admin/settings/themes/_link.html" with href=download label="Download" only %}
+          {% if not builtin_active %}
+            {% include "site_admin/settings/themes/_action.html" with action="activate" slug=builtin.slug label="Activate" question="Switch the live site to the built-in theme?" primary=True %}
+          {% endif %}
+        </div>
+      </div>
+    </section>
+
+    <section class="rounded-3xl border border-(--admin-border) bg-(--admin-surface) p-6 shadow-xs">
+      <h2 class="text-lg font-semibold">Upload a theme</h2>
+      <p class="mt-1 text-sm text-(--admin-muted)">A zip with theme.json, templates/ and static/. If a theme with the slug in theme.json exists, the zip replaces its draft. The live site doesn't change.</p>
+      <form method="post" enctype="multipart/form-data" class="mt-4 flex flex-wrap items-center gap-4">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="upload">
+        <label class="sr-only" for="{{ upload_form.archive.id_for_label }}">Zip file</label>
+        {{ upload_form.archive }}
+        <button type="submit" class="rounded-xl bg-(--admin-accent) px-4 py-2 text-sm font-semibold text-white transition hover:bg-(--admin-accent-strong)">Upload as draft</button>
+        {{ upload_form.archive.errors }}
+      </form>
+    </section>
   </div>
 {% endblock %}
