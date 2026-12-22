@@ -23,12 +23,18 @@ class AnalyticsMiddleware(MiddlewareMixin):
         if getattr(request, "_skip_analytics", False):
             return response
 
+        # The page it leads to is the visit. Redirects can also come from a
+        # middleware that runs before there is a session or a user.
+        if 300 <= response.status_code < 400:
+            return response
+
         started_ts = getattr(request, "_analytics_start_ts", None)
         if started_ts is None:
             return response
 
         duration = int(time.time() - started_ts)
 
+        user = getattr(request, "user", None)
         try:
             session_key = getattr(request, "session", None) and request.session.session_key
             if session_key is None and hasattr(request, "session"):
@@ -37,7 +43,7 @@ class AnalyticsMiddleware(MiddlewareMixin):
 
             record_visit.delay(
                 session_key=session_key,
-                user_id=request.user.id if request.user.is_authenticated else None,
+                user_id=user.id if user and user.is_authenticated else None,
                 ip=get_client_ip(request),
                 user_agent=request.META.get("HTTP_USER_AGENT", ""),
                 path=request.path,
