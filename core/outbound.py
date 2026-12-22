@@ -153,7 +153,10 @@ def safe_urlopen(url_or_request, data=None, timeout=10):
 
 
 def safe_get(url: str, *, max_redirects: int = MAX_REDIRECTS, **kwargs) -> requests.Response:
-    """requests.get restricted to public http(s) hosts, checked on every redirect hop."""
+    """requests.get restricted to public http(s) hosts, checked on every redirect hop.
+
+    A redirect to another origin doesn't get the Authorization header.
+    """
     kwargs.pop("allow_redirects", None)
     current_url = validate_outbound_url(url)
     for _ in range(max_redirects + 1):
@@ -162,5 +165,9 @@ def safe_get(url: str, *, max_redirects: int = MAX_REDIRECTS, **kwargs) -> reque
         if response.status_code not in _REDIRECT_STATUS_CODES or not location:
             return response
         response.close()
-        current_url = validate_outbound_url(urljoin(current_url, location))
+        kwargs.pop("params", None)  # already part of the first URL, and so of its redirect
+        next_url = validate_outbound_url(urljoin(current_url, location))
+        if urlparse(next_url)[:2] != urlparse(current_url)[:2] and kwargs.get("headers"):
+            kwargs["headers"] = {k: v for k, v in kwargs["headers"].items() if k.lower() != "authorization"}
+        current_url = next_url
     raise UnsafeURLError("Too many redirects.")

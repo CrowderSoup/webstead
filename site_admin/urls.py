@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import goal_views, project_views, views
+from . import collector_views, goal_views, project_views, views
 
 app_name = "site_admin"
 
@@ -208,6 +208,7 @@ urlpatterns = [
     path("settings/widgets/reorder/", views.widget_reorder, name="widget_reorder"),
     path("settings/widgets/<int:pk>/edit/", views.widget_edit, name="widget_edit"),
     path("settings/widgets/<int:pk>/delete/", views.widget_delete, name="widget_delete"),
+    path("collectors/", collector_views.collector_list, name="collector_list"),
     # Mastodon
     path("mastodon/", views.mastodon_settings, name="mastodon_settings"),
     path("mastodon/disconnect/", views.mastodon_disconnect, name="mastodon_disconnect"),
