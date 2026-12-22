@@ -784,7 +784,7 @@ class StatsTests(TestCase):
 class ReconcileStateTests(TestCase):
     def setUp(self):
         StravaAccount.objects.create(
-            athlete_id="1", access_token="a", refresh_token="r", token_expires_at=timezone.now(), auto_post_enabled=True
+            athlete_id="1", access_token="a", refresh_token="r", expires_at=timezone.now(), auto_post_enabled=True
         )
 
     @patch("strava_integration.client.list_activities")
