@@ -43,4 +43,4 @@ class CollectorState(models.Model):
         state.save(update_fields=["cursor", "last_success_at", "last_error"])
 
 
-from .social.models import SocialPost  # noqa: E402,F401  (registers the models)
+from .social.models import SocialAuthor, SocialPost, SocialResponse  # noqa: E402,F401  (registers the models)

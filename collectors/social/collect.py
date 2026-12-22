@@ -9,6 +9,7 @@ from django.utils import timezone
 
 from collectors.models import CollectorState
 
+from . import responses
 from .bluesky import BlueskyClient
 from .images import fetch_pending
 from .mastodon import MastodonClient
@@ -83,8 +84,11 @@ def poll_posts(client, state, keep_alive=lambda: None):
         ).select_related("post")
     }
     for remote in latest or []:
-        if link := known.get(remote.remote_id):
+        if (link := known.get(remote.remote_id)) and not remote.skip:
             attempt(lambda: refresh(link, remote), remote)
+            # synced_at is empty on old toots until backfill_social has read them
+            if link.synced_at and link.counts != remote.counts:
+                responses.mark_due(SocialPost.objects.filter(pk=link.pk))
     for remote in sorted(new, key=lambda remote: remote.published_on):
         attempt(lambda: importer.add(remote), remote)
         keep_alive()
@@ -111,6 +115,15 @@ def find_missing(client, page):
     return [link for remote_id, link in links.items() if remote_id not in existing]
 
 
+def read_notifications(client, state):
+    account = client.connect(state.cursor)
+    if state.cursor.get("account") != account:
+        state.cursor = {"account": account}
+    links = SocialPost.objects.filter(network=client.network, gone_at=None)
+    touched = client.new_reactions(state.cursor, lambda remote_id: links.filter(remote_id=remote_id).exists())
+    responses.mark_due(links.filter(remote_id__in=touched))
+
+
 def run_step(name, step) -> bool:
     """Run one step under its CollectorState. A failure is recorded there and
     doesn't stop the others."""
@@ -129,3 +142,7 @@ def run_step(name, step) -> bool:
 def collect(keep_alive=lambda: None):
     for client in connected():
         run_step(client.network, lambda state: poll_posts(client, state, keep_alive))
+        if hasattr(client, "new_reactions"):
+            run_step(f"{client.network}-notifications", lambda state: read_notifications(client, state))
+        run_step(f"{client.network}-reactions", lambda state: responses.read_due(client, keep_alive))
+    responses.tidy_authors(keep_alive)

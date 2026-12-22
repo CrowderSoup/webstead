@@ -11,13 +11,31 @@ from django.utils.dateparse import parse_datetime
 from core.outbound import UnsafeURLError, safe_get
 
 from . import text
-from .remote import BOOST, REPLY, RemoteGone, RemoteImage, RemotePost, SocialError
+from .remote import (
+    BOOST,
+    REPLY,
+    Reactions,
+    RemoteAuthor,
+    RemoteGone,
+    RemoteImage,
+    RemotePost,
+    RemoteReaction,
+    RemoteReply,
+    SocialError,
+)
 
 API = "https://public.api.bsky.app/xrpc/"
 WEB = "https://bsky.app/profile/"
 PAGE_SIZE = 50
 MAX_RESPONSE_BYTES = 10 * 1024 * 1024
 MAX_WAIT = 300  # seconds, for a rate limit to reset
+
+MAX_PEOPLE = 1000  # read per list of likes or reposts
+MAX_REPLY = 5000  # characters
+
+# On a person: asks not to be shown to people without an account. On either:
+# Bluesky's moderators took it down or found it to be spam.
+_HIDING_LABELS = {"!no-unauthenticated", "!hide", "!takedown", "!suspend", "!warn", "spam"}
 
 # Labels people put on their own posts, in words.
 _SELF_LABELS = {
@@ -100,6 +118,14 @@ def facet_runs(record) -> list[text.Run]:
         position = end
     runs.append(text.Run(text.clean(data[position:].decode("utf-8", "replace"))))
     return text.tidy(runs)
+
+
+def _is_hidden(*subjects):
+    return any(label.get("val") in _HIDING_LABELS for subject in subjects for label in subject.get("labels") or [])
+
+
+def _counts(post):
+    return "/".join(str(post.get(name) or 0) for name in ("likeCount", "repostCount", "replyCount"))
 
 
 def _hashtags(record):
@@ -219,7 +245,79 @@ class BlueskyClient:
             tags=text.tag_slugs(_hashtags(record)),
             images=images,
             points_to=card or text.last_link(runs),
-            counts="/".join(str(post.get(name) or 0) for name in ("likeCount", "repostCount", "replyCount")),
+            counts=_counts(post),
+        )
+
+    # reactions
+
+    def reactions(self, remote_id):
+        thread = self.get("app.bsky.feed.getPostThread", uri=remote_id, depth=100, parentHeight=0)
+        root = thread["thread"]
+        if "post" not in root:
+            raise RemoteGone("Bluesky says this no longer exists.")
+        likes, all_likes = self.people("getLikes", "likes", remote_id, root["post"].get("likeCount"))
+        reposts, all_reposts = self.people("getRepostedBy", "repostedBy", remote_id, root["post"].get("repostCount"))
+        gate = (thread.get("threadgate") or {}).get("record") or {}
+        return Reactions(
+            _counts(root["post"]),
+            likes,
+            reposts,
+            self.replies(root, set(gate.get("hiddenReplies") or [])),
+            all_likes,
+            all_reposts,
+        )
+
+    def people(self, method, key, uri, count):
+        people, params = [], {"uri": uri, "limit": 100}
+        while count:
+            data = self.get(f"app.bsky.feed.{method}", **params)
+            for item in data.get(key) or []:
+                actor = item.get("actor") or item
+                if not _is_hidden(actor):
+                    people.append(RemoteReaction(self.author(actor), _date(item.get("createdAt")) if "actor" in item else None))
+            if not data.get("cursor") or not data.get(key):
+                break
+            if len(people) >= MAX_PEOPLE:
+                return people, False
+            params["cursor"] = data["cursor"]
+        return people, True
+
+    def replies(self, root, hidden_by_owner):
+        replies = []
+        pending = [(node, "") for node in root.get("replies") or []]
+        while pending:
+            node, parent_id = pending.pop(0)
+            post = node.get("post")
+            if not post:
+                continue  # deleted or blocked, and Bluesky doesn't say what's below it
+            seen = _date(post.get("indexedAt")) or timezone.now()
+            replies.append(
+                RemoteReply(
+                    remote_id=post["uri"],
+                    post_id=post["uri"],
+                    parent_id=parent_id,
+                    author=self.author(post["author"]),
+                    is_owner=post["author"]["did"] == self.did,
+                    published_on=min(_date(post["record"].get("createdAt")) or seen, seen),
+                    url=web_url(post["uri"]),
+                    content=self.reply_text(post),
+                    hidden=post["uri"] in hidden_by_owner or _is_hidden(post, post["author"]),
+                )
+            )
+            pending += [(child, post["uri"]) for child in node.get("replies") or []]
+        return replies
+
+    def reply_text(self, post):
+        words = text.plain(facet_runs(post["record"]), MAX_REPLY)
+        return "\n\n".join(part for part in (words, "[attachment]" if post.get("embed") else "") if part)
+
+    def author(self, actor):
+        return RemoteAuthor(
+            remote_id=actor["did"],
+            name=text.clean_name(actor.get("displayName")) or text.clean_name(actor["handle"]),
+            handle=f"@{text.clean_name(actor['handle'])}",
+            url=f"{WEB}{actor['did']}",
+            avatar_url=text.safe_url((actor.get("avatar") or "").replace("/img/avatar/", "/img/avatar_thumbnail/")),
         )
 
     def embeds(self, view, record, url):

@@ -10,8 +10,9 @@ from mastodon import MastodonNotFoundError
 
 from collectors.models import CollectorState
 from collectors.social.bluesky import BlueskyClient
-from collectors.social.collect import poll_posts, run_step
+from collectors.social.collect import collect, poll_posts, run_step
 from collectors.social.mastodon import MastodonClient
+from collectors.social.remote import RemoteGone
 from core.models import SiteConfiguration
 from mastodon_integration.models import MastodonAccount, MastodonApp
 
@@ -25,6 +26,9 @@ class FakeMastodon:
 
     def __init__(self):
         self.statuses = {}
+        self.people = {}
+        self.notes = []
+        self.page_size = 80
         self.requests = []
 
     def add(self, id, html="<p>Hello</p>", *, minutes_ago=0, **fields):
@@ -53,8 +57,59 @@ class FakeMastodon:
             reverse=True,
         )
 
-    def fetch_next(self, page):
-        return None
+    def person(self, name, **fields):
+        return {
+            "id": name,
+            "acct": f"{name}@far.example",
+            "display_name": name.title(),
+            "url": f"https://far.example/@{name}",
+            "avatar_static": f"https://far.example/{name}.png",
+            **fields,
+        }
+
+    def respond(self, id, parent, name="bob", html="<p>Nice</p>", **fields):
+        """Someone else's reply. Updates the counts, as Mastodon does."""
+        self.statuses[str(parent)]["replies_count"] = self.statuses[str(parent)].get("replies_count", 0) + 1
+        return self.add(
+            id, html, account=self.person(name), in_reply_to_id=str(parent), uri=f"https://far.example/{id}",
+            url=f"https://far.example/@{name}/{id}", **fields,
+        )
+
+    def like(self, id, name, method="favourites"):
+        self.people.setdefault((method, str(id)), []).append(self.person(name))
+        self.statuses[str(id)][f"{method}_count"] = len(self.people[method, str(id)])
+
+    def notify(self, id, type, status_id):
+        self.notes.insert(0, {"id": str(id), "type": type, "status": self.statuses[str(status_id)]})
+
+    def status_favourited_by(self, id):
+        self.requests.append("favourited_by")
+        return self.people.get(("favourites", str(id)), [])
+
+    def status_reblogged_by(self, id):
+        self.requests.append("reblogged_by")
+        return self.people.get(("reblogs", str(id)), [])
+
+    def status_context(self, id):
+        self.requests.append("context")
+        ancestors, parent = [], self.statuses[str(id)]["in_reply_to_id"]
+        while parent in self.statuses:
+            ancestors.append(self.statuses[parent])
+            parent = self.statuses[parent]["in_reply_to_id"]
+        descendants, found = [], [str(id)]
+        for parent in found:
+            for status in self.statuses.values():
+                if status["in_reply_to_id"] == parent:
+                    descendants.append(status)
+                    found.append(status["id"])
+        return {"ancestors": ancestors, "descendants": descendants}
+
+    def notifications(self, limit, min_id=None, types=None):
+        self.requests.append("notifications")
+        if min_id is None:
+            return self.notes[:limit]
+        newer = [note for note in self.notes if int(note["id"]) > int(min_id)]
+        return newer[-min(limit, self.page_size):]
 
     def status(self, id):
         self.requests.append("status")
@@ -73,6 +128,8 @@ class FakeBluesky:
     def __init__(self):
         self.posts = {}
         self.reposts = []
+        self.likes = {}
+        self.threadgate = {}
         self.requests = []
 
     def add(self, key, words="Hello", *, minutes_ago=0, did=DID, view=None, reply_to=None, root=None, **record):
@@ -107,6 +164,34 @@ class FakeBluesky:
         mine = [{"post": post} for post in self.posts.values() if post["author"]["did"] == actor]
         items = sorted(self.reposts + mine, key=lambda i: (i.get("reason") or i["post"])["indexedAt"], reverse=True)
         return {"feed": items}
+
+    def respond(self, key, parent, name="bob", words="Nice", **fields):
+        did = f"did:plc:{name}"
+        post = self.add(key, words, did=did, reply_to=parent, **fields)
+        post["author"].update(handle=f"{name}.example", displayName=name.title(), labels=[])
+        self.posts[parent]["replyCount"] += 1
+        return post
+
+    def like(self, key, name, **fields):
+        uri = at_uri(key)
+        self.likes.setdefault(uri, []).append({"did": f"did:plc:{name}", "handle": f"{name}.example", **fields})
+        self.posts[uri]["likeCount"] = len(self.likes[uri])
+
+    def getLikes(self, uri, limit):
+        return {"likes": [{"actor": actor, "createdAt": "2026-01-02T03:04:05Z"} for actor in self.likes[uri]]}
+
+    def getRepostedBy(self, uri, limit):
+        return {"repostedBy": self.likes[uri]}
+
+    def getPostThread(self, uri, **params):
+        if uri not in self.posts:
+            raise RemoteGone("Bluesky says this no longer exists.")
+
+        def node(post):
+            children = [p for p in self.posts.values() if (p["record"].get("reply") or {}).get("parent", {}).get("uri") == post["uri"]]
+            return {"post": post, "replies": [node(child) for child in children]}
+
+        return {"thread": node(self.posts[uri]), **self.threadgate}
 
     def getPosts(self, uris):
         return {"posts": [self.posts[uri] for uri in uris if uri in self.posts]}
@@ -143,6 +228,11 @@ class SocialTestCase(TestCase):
         self.bluesky = FakeBluesky()
         self.patch("collectors.social.bluesky._get", self.bluesky)
         self.start("bluesky", DID)
+
+    def collect(self):
+        """A whole run, as the scheduled task does it."""
+        with self.captureOnCommitCallbacks(execute=True):
+            collect()
 
     def poll_bluesky(self):
         return self.poll(BlueskyClient)

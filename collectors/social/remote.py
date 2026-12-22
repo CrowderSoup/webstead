@@ -41,3 +41,46 @@ class RemotePost:
     images: list = field(default_factory=list)
     points_to: str = ""  # the link it ends with, or its link card's
     counts: str = ""  # likes, reposts and replies, to see when they change
+
+
+@dataclass(frozen=True)
+class RemoteAuthor:
+    remote_id: str
+    name: str
+    handle: str
+    url: str
+    avatar_url: str = ""
+
+
+@dataclass(frozen=True)
+class RemoteReaction:
+    """A like or repost."""
+
+    author: RemoteAuthor
+    published_on: datetime | None = None
+
+
+@dataclass(frozen=True)
+class RemoteReply:
+    remote_id: str
+    post_id: str  # the id it would have as one of the owner's own posts
+    parent_id: str  # "" for a direct reply
+    author: RemoteAuthor
+    is_owner: bool
+    published_on: datetime
+    url: str = ""
+    content: str = ""  # plain text
+    hidden: bool = False  # not public; only here to hold a thread together
+
+
+@dataclass(frozen=True)
+class Reactions:
+    """Everything there is on one post right now. ``all_likes`` is false if
+    there were too many to read, when nobody can be said to be missing."""
+
+    counts: str
+    likes: list
+    reposts: list
+    replies: list  # parents come before their replies
+    all_likes: bool = True
+    all_reposts: bool = True

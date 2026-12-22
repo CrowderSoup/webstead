@@ -31,7 +31,7 @@ from core.models import SiteConfiguration
 from mastodon_integration.models import MastodonPost
 
 from .crossposts import find_original
-from .models import SocialPost
+from .models import SocialPost, SocialResponse
 from .remote import SocialError
 
 THREAD_GAP = timedelta(hours=24)
@@ -239,6 +239,8 @@ class Importer:
                 content=remote.content,
                 text=remote.text,
                 tags=remote.tags,
+                counts=remote.counts,
+                next_sync_at=timezone.now(),
             )
             if role in SocialPost.PARTS:
                 link.images = [_image_entry(image) for image in remote.images]
@@ -247,13 +249,13 @@ class Importer:
                 self.plan(link)
             else:
                 try:
-                    self.save(link, outcome)
+                    self.save(link, outcome, remote.uri)
                 except IntegrityError:
                     outcome, link = ALREADY, None
         self.counts[outcome] += 1
         return link
 
-    def save(self, link, outcome):
+    def save(self, link, outcome, uri):
         with transaction.atomic():
             if outcome == IMPORTED:
                 values = compose([link])
@@ -273,6 +275,8 @@ class Importer:
                     source_url=link.url,
                 )
             link.save()
+            # It may have been read as a reply by the owner before.
+            SocialResponse.objects.filter(network=link.network, remote_id=uri).delete()
             if outcome == JOINED:
                 rewrite(link.post)
 
