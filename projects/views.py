@@ -2,6 +2,7 @@
 from django.shortcuts import get_object_or_404, render
 
 from collectors.bench import current_bench
+from collectors.unwritten import unwritten_weeks
 from core.models import SiteConfiguration
 from core.theme_pages import TEMPLATES, theme_page
 
@@ -52,6 +53,8 @@ def detail(request, slug):
             "write_ups": pages.write_ups(project, settings),
             "related_projects": project.public_related(),
             "bench": current_bench() if project.is_on_bench else None,
+            # For the owner only.
+            "unwritten": next(iter(unwritten_weeks([project])), None) if request.user.is_staff else None,
             "og_title": project.name,
             "og_description": project.summary(),
             "og_url": request.build_absolute_uri(project.get_absolute_url()),

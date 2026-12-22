@@ -60,7 +60,9 @@ from core.models import (
 from core.theme_pages import page_urls, url_for_page
 from collectors.models import SocialResponse
 from collectors.social.moderation import moderate as moderate_social_response
+from collectors.unwritten import unwritten_weeks, week_as_markdown
 from core.theme_runtime import configured_theme
+from projects.models import Project
 from micropub.models import MicropubRequestLog, Webmention
 from indieauth.models import (
     IndieAuthAccessToken,
@@ -448,6 +450,7 @@ def dashboard(request):
             "draft_count": visible_posts.filter(published_on__isnull=True).count(),
             "scheduled_posts": scheduled_posts,
             "scheduled_count": visible_posts.filter(published_on__gt=now).count(),
+            "unwritten": unwritten_weeks(Project.objects.public()),
         },
     )
 
@@ -2899,6 +2902,19 @@ def _post_mf2_from_form(post, form, selected_kind, activity_type, gpx_attachment
     return mf2_payload
 
 
+def _write_up_initial(request):
+    """An article about a project's week, for ?project=<slug>&week=<a day in it>."""
+    project = Project.objects.filter(slug=request.GET.get("project", "")).first()
+    if project is None:
+        return None
+    initial = {"kind": Post.ARTICLE, "project": project}
+    try:
+        initial["content"] = week_as_markdown(project, date.fromisoformat(request.GET.get("week", "")))
+    except (ValueError, OverflowError):
+        pass  # not a date, or one at the edge of the calendar
+    return initial
+
+
 @require_http_methods(["GET", "POST"])
 def post_edit(request, slug=None):
     guard = _staff_guard(request)
@@ -3143,7 +3159,7 @@ def post_edit(request, slug=None):
         )
         return render(request, template_name, context)
     else:
-        form = PostForm(instance=post)
+        form = PostForm(instance=post, initial=None if post else _write_up_initial(request))
 
     template_name = (
         "site_admin/posts/_form.html"
