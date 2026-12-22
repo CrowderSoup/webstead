@@ -292,6 +292,8 @@ Set when `post.kind` is `like`, `repost`, `reply`, `bookmark`, or `rsvp`:
 - `webmention_likes` — list of `Webmention` model instances (accepted likes)
 - `webmention_reposts` — list of `Webmention` model instances (accepted reposts)
 - `webmention_total` — integer count of all webmentions
+- `social_responses` — likes, reposts and replies from Mastodon and Bluesky, and `copies` of the post there; `{% include "blog/social_responses.html" %}` shows them
+- `post_responses` — the same, with webmentions and comments included: `likes`, `reposts`, `replies` (each with its own `replies`), `reply_count`, `total`
 - `webmention_target` — absolute URL of the post (for the webmention form action)
 - `webmention_next` — relative URL of the post (for the webmention redirect)
 

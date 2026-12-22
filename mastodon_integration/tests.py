@@ -11,7 +11,7 @@ from blog.models import Post
 from mastodon_integration.models import MastodonAccount, MastodonApp, MastodonPost
 
 INSTANCE = "https://social.example"
-SCOPES = ["read:accounts", "read:statuses"]
+SCOPES = ["read:accounts", "read:statuses", "read:notifications"]
 
 
 def _make_app(**kwargs):
@@ -65,7 +65,7 @@ class MastodonConnectTests(TestCase):
         self.assertEqual(account.username, "alice@social.example")
         self.assertEqual(account.display_name, "Alice")
         self.assertEqual(account.avatar_url, f"{INSTANCE}/alice.jpg")
-        self.assertEqual(account.app.scopes, "read:accounts read:statuses")
+        self.assertEqual(account.app.scopes, " ".join(SCOPES))
 
     def test_app_registered_with_other_scopes_is_registered_again(self):
         app = _make_app(scopes="read write")
@@ -75,10 +75,10 @@ class MastodonConnectTests(TestCase):
         self.mastodon.create_app.assert_called_once()
         app.refresh_from_db()
         self.assertEqual((app.client_id, app.client_secret), ("new-id", "new-secret"))
-        self.assertEqual(app.scopes, "read:accounts read:statuses")
+        self.assertEqual(app.scopes, " ".join(SCOPES))
 
     def test_app_with_current_scopes_is_reused(self):
-        app = _make_app(scopes="read:accounts read:statuses")
+        app = _make_app(scopes=" ".join(SCOPES))
 
         self._start()
 

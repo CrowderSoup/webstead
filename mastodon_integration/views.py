@@ -24,8 +24,8 @@ from .models import MastodonApp, MastodonAccount
 
 logger = logging.getLogger(__name__)
 
-# Just enough to identify the account and read its own posts.
-MASTODON_SCOPES = ["read:accounts", "read:statuses"]
+# Just enough to identify the account, read its own posts and hear of reactions.
+MASTODON_SCOPES = ["read:accounts", "read:statuses", "read:notifications"]
 
 
 def _get_redirect_uri(request):

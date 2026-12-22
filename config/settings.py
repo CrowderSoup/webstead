@@ -69,6 +69,10 @@ FORGEJO_TOKEN = env("FORGEJO_TOKEN", default="")
 VTODO_API_URL = env("VTODO_API_URL", default="").rstrip("/")
 VTODO_API_TOKEN = env("VTODO_API_TOKEN", default="")
 
+# Bluesky account whose public posts are collected (collectors/social). A handle
+# or a DID; empty turns it off.
+BLUESKY_HANDLE = "" if RUNNING_TESTS else env("BLUESKY_HANDLE", default="")
+
 # MCP server at /mcp (see mcp_server). Off unless enabled per site.
 MCP_ENABLED = env.bool("MCP_ENABLED", default=False)
 MCP_RATE_LIMIT = env.int("MCP_RATE_LIMIT", default=60)  # tool calls per minute per token
@@ -366,6 +370,10 @@ CELERY_BEAT_SCHEDULE = {
     "sync-vtodo-bench": {
         "task": "collectors.tasks.sync_vtodo_bench",
         "schedule": 600,  # does nothing unless vTodo is set up and its project is on the bench
+    },
+    "collect-social": {
+        "task": "collectors.social.tasks.collect_social",
+        "schedule": 600,  # does nothing unless Mastodon or Bluesky is connected
     },
 }
 

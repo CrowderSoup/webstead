@@ -72,9 +72,13 @@ def check_comment(payload: dict[str, str]) -> AkismetResult:
     if response.status_code != 200:
         raise AkismetError("Akismet returned an unexpected status")
 
-    result = response.text.strip().lower() == "true"
+    verdict = response.text.strip().lower()
+    result = verdict == "true"
     pro_tip = (response.headers.get("X-akismet-pro-tip") or "").lower()
-    classification = "discard" if pro_tip == "discard" else "spam" if result else "ham"
+    if verdict not in ("true", "false"):
+        classification = "error"  # e.g. a bad key; Akismet says so with a 200
+    else:
+        classification = "discard" if pro_tip == "discard" else "spam" if result else "ham"
     submit_hash = response.headers.get("X-akismet-guid", "")
     return AkismetResult(is_spam=result, classification=classification, submit_hash=submit_hash, score=None)
 

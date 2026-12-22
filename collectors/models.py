@@ -155,3 +155,6 @@ class BenchSnapshot(models.Model):
     def is_stale(self):
         """Several syncs in a row have failed."""
         return timezone.now() - self.synced_at > self.STALE_AFTER
+
+
+from .social.models import SocialAuthor, SocialPost, SocialResponse  # noqa: E402,F401  (registers the models)
