@@ -2,6 +2,7 @@ from pathlib import Path
 import sys
 
 import environ
+from celery.schedules import crontab
 
 # ---------------------------------------------------------------------------
 # Paths and environment
@@ -350,6 +351,10 @@ CELERY_BEAT_SCHEDULE = {
     "reconcile-strava-activities": {
         "task": "strava_integration.tasks.reconcile_strava_activities",
         "schedule": 3600,  # hourly safety net; the webhook does the real-time work
+    },
+    "write-weekly-digests": {
+        "task": "collectors.tasks.write_weekly_digests",
+        "schedule": crontab(hour=7, minute=0),  # daily, so late commits get in; see collectors/forge/digests.py
     },
 }
 

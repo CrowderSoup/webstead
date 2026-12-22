@@ -4,10 +4,14 @@ from datetime import datetime
 from celery import shared_task
 from django.db import close_old_connections
 
+from projects.models import ForgeCommit
+
 from .forge.api import ForgeAPIError
 from .forge.commits import collect_push
+from .forge.digests import last_finished_week, write_digests
 from .forge.releases import collect_release_event, record_tag, remove_tag
 from .forge.repos import collectable_project
+from .locks import only_one
 from .models import CollectorState
 
 logger = logging.getLogger(__name__)
@@ -34,6 +38,21 @@ def collect_forge_event(self, event: dict) -> None:
             raise self.retry(exc=exc, countdown=60 * 4**self.request.retries)
         # The admin's Collectors page shows it; a backfill fills the gap.
         logger.warning("collect_forge_event: %s", exc)
+    finally:
+        close_old_connections()
+
+
+@shared_task
+def write_weekly_digests() -> None:
+    """Write last week's digests, or add late commits to them. Runs every morning."""
+    close_old_connections()
+    try:
+        if not ForgeCommit.objects.exists():
+            return
+        with only_one("forge-digests", seconds=600) as free:
+            if free:
+                with CollectorState.run("forge-digests"):
+                    write_digests(last_finished_week())
     finally:
         close_old_connections()
 

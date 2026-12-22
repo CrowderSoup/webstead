@@ -66,6 +66,7 @@ class Post(models.Model):
         (GITHUB, "GitHub"),
         (MASTODON, "Mastodon"),
         (BLUESKY, "Bluesky"),
+        (DIGEST, "Weekly digest"),  # written here, from collected commits
     ]
 
     title = models.CharField(max_length=512)
