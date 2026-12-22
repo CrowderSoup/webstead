@@ -29,7 +29,7 @@ from core.canonical import build_canonical_url
 from core.models import SiteConfiguration
 from mastodon_integration.models import MastodonPost
 
-from .crossposts import find_original
+from .crossposts import find_original, find_written_here
 from .models import SocialPost, SocialResponse
 from .remote import SocialError
 
@@ -198,6 +198,8 @@ class Importer:
         if remote.points_to and (slug := blog_post_slug(remote.points_to)) is not None:
             post = Post.objects.filter(slug=slug).first()
             return (LINKED, SocialPost.SYNDICATED, SocialPost(post=post)) if post else (COPY_GONE, None, None)
+        if post := find_written_here(remote):
+            return LINKED, SocialPost.SYNDICATED, SocialPost(post=post)
 
         parent = self.find(remote.network, remote.parent_id) if remote.parent_id else None
         if remote.parent_id and parent is None:

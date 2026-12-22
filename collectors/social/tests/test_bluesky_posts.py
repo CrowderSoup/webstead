@@ -117,6 +117,15 @@ class BlueskyPostTests(SocialTestCase):
         card = {"$type": "app.bsky.embed.external#view", "external": {"uri": "https://a.example/x", "title": "A [title]"}}
         self.assertEqual(self.content_with(card), "Look\n\n[A \\[title\\]](https://a.example/x)")
 
+    def test_gif(self):
+        card = {
+            "$type": "app.bsky.embed.external#view",
+            "external": {"uri": "https://media.tenor.com/x/yes.gif?hh=1&ww=2", "title": "a man nods"},
+        }
+        self.assertEqual(
+            self.content_with(card), "Look\n\n[GIF: a man nods](https://media.tenor.com/x/yes.gif?hh=1&ww=2)"
+        )
+
     def test_link_card_already_in_the_text(self):
         words = "Look a.example"
         card = {"$type": "app.bsky.embed.external#view", "external": {"uri": "https://a.example/x", "title": "T"}}

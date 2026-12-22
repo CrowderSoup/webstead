@@ -218,7 +218,9 @@ class BlueskyClient:
         words = text.plain(runs)
         if card and card not in {run.url for run in runs}:
             title = ((post["embed"].get("media") or post["embed"]).get("external") or {}).get("title")
-            extra.insert(0, text.link(title or card, card))
+            # GIFs are cards too, titled with a description of what they show.
+            prefix = "GIF: " if card.startswith("https://media.tenor.com/") else ""
+            extra.insert(0, text.link(f"{prefix}{title or card}", card))
         blocks = [
             f"**Content warning:** {warning}" if warning else "",
             text.markdown(text.drop_hashtag_line(runs)),

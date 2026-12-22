@@ -1,3 +1,4 @@
+from datetime import timedelta
 from types import SimpleNamespace
 
 from django.test import SimpleTestCase
@@ -120,3 +121,42 @@ class CrossPostTests(SocialTestCase):
         self.poll_both()
         post.refresh_from_db()
         self.assertTrue(post.deleted)
+
+
+class CopiesOfBlogPostsTests(SocialTestCase):
+    """Copies that something else, like Bridgy, made without linking back."""
+
+    def setUp(self):
+        super().setUp()
+        self.connect_bluesky()
+
+    def write(self, title, content="", **fields):
+        return services.create_post(
+            services.Actor(), kind=fields.pop("kind", "note"), name=title, content=content, status=services.PUBLISHED,
+            slug=title.lower().replace(" ", "-"), **fields,
+        )
+
+    def test_bookmark_and_note(self):
+        bookmark = self.write("Garth", "See this", kind="bookmark", bookmark_of="https://garth.example/")
+        note = self.write("Note 1", "Just *made* [banana bread](https://a.example) & more #food")
+        self.bluesky.add("1", "Garth (https://garth.example/)")
+        self.bluesky.add("2", "Just made banana bread & more #food")
+        self.poll_bluesky()
+        self.assertEqual(Post.objects.count(), 2)
+        for post in (bookmark, note):
+            self.assertEqual(post.social_posts.get().role, "syndicated")
+
+    def test_doubtful_ones_are_their_own_posts(self):
+        self.write("Hello", published_on=timezone.now() - timedelta(hours=2))
+        self.write("Same", "one")
+        self.write("Same", "two")
+        self.bluesky.add("1", "Hello")
+        self.bluesky.add("2", "Same")
+        self.poll_bluesky()
+        self.assertEqual(Post.objects.exclude(source="manual").count(), 2)
+
+    def test_copy_of_a_post_deleted_here_stays_away(self):
+        services.delete_post(services.Actor(), self.write("Garth", kind="bookmark"))
+        self.bluesky.add("1", "Garth")
+        self.poll_bluesky()
+        self.assertFalse(Post.objects.filter(deleted=False).exists())

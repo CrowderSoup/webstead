@@ -91,6 +91,21 @@ Collectors copy activity from other services onto the site. All of them are opti
 
 `manage.py backfill_forge` collects history: `--dry-run` counts first, `--project` and `--since` narrow it, and `--digests` also writes past digests. If a rate limit stops it, run the same command again to continue.
 
+### Mastodon and Bluesky
+
+Connect Mastodon in the admin's site settings, and set `BLUESKY_HANDLE` (a handle or DID; no login is needed). Every ten minutes, your new posts become notes or photos here, and likes, reposts and replies show up under the matching post. Nothing is ever posted to either network.
+
+- Only your public and unlisted posts are collected. Boosts and replies to others are not. A thread you write within a day becomes one post.
+- The same post on both networks becomes one post here. A copy of a post written on this site isn't imported, only linked to it for its reactions.
+- A post you delete there within two weeks is deleted here too; older ones stay. Posts edited or deleted here are left alone, as with commits and releases.
+- Replies are checked by Akismet. Without `AKISMET_API_KEY`, or when in doubt, they wait in the moderation inbox. What you remove doesn't come back.
+- Undone likes and deleted replies disappear within ten minutes on a post among your latest 40 to 50, and otherwise within six hours to 30 days, depending on the post's age.
+- A Mastodon connection made before this existed may not be allowed to read notifications. **Collectors** says so; reconnecting fixes it.
+
+Only posts made after you connect are collected. `manage.py backfill_social --dry-run` counts what older posts would become, and without `--dry-run` it imports them with their reactions. `--network`, `--since` and `--limit` narrow it. It can be run again at any time and continues where it stopped.
+
+Themes can include `blog/social_responses.html`, or use `post_responses` (webmentions, comments and these together) in their own markup; see `blog/responses.py`.
+
 ### The bench
 
 With `VTODO_API_URL` and `VTODO_API_TOKEN` set, the titles and state of the bench project's vTodo tasks are copied every ten minutes. Titles become public with the project; nothing else about a task is stored. vTodo tokens have no scopes. This site only reads with it, but the safest token is one from an account that is just a viewer in the project's workspace.
