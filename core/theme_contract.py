@@ -54,12 +54,14 @@ EVERY_PAGE = {
     "menu_items": "Main menu items (text, url), or None.",
     "footer_menu_items": "Footer menu items (text, url), or None.",
     "feed_url": "Absolute URL of the RSS feed.",
-    "home_feed_mode": "home when the full posts feed is on the homepage, otherwise blog.",
+    "home_feed_mode": "home when the full posts feed is on the homepage, otherwise blog. Always blog with a stream.",
     "posts_index_url": "Where the full posts feed is.",
     "site_author_hcard": "The site author's h-card (name, note_html, primary_photo_url, urls), or None.",
     "site_author_display_name": "The site author's name.",
     "og_default_image": "Absolute URL of the image to use when a page has none.",
     "request_url": "Absolute URL of this page.",
+    "theme_pages": "URLs of the pages this theme switches on by having a template for them: projects, stream, "
+    "writing, now, about. Empty for one it doesn't have, so {% if theme_pages.now %} works in a menu.",
     "active_theme": "The theme being rendered. render_widget_area needs it.",
     "theme": "slug, label, metadata (all of theme.json), settings (the defaults in theme.json), widget_areas.",
 }

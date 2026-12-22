@@ -11,6 +11,7 @@ from django.core.validators import RegexValidator
 from django.db import models, transaction
 from django.db.models import Q
 from django.db.models.functions import Lower
+from django.urls import reverse
 from django.utils.safestring import mark_safe
 from django.utils.text import slugify
 
@@ -173,6 +174,10 @@ class Project(models.Model):
             slug = f"{base}-{suffix}"
             suffix += 1
         return slug
+
+    def get_absolute_url(self):
+        """Its public page, on themes that have one."""
+        return reverse("project", kwargs={"slug": self.slug})
 
     def html(self):
         return mark_safe(markdown.Markdown(extensions=["fenced_code"]).convert(self.description))

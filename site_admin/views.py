@@ -57,6 +57,7 @@ from core.models import (
     RequestErrorLog,
     SiteConfiguration,
 )
+from core.theme_pages import page_urls, url_for_page
 from core.theme_runtime import configured_theme
 from micropub.models import MicropubRequestLog, Webmention
 from indieauth.models import (
@@ -414,7 +415,8 @@ def _redirect_path_suggestions():
     menu_paths = MenuItem.objects.values_list("url", flat=True)
     suggestions = {
         "/",
-        *[reverse("page", kwargs={"slug": slug}) for slug in pages],
+        *[url_for_page(slug) for slug in pages],
+        *page_urls().values(),
         *[reverse("post", kwargs={"slug": slug}) for slug in posts],
     }
     suggestions.update(path for path in menu_paths if path and path.startswith("/"))
@@ -1164,10 +1166,13 @@ def menu_edit(request, menu_id=None):
         formset = MenuItemFormSet(instance=menu, prefix="items")
 
     settings_obj = SiteConfiguration.get_solo()
-    path_suggestions = [
-        {"url": reverse("page", kwargs={"slug": page.slug}), "label": f"Page: {page.title}"}
+    theme_pages = page_urls()
+    path_suggestions = [{"url": url, "label": f"Page: {name.title()}"} for name, url in theme_pages.items()]
+    path_suggestions.extend(
+        {"url": url_for_page(page.slug), "label": f"Page: {page.title}"}
         for page in Page.objects.order_by("title")
-    ]
+        if page.slug not in theme_pages
+    )
     path_suggestions.extend(
         {
             "url": post.get_absolute_url(),

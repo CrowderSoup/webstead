@@ -4,7 +4,7 @@ from django.template.loader import render_to_string
 
 from core.models import SiteConfiguration
 from core.og import absolute_url
-from core.themes import get_posts_index_url
+from core.theme_pages import get_posts_index_url
 from . import placement
 from .models import Post
 from .views import _interaction_payload, _split_filter_values

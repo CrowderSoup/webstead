@@ -19,8 +19,9 @@ from .models import Comment, Post, Tag
 from .forms import CommentForm
 from .mf2 import DEFAULT_AVATAR_URL, fetch_target_from_url
 from .comments import AkismetError, check_comment, comments_configured, verify_turnstile
+from core import theme_pages
 from core.models import SiteConfiguration
-from core.themes import get_posts_index_url, should_redirect_posts_index
+from core.theme_pages import get_posts_index_url, should_redirect_posts_index
 from core.og import absolute_url, first_attachment_image_url
 from micropub.models import Webmention
 
@@ -410,6 +411,8 @@ def build_posts_listing_context(request, *, include_og=True):
     return context
 
 def posts_index(request):
+    if theme_pages.is_on("stream"):
+        return theme_pages.redirect_keeping(request, reverse("stream"), "kind", "tag")
     if should_redirect_posts_index():
         target = reverse("index")
         if request.META.get("QUERY_STRING"):
@@ -423,9 +426,8 @@ def posts(request):
 
 def posts_by_tag(request, tag):
     tag = get_object_or_404(Tag, tag=tag)
-    posts_url = get_posts_index_url()
-    target = f"{posts_url}?{urlencode({'tag': tag.tag})}"
-    return redirect(target, permanent=True)
+    target = f"{get_posts_index_url()}?{urlencode({'tag': tag.tag})}"
+    return redirect(target, permanent=not theme_pages.is_on("stream"))
 
 def tag_suggestions(request):
     query = request.GET.get("q", "").strip()

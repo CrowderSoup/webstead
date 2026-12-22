@@ -1,17 +1,18 @@
-import markdown
-
 from django.http import HttpResponse
 from django.shortcuts import render, get_object_or_404, redirect
 from django.templatetags.static import static
 from django.urls import reverse
 from django.views.decorators.csrf import csrf_exempt
 
+from . import theme_pages
 from .models import Page, SiteConfiguration
 from .og import absolute_url, first_attachment_image_url, summarize_markdown
 from blog import placement
-from blog.models import Post, Tag
+from blog.models import Post
 from blog.views import build_posts_listing_context
-from core.themes import should_redirect_posts_index
+from core.theme_pages import home_feed_mode, should_redirect_posts_index
+from projects.models import Project
+
 
 def index(request):
     settings_obj = SiteConfiguration.get_solo()
@@ -20,7 +21,7 @@ def index(request):
         recent_blog_posts = Post.objects.none()
     home_page = settings_obj.home_page if settings_obj.home_page_id else None
     feed_context = {}
-    if settings_obj.home_feed_mode == SiteConfiguration.HOME_FEED_HOME:
+    if home_feed_mode() == SiteConfiguration.HOME_FEED_HOME:
         feed_context = build_posts_listing_context(request, include_og=False)
 
     return render(
@@ -41,6 +42,8 @@ def microsub_gone(request, subscription_id=None):
 
 
 def page(request, slug):
+    if slug in theme_pages.MOVED_PAGES and theme_pages.is_on(slug):
+        return theme_pages.redirect_keeping(request, reverse(slug))
     page = get_object_or_404(
         Page.objects.select_related("author").prefetch_related("author__hcards", "attachments__asset"),
         slug=slug,
@@ -74,39 +77,28 @@ def favicon(request):
     return redirect(static("favicon.svg"))
 
 
+@theme_pages.theme_page("now")
+def now(request):
+    return render(request, theme_pages.TEMPLATES["now"], {})
+
+
+@theme_pages.theme_page("about")
+def about(request):
+    return render(request, theme_pages.TEMPLATES["about"], {})
+
+
 def sitemap(request):
-    static_route_names = [
-        "index",
-        "posts_feed",
-        "robots_txt",
-        "sitemap",
-        "micropub-endpoint",
-        "micropub-media",
-        "webmention-endpoint",
-    ]
-    if not should_redirect_posts_index():
-        static_route_names.insert(1, "posts")
-
-    urls = set()
-    for name in static_route_names:
-        try:
-            path = reverse(name)
-        except Exception:
-            continue
-        urls.add(request.build_absolute_uri(path))
-
-    pages = Page.objects.all()
-    posts = Post.objects.live()
-    tags = Tag.objects.all()
-
-    for page in pages:
-        urls.add(request.build_absolute_uri(reverse("page", kwargs={"slug": page.slug})))
-
-    for post in posts:
-        urls.add(request.build_absolute_uri(post.get_absolute_url()))
-
-    for tag in tags:
-        urls.add(request.build_absolute_uri(reverse("posts_by_tag", kwargs={"tag": tag.tag})))
+    """Pages people can read. Addresses that redirect, like those of tags, are left out."""
+    paths = {reverse("index"), reverse("posts_feed"), *theme_pages.page_urls().values()}
+    if not theme_pages.is_on("stream") and not should_redirect_posts_index():
+        paths.add(reverse("posts"))
+    paths.update(theme_pages.url_for_page(slug) for slug in Page.objects.values_list("slug", flat=True))
+    paths.update(
+        reverse("post", kwargs={"slug": slug}) for slug in Post.objects.live().values_list("slug", flat=True)
+    )
+    if theme_pages.is_on("project"):
+        paths.update(project.get_absolute_url() for project in Project.objects.public())
+    urls = {request.build_absolute_uri(path) for path in paths}
 
     xml_lines = [
         '<?xml version="1.0" encoding="UTF-8"?>',

@@ -2,6 +2,7 @@ from django.http import HttpResponse, HttpResponsePermanentRedirect, HttpRespons
 from django.utils.deprecation import MiddlewareMixin
 
 from .models import Redirect
+from .theme_pages import page_urls
 from .theme_runtime import begin_request, end_request
 
 
@@ -53,6 +54,10 @@ class RedirectMiddleware(MiddlewareMixin):
     def process_request(self, request):
         redirect = Redirect.objects.filter(from_path=request.path).first()
         if redirect is None:
+            return None
+        # A page that the theme switches on is there. Following an older redirect
+        # from its address, say /now/ to /page/now/, would even loop.
+        if request.path in page_urls().values():
             return None
 
         if redirect.redirect_type == Redirect.PERMANENTLY:
