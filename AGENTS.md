@@ -14,6 +14,7 @@
 - `uv run uvicorn config.asgi:application --reload` — serve the site the way production does, including the MCP server at `/mcp` (`mcp_server/server.py`, built on the MCP Python SDK).
 - `uv run manage.py migrate` — apply database migrations.
 - `uv run manage.py test` — run the Django test suite.
+- `TEST_DB_ENGINE=django.db.backends.postgresql uv run manage.py test` — run it on PostgreSQL, using the `DB_*` settings (CI runs both).
 - `uv run manage.py collectstatic` — gather static + theme assets for serving.
 - `docker-compose up -d` — start local Postgres/MinIO services for storage.
 

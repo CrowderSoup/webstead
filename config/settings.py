@@ -224,16 +224,22 @@ TEMPLATES = [
 # Database
 # ---------------------------------------------------------------------------
 
+# Tests use in-memory SQLite unless TEST_DB_ENGINE names another engine. It is
+# separate from DB_ENGINE so that a developer's .env never points the test
+# runner at a real server by accident.
 if RUNNING_TESTS:
+    _DB_ENGINE = env("TEST_DB_ENGINE", default="django.db.backends.sqlite3")
+else:
+    _DB_ENGINE = env("DB_ENGINE", default="django.db.backends.postgresql")
+
+if RUNNING_TESTS and _DB_ENGINE == "django.db.backends.sqlite3":
     DATABASES = {
         "default": {
-            "ENGINE": "django.db.backends.sqlite3",
+            "ENGINE": _DB_ENGINE,
             "NAME": ":memory:",
         }
     }
 else:
-    _DB_ENGINE = env("DB_ENGINE", default="django.db.backends.postgresql")
-
     if _DB_ENGINE == "django.db.backends.sqlite3":
         DATABASES = {
             "default": {
@@ -252,6 +258,8 @@ else:
                 "PORT": env("DB_PORT"),
             }
         }
+
+TEST_RUNNER = "config.test_runner.WebsteadTestRunner"
 
 # ---------------------------------------------------------------------------
 # Password validation
