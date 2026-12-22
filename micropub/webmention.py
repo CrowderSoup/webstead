@@ -333,5 +333,8 @@ def queue_webmentions_for_post(post: Post, source_url: str) -> None:
         now = timezone.now()
         Post.objects.filter(pk=post.pk, went_live_at__isnull=True).update(went_live_at=now)
         post.went_live_at = now
+    # Collected posts were published somewhere else, so they never send any.
+    if post.source != Post.MANUAL:
+        return
 
     dispatch_webmentions.delay(post.id, source_url)

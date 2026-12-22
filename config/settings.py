@@ -343,6 +343,10 @@ CELERY_BEAT_SCHEDULE = {
         "task": "strava_integration.tasks.reconcile_strava_activities",
         "schedule": 3600,  # hourly safety net; the webhook does the real-time work
     },
+    "collect-social": {
+        "task": "collectors.social.tasks.collect_social",
+        "schedule": 600,  # does nothing unless Mastodon or Bluesky is connected
+    },
 }
 
 # ---------------------------------------------------------------------------

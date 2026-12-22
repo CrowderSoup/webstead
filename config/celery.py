@@ -11,6 +11,7 @@ app.autodiscover_tasks(
         "core",
         "micropub",
         "strava_integration",
+        "collectors.social",
         "mcp_server",
     ],
 )

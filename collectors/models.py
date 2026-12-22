@@ -41,3 +41,6 @@ class CollectorState(models.Model):
         state.last_success_at = timezone.now()
         state.last_error = ""
         state.save(update_fields=["cursor", "last_success_at", "last_error"])
+
+
+from .social.models import SocialPost  # noqa: E402,F401  (registers the models)
