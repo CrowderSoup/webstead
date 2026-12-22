@@ -75,7 +75,7 @@ def download_post_photo(self, post_id: int, url: str, alt_text: str = "") -> Non
             url,
         )
         post.content = (post.content or "") + f"\n![{alt_text or 'Photo'}]({url})\n"
-        post.save(update_fields=["content", "updated_at"])
+        post.save(update_fields=["content"])
 
 
 @shared_task(bind=True, max_retries=3, default_retry_delay=60)

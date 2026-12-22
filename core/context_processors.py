@@ -11,6 +11,7 @@ from .og import default_image_url
 from .theme_runtime import get_active_theme
 from .themes import get_posts_index_url
 from blog.models import Comment
+from collectors.models import SocialResponse
 from micropub.models import Webmention
 
 def site_configuration(request):
@@ -144,8 +145,9 @@ def interactions_counts(request):
         .filter(target_query)
         .count()
     )
+    pending_social = SocialResponse.objects.awaiting_moderation().count()
     result = {
-        "interactions_pending_count": pending_comments + pending_webmentions,
+        "interactions_pending_count": pending_comments + pending_webmentions + pending_social,
         "admin_profile_photo_url": hcard.primary_photo_url if hcard else "",
         "admin_profile_display_name": display_name,
         "admin_profile_initials": initials,

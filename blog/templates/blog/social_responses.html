@@ -1,0 +1,43 @@
+{% comment %}
+Likes, reposts and replies from Mastodon and Bluesky, and links to the post there.
+Themes can include this as it is, or use social_responses or post_responses (see
+blog/responses.py) in their own markup.
+{% endcomment %}
+{% with responses=social_responses %}
+{% if responses.total or responses.copies %}
+<section class="webmentions social-responses">
+  <h2>From other networks</h2>
+  {% if responses.copies %}
+    <p class="social-responses-copies">
+      Also on {% for copy in responses.copies %}<a class="u-syndication" rel="syndication" href="{{ copy.url }}">{{ copy.label }}</a>{% if not forloop.last %} and {% endif %}{% endfor %}
+    </p>
+  {% endif %}
+  {% if responses.replies %}
+    <div class="webmentions-replies">
+      <h3>Replies ({{ responses.reply_count }})</h3>
+      {% include "blog/_social_replies.html" with replies=responses.replies only %}
+    </div>
+  {% endif %}
+  {% if responses.likes %}
+    <div class="webmentions-likes">
+      <h3>Likes ({{ responses.likes|length }})</h3>
+      <ul class="webmentions-links">
+        {% for like in responses.likes %}
+          <li><a href="{{ like.author_url }}" rel="nofollow ugc" title="{{ like.author_handle }}">{{ like.author_name }}</a></li>
+        {% endfor %}
+      </ul>
+    </div>
+  {% endif %}
+  {% if responses.reposts %}
+    <div class="webmentions-reposts">
+      <h3>Reposts ({{ responses.reposts|length }})</h3>
+      <ul class="webmentions-links">
+        {% for repost in responses.reposts %}
+          <li><a href="{{ repost.author_url }}" rel="nofollow ugc" title="{{ repost.author_handle }}">{{ repost.author_name }}</a></li>
+        {% endfor %}
+      </ul>
+    </div>
+  {% endif %}
+</section>
+{% endif %}
+{% endwith %}

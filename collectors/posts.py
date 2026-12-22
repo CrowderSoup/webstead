@@ -36,11 +36,37 @@ def fingerprint(title, content, project_id) -> str:
     return hashlib.sha256(json.dumps([title.strip(), lines, project_id]).encode()).hexdigest()
 
 
-def collect_post(source, source_id, *, kind, title, content, published_on, source_url="", project=None, slug="", data=None):
+def is_edited(post) -> bool:
+    """Whether a post differs from what a collector last wrote. True for one
+    that no collector wrote."""
+    record = CollectedPost.objects.filter(post=post).first()
+    return record is None or _differs(post, record)
+
+
+def _differs(post, record):
+    return fingerprint(post.title, post.content, post.project_id) != record.fingerprint
+
+
+def collect_post(
+    source,
+    source_id,
+    *,
+    kind,
+    title,
+    content,
+    published_on,
+    source_url="",
+    project=None,
+    slug="",
+    tags=(),
+    data=None,
+    actor=ACTOR,
+):
     """Create or refresh the post for one thing on another service.
 
     Returns (outcome, CollectedPost). ``title`` is plain text and ``content``
-    must already be safe Markdown.
+    must already be safe Markdown. ``kind``, ``slug``, ``tags`` and the dates
+    only matter for a new post.
     """
     title = title[:512]
     with transaction.atomic():
@@ -50,7 +76,7 @@ def collect_post(source, source_id, *, kind, title, content, published_on, sourc
         post = record.post
         if not record.fingerprint:
             post = services.create_post(
-                ACTOR,
+                actor,
                 kind=kind,
                 name=title,
                 content=content,
@@ -58,6 +84,7 @@ def collect_post(source, source_id, *, kind, title, content, published_on, sourc
                 published_on=published_on,
                 project=project,
                 slug=slug,
+                tags=tags,
                 source=source,
                 source_id=source_id,
                 source_url=source_url,
@@ -68,16 +95,16 @@ def collect_post(source, source_id, *, kind, title, content, published_on, sourc
             return DELETED, record
         elif post.deleted and not record.withdrawn:
             return DELETED, record
-        elif fingerprint(post.title, post.content, post.project_id) != record.fingerprint:
+        elif _differs(post, record):
             return EDITED, record
         else:
             outcome = UNCHANGED
             if post.deleted:
-                services.undelete_post(ACTOR, post)
+                services.undelete_post(actor, post)
                 outcome = UPDATED
             wanted = fingerprint(title, content, project.pk if project else None)
             if wanted != record.fingerprint:
-                services.update_post(ACTOR, post, replace={"name": [title], "content": [content]}, project=project)
+                services.update_post(actor, post, replace={"name": [title], "content": [content]}, project=project)
                 outcome = UPDATED
         record.fingerprint = fingerprint(post.title, post.content, post.project_id)
         record.withdrawn = False
@@ -96,7 +123,7 @@ def withdraw_post(source, source_id):
         post = record and record.post
         if not post or post.deleted:
             return
-        if fingerprint(post.title, post.content, post.project_id) != record.fingerprint:
+        if _differs(post, record):
             return
         services.delete_post(ACTOR, post)
         record.withdrawn = True

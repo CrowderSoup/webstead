@@ -188,6 +188,8 @@ def reconcile_strava_activities() -> None:
     """
     from django.db import close_old_connections
 
+    from collectors.models import CollectorState
+
     from . import client
     from .models import StravaAccount
 
@@ -200,7 +202,8 @@ def reconcile_strava_activities() -> None:
     after = account.last_reconciled_at or (timezone.now() - timedelta(hours=24))
 
     try:
-        activities = client.list_activities(account, after=int(after.timestamp()), per_page=100)
+        with CollectorState.run("strava"):
+            activities = client.list_activities(account, after=int(after.timestamp()), per_page=100)
     except Exception:
         logger.exception("reconcile_strava_activities: failed to list activities")
         return

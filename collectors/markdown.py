@@ -48,10 +48,18 @@ def safe_markdown(value, max_length=100_000) -> str:
 
 def escape_markdown(value) -> str:
     """One line of plain text, so that it reads the same inside Markdown."""
-    text = re.sub(r"\s+", " ", str(value)).strip()
-    text = re.sub(r"([\\`*_\[\]])", r"\\\1", text).replace("&", "&amp;").replace("<", "&lt;")
-    text = re.sub(r"^(\d+)([.)])", r"\1\\\2", text)
-    return re.sub(r"^([#+>-])", r"\\\1", text)
+    return escape_line_start(escape_inline(re.sub(r"\s+", " ", str(value)).strip()))
+
+
+def escape_inline(text) -> str:
+    """For a piece of a line. The line's start needs ``escape_line_start``."""
+    return re.sub(r"([\\`*_\[\]])", r"\\\1", text).replace("&", "&amp;").replace("<", "&lt;")
+
+
+def escape_line_start(line) -> str:
+    """Stop a line from opening a heading, quote or list."""
+    line = re.sub(r"^(\d+)([.)])", r"\1\\\2", line)
+    return re.sub(r"^([#+>-])", r"\\\1", line)
 
 
 def markdown_link(text, url) -> str:
