@@ -14,8 +14,9 @@ from pathlib import Path
 
 from django.utils.text import slugify
 
+from core.models import Theme
 from core.theme_validation import validate_theme_dir
-from core.themes import get_active_theme_slug, get_themes_root
+from core.themes import DEFAULT_THEME_SLUG
 from mcp_server.tools import ToolError
 
 from . import messages, prompt
@@ -48,11 +49,9 @@ def _palette(vibe: str) -> tuple[str, str]:
 
 def _slug_for(vibe: str) -> str:
     base = slugify(vibe)[:48].strip("-") or "custom-theme"
-    root = get_themes_root()
-    active = get_active_theme_slug()
     slug = base
     for number in range(2, 50):
-        if slug != active and not (root / slug).exists():
+        if slug != DEFAULT_THEME_SLUG and not Theme.objects.installed().filter(slug=slug).exists():
             return slug
         trimmed = base[:40].strip("-") or "custom-theme"
         slug = f"{trimmed}-{number}"

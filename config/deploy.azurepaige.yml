@@ -20,7 +20,7 @@ service: azurepaige
 # would overwrite each other's image.
 image: crowdersoup/webstead-azurepaige
 
-# Startup (db wait, migrate, storage bootstrap, theme reconcile, collectstatic) takes
+# Startup (db wait, migrate, storage bootstrap, theme import, collectstatic) takes
 # ~15s before uvicorn binds, so give the health check more room than the 30s default.
 deploy_timeout: 90
 
@@ -43,7 +43,7 @@ servers:
       clear:
         COLLECTSTATIC: "false"
         STORAGE_BOOTSTRAP: "false"
-        THEME_RECONCILE: "false"
+        THEME_IMPORT: "false"
   celery-beat:
     hosts:
       - 64.23.247.60
@@ -52,7 +52,7 @@ servers:
       clear:
         COLLECTSTATIC: "false"
         STORAGE_BOOTSTRAP: "false"
-        THEME_RECONCILE: "false"
+        THEME_IMPORT: "false"
 
 registry:
   server: ghcr.io

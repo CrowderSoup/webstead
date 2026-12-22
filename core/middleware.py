@@ -2,6 +2,7 @@ from django.http import HttpResponse, HttpResponsePermanentRedirect, HttpRespons
 from django.utils.deprecation import MiddlewareMixin
 
 from .models import Redirect
+from .theme_runtime import begin_request, end_request
 
 
 class HealthCheckMiddleware(MiddlewareMixin):
@@ -19,48 +20,33 @@ class HealthCheckMiddleware(MiddlewareMixin):
         return None
 
 
-class ThemePreviewMiddleware(MiddlewareMixin):
-    """Honor ``?theme_preview=`` for public pages. Admin and MCP stay on the live theme."""
+class ThemeMiddleware(MiddlewareMixin):
+    """Give each request one theme, and honor ``?theme_preview=`` on public pages.
+
+    Admin and MCP stay on the live theme.
+    """
 
     def process_request(self, request):
-        request._theme_preview_token = None
-        if request.path.startswith(("/admin", "/mcp")):
-            return None
-        raw = request.GET.get("theme_preview")
-        if not raw:
-            return None
-        from core.theme_preview import set_preview_slug, token_slug
-        from core.themes import theme_exists_on_disk
+        preview = None
+        token = request.GET.get("theme_preview")
+        if token and not request.path.startswith(("/admin", "/mcp")):
+            from core.theme_preview import theme_for_token
 
-        slug = token_slug(raw)
-        if not slug or not theme_exists_on_disk(slug):
-            return None
-        request._theme_preview_slug = slug
-        request._theme_preview_token = set_preview_slug(slug)
-        request._skip_analytics = True
-        return None
-
-    def process_exception(self, request, exception):
-        self._clear(request)
+            preview = theme_for_token(token)
+        begin_request(preview)
+        if preview is not None:
+            request._theme_preview_slug = preview.slug
+            request._skip_analytics = True
         return None
 
     def process_response(self, request, response):
+        end_request()
         slug = getattr(request, "_theme_preview_slug", None)
-        self._clear(request)
         if slug:
             from core.theme_preview import mark_preview_response
 
             mark_preview_response(response, slug)
         return response
-
-    def _clear(self, request):
-        token = getattr(request, "_theme_preview_token", None)
-        if token is None:
-            return
-        from core.theme_preview import reset_preview_slug
-
-        reset_preview_slug(token)
-        request._theme_preview_token = None
 
 
 class RedirectMiddleware(MiddlewareMixin):

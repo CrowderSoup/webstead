@@ -11,20 +11,6 @@ SESSION_PURGE_MAX_SECONDS = 60
 
 
 @shared_task
-def reconcile_themes() -> None:
-    from core.apps import _run_startup_reconcile
-
-    _run_startup_reconcile()
-
-
-@shared_task
-def sync_themes() -> None:
-    from core.apps import _run_startup_sync
-
-    _run_startup_sync()
-
-
-@shared_task
 def purge_expired_sessions() -> int:
     """Delete expired sessions, oldest first, in batches. Returns the number deleted."""
     now = timezone.now()
