@@ -138,7 +138,7 @@ class WorkbenchThemeTests(ThemeStorageMixin, TestCase):
         self.post("Rsvp", Post.RSVP, in_reply_to="https://other.example/a", mf2={"rsvp": "yes"}, **target)
         self.post("Event", Post.EVENT, mf2={"event": {
             "start": "2026-01-02T18:00:00Z", "end": "2026-01-02T20:00:00Z", "location": "Here", "url": "javascript:alert(1)",
-        }})
+        }}, content="R&D night")
         self.post("Checkin", Post.CHECKIN, mf2={"checkin": {"latitude": 40.5, "longitude": -111.5}})
         run = self.post("Activity", Post.ACTIVITY, mf2={"activity": [{"properties": {
             "name": ["Run"], "activity-type": ["Run"], "track": ["https://cdn.example/a.gpx"], "x-distance": ["5000"],
@@ -175,7 +175,10 @@ class WorkbenchThemeTests(ThemeStorageMixin, TestCase):
         self.assertNotIn("Versions", self.get(project.get_absolute_url()))
         for kind, _label in Post.KIND_CHOICES:
             with self.subTest(kind):
-                self.get(self.post(kind, kind, content="").get_absolute_url())
+                post = self.post(kind, kind, content="")
+                if kind == Post.RELEASE:
+                    ForgeRelease.objects.create(project=project, tag="", released_at=self.now, post=post)
+                self.get(post.get_absolute_url())
         self.get("/stream/?all=1")
 
     def test_every_page_of_a_full_site(self):
@@ -190,6 +193,7 @@ class WorkbenchThemeTests(ThemeStorageMixin, TestCase):
             "/stream/?all=1": ("on foot", "u-like-of", "u-repost-of", "u-bookmark-of", "u-in-reply-to", "week of"),
             "/stream/?tag=start-here": ("Tagged #start-here",),
             "/stream/?kind=like": ("u-like-of",),
+            "/stream/?kind=event": ("R&amp;D night",),
             "/writing/": ("Start here", "Older", str(self.now.year), "By project"),
             "/writing/?q=nothing-like-it": ("Nothing matches.",),
             "/writing/?project=shed": ("about Shed",),

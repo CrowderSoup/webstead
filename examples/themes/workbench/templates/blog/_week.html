@@ -11,7 +11,7 @@
       <div class="runbars" role="img" aria-label="Distance a day, from Monday: {% for bar in total.bars %}{{ bar.distance }}{% if not forloop.last %}, {% endif %}{% endfor %}">{% for bar in total.bars %}<i{% if not bar.percent %} class="zero"{% endif %} style="height:{{ bar.percent }}%"></i>{% endfor %}</div>
     </div>
     <ul class="run-list plain">
-      {% for row in week.activities %}<li><a href="{{ row.post.get_absolute_url }}">{{ row.post.title }}</a><span>{{ row.date|date:"D" }}{% if row.distance %} · {{ row.distance }}{% endif %}{% if row.pace %} · {{ row.pace }}{% endif %}{% if row.elevation and not row.pace %} · {{ row.elevation }}{% endif %}</span></li>{% endfor %}
+      {% for row in week.activities %}<li><a href="{{ row.post.get_absolute_url }}">{{ row.post.title }}</a><span>{{ row.date|date:"D" }}{% if row.distance %} · {{ row.distance }}{% endif %}{% if "run" in row.type %}{% if row.pace %} · {{ row.pace }}{% endif %}{% elif row.elevation %} · {{ row.elevation }}{% endif %}</span></li>{% endfor %}
     </ul>
     {% if week.photos %}<div class="thumbs">{% for photo in week.photos|slice:":6" %}<img src="{{ photo.asset.file.url }}" alt="{{ photo.asset.alt_text }}" width="84" height="64" loading="lazy">{% endfor %}</div>{% endif %}
     <p class="meta"><span>{{ total.start|date:"M j" }} – {{ total.end|date:"M j" }}</span></p>

@@ -9,6 +9,13 @@
     try { localStorage.setItem("wb-theme", root.dataset.theme); } catch { /* storage is off */ }
   });
 
+  // On a phone the menu scrolls sideways: start where this page's link shows.
+  const here = document.querySelector(".site-nav [aria-current]");
+  if (here) {
+    const list = here.closest("ul");
+    list.scrollLeft = here.offsetLeft - list.offsetLeft - (list.clientWidth - here.offsetWidth) / 2;
+  }
+
   // Family chips: show the matching [data-family] elements of the list they control.
   // On the homepage the first chip shows the picked cards, [data-lead].
   document.querySelectorAll("[data-family-filter]").forEach((bar) => {

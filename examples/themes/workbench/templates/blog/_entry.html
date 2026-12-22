@@ -4,7 +4,7 @@
   {% if kind == "release" %}
   <div class="card release-card">
     <data class="p-name" value="{{ post.title }}"></data>
-    <div class="release-head"><span class="ptag">{% if post.forge_release %}{{ post.forge_release.tag }}{% else %}new{% endif %}</span><h3><a href="{{ post.get_absolute_url }}">{% firstof post.public_project.name post.title %}</a></h3></div>
+    <div class="release-head"><span class="ptag">{% firstof post.forge_release.tag "new" %}</span><h3><a href="{{ post.get_absolute_url }}">{% firstof post.public_project.name post.title %}</a></h3></div>
     {% with summary=post.summary %}
     {% if summary|length < 480 %}<div class="md e-content">{{ post.html }}</div>
     {% else %}<p class="p-summary">{{ summary|truncatechars:320 }} <a class="more" href="{{ post.get_absolute_url }}">all the notes →</a></p>{% endif %}

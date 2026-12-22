@@ -64,10 +64,10 @@
           {% if entry.type == "digest" %}
           <p class="when">week of {% include "core/_day.html" with day=entry.week %} · digest</p>
           <h3><a href="{{ post.get_absolute_url }}">{{ entry.commit_count }} commit{{ entry.commit_count|pluralize }}</a></h3>
-          <ul>{% for commit in entry.commits %}<li>{{ commit.subject }}</li>{% endfor %}{% if entry.commit_count > entry.commits|length %}<li>and more</li>{% endif %}</ul>
+          <ul>{% for commit in entry.commits|slice:":5" %}<li>{{ commit.subject }}</li>{% endfor %}{% if entry.commit_count > 5 %}<li>and {{ entry.commit_count|add:"-5" }} more</li>{% endif %}</ul>
           {% else %}
           <p class="when"><time datetime="{{ entry.date|date:'c' }}">{% include "core/_day.html" with day=entry.date %}</time> · {{ post.get_kind_display|lower }}</p>
-          <h3><a href="{{ post.get_absolute_url }}">{% if entry.type == "release" %}{% if post.forge_release %}{{ post.forge_release.tag }}{% else %}{{ post.title }}{% endif %}{% else %}{% include "blog/_name.html" %}{% endif %}</a></h3>
+          <h3><a href="{{ post.get_absolute_url }}">{% if entry.type == "release" %}{% firstof post.forge_release.tag post.title %}{% else %}{% include "blog/_name.html" %}{% endif %}</a></h3>
           {% with summary=post.summary %}{% if summary %}<p>{{ summary|truncatechars:180 }}</p>{% endif %}{% endwith %}
           {% endif %}
         </article>

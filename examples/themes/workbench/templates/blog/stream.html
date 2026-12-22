@@ -36,7 +36,7 @@
       {% if entry.week %}{% include "blog/_week.html" with week=entry.week %}{% else %}{% include "blog/_entry.html" with post=entry.post %}{% endif %}
     {% endfor %}
     {% empty %}
-    <section class="card"><p class="empty">{% if filter_query %}Nothing here matches that.{% else %}Quiet so far. The first post is on its way.{% endif %}</p></section>
+    <section class="card"><p class="empty">{% if selected_kinds or selected_tags %}Nothing here matches that.{% else %}Quiet so far. The first post is on its way.{% endif %}</p></section>
     {% endfor %}
 
     {% include "core/_pager.html" with page_obj=entries query=filter_query %}

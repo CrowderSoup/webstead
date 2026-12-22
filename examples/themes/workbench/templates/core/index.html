@@ -57,7 +57,7 @@
       <div class="label"><h2 id="radar-title">Release radar</h2><a href="{% url 'stream' %}?kind=release">all →</a></div>
       {% for post in release_radar %}
       <article class="rel">
-        <span class="tag">{% if post.forge_release %}{{ post.forge_release.tag }}{% else %}new{% endif %}</span>
+        <span class="tag">{% firstof post.forge_release.tag "new" %}</span>
         <h3><a class="stretch" href="{{ post.get_absolute_url }}">{% firstof post.public_project.name post.title %}</a></h3>
         <time datetime="{{ post.published_on|date:'c' }}">{% include "core/_day.html" with day=post.published_on %}</time>
         {% with summary=post.summary %}{% if summary %}<p>{{ summary|truncatechars:110 }}</p>{% endif %}{% endwith %}
