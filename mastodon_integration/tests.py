@@ -5,11 +5,10 @@ from django.test import TestCase
 from django.utils import timezone
 
 from blog.models import Post
-from core.models import SiteConfiguration
 from mastodon_integration.client import status_to_jf2
 from mastodon_integration.models import MastodonAccount, MastodonApp
 from mastodon_integration.subscriptions import ensure_managed_subscription, sync_managed_subscriptions
-from mastodon_integration.tasks import _build_canonical_url, poll_mastodon_notifications, poll_mastodon_timeline
+from mastodon_integration.tasks import poll_mastodon_notifications, poll_mastodon_timeline
 from microsub.models import Channel, Entry
 from microsub.views import _entry_json
 
@@ -374,15 +373,3 @@ class ManagedSubscriptionTests(TestCase):
         self.assertFalse(original.is_active)
         self.assertIsNotNone(synced)
         self.assertEqual(synced.channel, new_channel)
-
-
-class CanonicalUrlTests(TestCase):
-    def test_uses_site_configuration_site_url(self):
-        config = SiteConfiguration.get_solo()
-        config.site_url = "https://example.com"
-        config.save(update_fields=["site_url"])
-        post = Post.objects.create(title="Hello", slug="hello", kind=Post.NOTE, content="Hi")
-
-        canonical = _build_canonical_url(post)
-
-        self.assertEqual(canonical, "https://example.com/blog/post/hello/")

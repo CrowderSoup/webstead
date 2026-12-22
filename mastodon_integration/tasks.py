@@ -11,10 +11,11 @@ import re
 from datetime import timedelta
 
 from celery import shared_task
-from django.conf import settings
 from django.db import IntegrityError
 from django.utils import timezone
 from mastodon import MastodonNetworkError, MastodonRatelimitError, MastodonServerError
+
+from core.canonical import build_canonical_url
 
 from ._utils import _get
 from .subscriptions import ensure_managed_subscription
@@ -40,27 +41,6 @@ def _should_syndicate(post) -> bool:
         return default.publish
     except MastodonSyndicationDefault.DoesNotExist:
         return False
-
-
-def _build_canonical_url(post) -> str:
-    """Return the absolute URL for a post using the site's domain from SiteConfiguration."""
-    try:
-        from core.models import SiteConfiguration
-        site = SiteConfiguration.get_solo()
-        domain = (
-            getattr(site, "site_url", None)
-            or getattr(site, "domain", None)
-            or getattr(site, "base_url", None)
-            or getattr(settings, "MICROSUB_BASE_URL", "")
-        )
-        if domain:
-            domain = domain.rstrip("/")
-            if not domain.startswith(("http://", "https://")):
-                domain = f"https://{domain}"
-            return f"{domain}{post.get_absolute_url()}"
-    except Exception:
-        pass
-    return post.get_absolute_url()
 
 
 def _timeline_content_status(status):
@@ -142,7 +122,7 @@ def publish_post_to_mastodon(self, post_id: int):
         from .client import get_client
         from .formatting import format_post
 
-        canonical_url = _build_canonical_url(post)
+        canonical_url = build_canonical_url(post)
         toot_text, cw_text = format_post(post, account.max_toot_chars, canonical_url)
 
         client = get_client(account)
@@ -426,7 +406,7 @@ def poll_mastodon_notifications():
                 pass
 
             if local_post:
-                canonical_url = _build_canonical_url(local_post)
+                canonical_url = build_canonical_url(local_post)
                 mention_type = Webmention.LIKE if notif_type == "favourite" else Webmention.REPOST
                 # Source: actor's profile URL (for likes) or their boost URL (for reblogs)
                 source_url = actor_url

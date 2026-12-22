@@ -25,6 +25,7 @@ from django.utils.dateparse import parse_datetime
 from django.utils.text import slugify
 
 from blog.models import Post, PostRevision, Tag
+from core.canonical import build_canonical_url
 from files.models import Attachment, File
 
 if TYPE_CHECKING:
@@ -71,9 +72,7 @@ def post_status(post: Post) -> str:
 def post_url(actor: Actor, post: Post) -> str:
     if actor.base_url:
         return f"{actor.base_url.rstrip('/')}{post.get_absolute_url()}"
-    from mastodon_integration.tasks import _build_canonical_url
-
-    return _build_canonical_url(post)
+    return build_canonical_url(post)
 
 
 def preview_url(actor: Actor, post: Post) -> str | None:

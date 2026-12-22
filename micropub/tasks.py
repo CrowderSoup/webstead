@@ -162,11 +162,11 @@ def publish_due_posts() -> None:
     live. Scheduled every minute by Celery Beat.
     """
     from blog.models import Post
-    from mastodon_integration.tasks import _build_canonical_url
+    from core.canonical import build_canonical_url
     from micropub.webmention import queue_webmentions_for_post
 
     for post in Post.objects.live().filter(went_live_at__isnull=True):
-        source_url = _build_canonical_url(post)
+        source_url = build_canonical_url(post)
         if not source_url.startswith(("http://", "https://")):
             logger.warning(
                 "publish_due_posts: no site URL configured; post %s goes live without webmentions",
