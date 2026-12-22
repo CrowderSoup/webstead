@@ -23,7 +23,7 @@ class Migration(migrations.Migration):
                 ('slug', models.SlugField(blank=True, max_length=255, unique=True)),
                 ('family', models.CharField(blank=True, choices=[('vsuite', 'vSuite'), ('indieweb', 'IndieWeb'), ('hardware', 'Hardware'), ('games', 'Games'), ('dotfiles', 'Dotfiles')], max_length=16)),
                 ('status', models.CharField(choices=[('active', 'Active'), ('maintained', 'Maintained'), ('paused', 'Paused'), ('retired', 'Retired')], default='active', max_length=16)),
-                ('is_public', models.BooleanField(default=False, help_text='Private projects are never named, counted, or linked on the public site.', verbose_name='Public')),
+                ('is_public', models.BooleanField(default=False, help_text='Private projects are never named or linked on the public site.', verbose_name='Public')),
                 ('description', models.TextField(blank=True, help_text='Markdown.')),
                 ('stack', models.JSONField(blank=True, default=list, validators=[projects.models.validate_stack])),
                 ('color', models.CharField(blank=True, max_length=7, validators=[django.core.validators.RegexValidator('^#[0-9a-fA-F]{6}\\Z', 'Use a hex color like #d56b30.')])),

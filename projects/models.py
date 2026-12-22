@@ -26,7 +26,7 @@ def validate_stack(value):
 
 class ProjectQuerySet(models.QuerySet):
     def public(self):
-        """The only projects a public reader may name, count, or link to."""
+        """The only projects a public reader may name or link to."""
         return self.filter(is_public=True)
 
     def on_bench(self):
@@ -87,7 +87,7 @@ class Project(models.Model):
     is_public = models.BooleanField(
         "Public",
         default=False,
-        help_text="Private projects are never named, counted, or linked on the public site.",
+        help_text="Private projects are never named or linked on the public site.",
     )
     description = models.TextField(blank=True, help_text="Markdown.")
     stack = models.JSONField(default=list, blank=True, validators=[validate_stack])
