@@ -8,7 +8,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ('blog', '0023_backfill_strava_source'),
-        ('collectors', '0010_hiddenrepo'),
+        ('collectors', '0002_hiddenrepo'),
         ('projects', '0001_initial'),
     ]
 

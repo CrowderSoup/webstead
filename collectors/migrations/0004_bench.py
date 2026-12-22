@@ -7,7 +7,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('collectors', '0011_releases'),
+        ('collectors', '0003_releases'),
         ('projects', '0001_initial'),
     ]
 
