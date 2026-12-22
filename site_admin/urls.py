@@ -199,22 +199,9 @@ urlpatterns = [
     path("settings/widgets/reorder/", views.widget_reorder, name="widget_reorder"),
     path("settings/widgets/<int:pk>/edit/", views.widget_edit, name="widget_edit"),
     path("settings/widgets/<int:pk>/delete/", views.widget_delete, name="widget_delete"),
-    # Microsub
-    path("microsub/", views.microsub_channel_list, name="microsub_channel_list"),
-    path("microsub/channels/new/", views.microsub_channel_create, name="microsub_channel_create"),
-    path("microsub/channels/reorder/", views.microsub_channel_reorder, name="microsub_channel_reorder"),
-    path("microsub/channels/<slug:uid>/", views.microsub_channel_detail, name="microsub_channel_detail"),
-    path("microsub/channels/<slug:uid>/timeline/", views.microsub_channel_timeline, name="microsub_channel_timeline"),
-    path("microsub/channels/<slug:uid>/edit/", views.microsub_channel_edit, name="microsub_channel_edit"),
-    path("microsub/channels/<slug:uid>/delete/", views.microsub_channel_delete, name="microsub_channel_delete"),
-    path("microsub/channels/<slug:uid>/mark-read/", views.microsub_channel_mark_read, name="microsub_channel_mark_read"),
-    path("microsub/channels/<slug:uid>/feeds/add/", views.microsub_feed_add, name="microsub_feed_add"),
-    path("microsub/channels/<slug:uid>/feeds/<int:feed_id>/remove/", views.microsub_feed_remove, name="microsub_feed_remove"),
-    path("microsub/import/", views.microsub_import_opml, name="microsub_import_opml"),
     # Mastodon
     path("mastodon/", views.mastodon_settings, name="mastodon_settings"),
     path("mastodon/disconnect/", views.mastodon_disconnect, name="mastodon_disconnect"),
-    path("mastodon/sync/", views.mastodon_manual_sync, name="mastodon_manual_sync"),
     # Strava
     path("strava/", views.strava_settings, name="strava_settings"),
     path("strava/disconnect/", views.strava_disconnect, name="strava_disconnect"),

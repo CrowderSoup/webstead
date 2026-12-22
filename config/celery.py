@@ -10,8 +10,6 @@ app.autodiscover_tasks(
         "analytics",
         "core",
         "micropub",
-        "microsub",
-        "mastodon_integration",
         "strava_integration",
         "mcp_server",
     ],

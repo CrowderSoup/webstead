@@ -1105,7 +1105,7 @@ class GoLiveSideEffectTests(TestCase):
         post.refresh_from_db()
         self.assertIsNone(post.went_live_at)
 
-    @override_settings(MICROSUB_BASE_URL="https://example.com")
+    @override_settings(SITE_BASE_URL="https://example.com")
     def test_publish_due_posts_sends_once_when_time_passes(self, dispatch):
         from micropub.tasks import publish_due_posts
 

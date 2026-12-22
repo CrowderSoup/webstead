@@ -1,17 +1,17 @@
 from datetime import timedelta
 from unittest.mock import patch
 
-from django.test import TestCase
 from django.utils import timezone
 
 from microsub.models import BlockedUser, Channel, Entry, MutedUser
+from microsub.tests.base import MicrosubViewTestCase
 
 MICROSUB_URL = "/microsub"
 ALL_SCOPES = ["read", "follow", "channels", "mute", "block"]
 authorized = patch("micropub.views._authorized", return_value=(True, ALL_SCOPES))
 
 
-class SearchPreviewMethodTests(TestCase):
+class SearchPreviewMethodTests(MicrosubViewTestCase):
     @authorized
     @patch("microsub.views._search_feed_results", return_value=[{"type": "feed", "url": "https://example.com/feed"}])
     def test_post_search_returns_feed_results(self, _mock_search, _auth):
@@ -36,7 +36,7 @@ class SearchPreviewMethodTests(TestCase):
         self.assertIn("items", response.json())
 
 
-class ContentSearchTests(TestCase):
+class ContentSearchTests(MicrosubViewTestCase):
     def setUp(self):
         self.news = Channel.objects.create(uid="news", name="News")
         self.tech = Channel.objects.create(uid="tech", name="Tech")

@@ -105,11 +105,7 @@ def dispatch_webmentions(post_id: int, source_url: str) -> None:
     import urllib.parse
     from blog.models import Post
     from micropub.models import Webmention
-    from micropub.webmention import (
-        _extract_targets,
-        _is_globally_blocked_target,
-        _resolve_mention_type,
-    )
+    from micropub.webmention import _extract_targets, _resolve_mention_type
 
     try:
         post = Post.objects.get(id=post_id)
@@ -122,7 +118,7 @@ def dispatch_webmentions(post_id: int, source_url: str) -> None:
     targets = [
         u
         for u in _extract_targets(post)
-        if urllib.parse.urlparse(u).netloc != source_host and not _is_globally_blocked_target(u)
+        if urllib.parse.urlparse(u).netloc != source_host
     ]
     existing = set(
         Webmention.objects.filter(source=source_url, target__in=targets)

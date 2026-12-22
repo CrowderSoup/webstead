@@ -7,7 +7,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0049_copy_home_feed_theme_settings'),
+        ('core', '0051_delete_microsub_mastodon_beat_rows'),
     ]
 
     operations = [

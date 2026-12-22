@@ -4,8 +4,8 @@ Mastodon OAuth views.
 oauth_start    — POST: register/look-up app, redirect to Mastodon authorisation page
 oauth_callback — GET:  exchange code for token, create MastodonAccount, redirect to admin
 
-Admin-facing management views (mastodon_settings, mastodon_connect, mastodon_disconnect,
-mastodon_manual_sync) live in site_admin/views.py.
+Admin-facing management views (mastodon_settings, mastodon_disconnect) live in
+site_admin/views.py.
 """
 
 import logging
@@ -21,11 +21,11 @@ from django.views.decorators.http import require_POST, require_GET
 from mastodon import Mastodon  # installed Mastodon.py library
 
 from .models import MastodonApp, MastodonAccount
-from .subscriptions import sync_managed_subscriptions
 
 logger = logging.getLogger(__name__)
 
-MASTODON_SCOPES = ["read", "write"]
+# Just enough to identify the account and read its own posts.
+MASTODON_SCOPES = ["read:accounts", "read:statuses"]
 
 
 def _get_redirect_uri(request):
@@ -56,9 +56,11 @@ def oauth_start(request):
     try:
         app_obj = MastodonApp.objects.filter(instance_url=instance_url).first()
 
-        if not app_obj or not app_obj.client_id:
+        if not app_obj or not app_obj.client_id or app_obj.scopes != " ".join(MASTODON_SCOPES):
             # Register a new OAuth app with the instance — only write to the DB
             # after successful registration so we never persist empty credentials.
+            # An app registered with other scopes can't be reused: Mastodon matches
+            # scopes by name, so a "read" app is refused "read:statuses".
             client_id, client_secret = Mastodon.create_app(
                 "Webstead",
                 api_base_url=instance_url,
@@ -68,7 +70,11 @@ def oauth_start(request):
             with transaction.atomic():
                 app_obj, _ = MastodonApp.objects.update_or_create(
                     instance_url=instance_url,
-                    defaults={"client_id": client_id, "client_secret": client_secret},
+                    defaults={
+                        "client_id": client_id,
+                        "client_secret": client_secret,
+                        "scopes": " ".join(MASTODON_SCOPES),
+                    },
                 )
 
         mastodon = Mastodon(
@@ -155,28 +161,13 @@ def oauth_callback(request):
             api_base_url=instance_url,
         )
         me = mastodon.me()
-        instance_info = mastodon.instance()
 
         # Derive full handle (username@instance_host)
         instance_host = instance_url.replace("https://", "").replace("http://", "")
         username = f"{me['username']}@{instance_host}"
 
-        # Fetch max_toot_chars — try v2 first, fall back to 500
-        try:
-            max_chars = instance_info.get("configuration", {}).get(
-                "statuses", {}
-            ).get("max_characters") or instance_info.get("max_toot_chars") or 500
-        except Exception:
-            max_chars = 500
-
         # Deactivate any existing accounts (one active account policy).
-        # Also clear their channel assignments so orphaned channels don't
-        # continue to be polled under the old inactive account.
-        MastodonAccount.objects.filter(is_active=True).update(
-            is_active=False,
-            timeline_channel=None,
-            notifications_channel=None,
-        )
+        MastodonAccount.objects.filter(is_active=True).update(is_active=False)
 
         account_obj, _ = MastodonAccount.objects.update_or_create(
             app=app_obj,
@@ -186,11 +177,9 @@ def oauth_callback(request):
                 "username": username,
                 "display_name": me.get("display_name", "") or "",
                 "avatar_url": me.get("avatar", "") or "",
-                "max_toot_chars": int(max_chars),
                 "is_active": True,
             },
         )
-        sync_managed_subscriptions(account_obj)
 
     except Exception as exc:
         logger.exception("Mastodon OAuth callback failed for %s", instance_url)

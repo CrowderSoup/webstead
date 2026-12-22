@@ -13,6 +13,11 @@ class MastodonApp(models.Model):
     instance_url = models.URLField(unique=True)
     client_id = models.CharField(max_length=512)
     client_secret = EncryptedCharField(max_length=512)
+    scopes = models.CharField(
+        max_length=255,
+        default="read write",
+        help_text="Space-separated OAuth scopes the app was registered with.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
@@ -42,62 +47,6 @@ class MastodonAccount(models.Model):
     avatar_url = models.URLField(blank=True)
     is_active = models.BooleanField(default=True)
 
-    TIMELINE_REPLIES_ALL = "all"
-    TIMELINE_REPLIES_HIDE = "hide"
-    TIMELINE_REPLIES_SELF_THREADS = "self_threads"
-    TIMELINE_REPLY_FILTER_CHOICES = [
-        (TIMELINE_REPLIES_ALL, "Include all posts"),
-        (TIMELINE_REPLIES_HIDE, "Hide replies"),
-        (TIMELINE_REPLIES_SELF_THREADS, "Hide replies except self-threads"),
-    ]
-
-    # Microsub channels to route Mastodon content into (set via admin UI)
-    timeline_channel = models.ForeignKey(
-        "microsub.Channel",
-        null=True,
-        blank=True,
-        on_delete=models.SET_NULL,
-        related_name="mastodon_timeline_source",
-        help_text="Microsub channel that receives the Mastodon home timeline.",
-    )
-    timeline_reply_filter = models.CharField(
-        max_length=20,
-        choices=TIMELINE_REPLY_FILTER_CHOICES,
-        default=TIMELINE_REPLIES_ALL,
-        help_text="Control whether replies are ingested into the Mastodon home timeline channel.",
-    )
-    timeline_include_reblogs = models.BooleanField(
-        default=False,
-        help_text="Include boosts/reposts from the home timeline in the Mastodon timeline channel. "
-                  "Off by default so only original posts are ingested.",
-    )
-    notifications_channel = models.ForeignKey(
-        "microsub.Channel",
-        null=True,
-        blank=True,
-        on_delete=models.SET_NULL,
-        related_name="mastodon_notifications_source",
-        help_text="Microsub channel that receives Mastodon notifications.",
-    )
-
-    # Pagination cursors for incremental polling
-    last_timeline_id = models.CharField(
-        max_length=255,
-        blank=True,
-        help_text="Mastodon status ID used as since_id for timeline polling.",
-    )
-    last_notification_id = models.CharField(
-        max_length=255,
-        blank=True,
-        help_text="Mastodon notification ID used as since_id for notification polling.",
-    )
-
-    # Instance character limit (fetched during OAuth)
-    max_toot_chars = models.PositiveIntegerField(
-        default=500,
-        help_text="Maximum toot length for this instance, fetched during OAuth.",
-    )
-
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
@@ -116,8 +65,6 @@ class MastodonPost(models.Model):
     """
     Links a Webstead Post to the Mastodon status that was created for it, back
     when Webstead published to Mastodon. No new rows are written.
-    Used for backfeed matching (looking up which toot corresponds to a post
-    when a favourite or boost notification arrives).
     """
 
     post = models.OneToOneField(

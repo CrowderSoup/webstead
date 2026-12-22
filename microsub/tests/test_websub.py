@@ -6,10 +6,10 @@ import json
 from urllib.parse import parse_qs
 from unittest.mock import MagicMock, patch
 
-from django.test import TestCase
 from django.utils import timezone
 
 from microsub.models import Channel, Entry, Subscription
+from microsub.tests.base import MicrosubViewTestCase
 
 WEBSUB_URL = "/microsub/websub/callback/{id}/"
 
@@ -26,7 +26,7 @@ def _signed_headers(secret: str, body: bytes) -> dict:
     return {"HTTP_X_HUB_SIGNATURE_256": f"sha256={sig}"}
 
 
-class WebSubChallengeTests(TestCase):
+class WebSubChallengeTests(MicrosubViewTestCase):
     def setUp(self):
         self.ch, self.sub = _make_channel_and_sub()
 
@@ -90,7 +90,7 @@ class WebSubChallengeTests(TestCase):
         self.assertEqual(response.status_code, 400)
 
 
-class WebSubNotificationTests(TestCase):
+class WebSubNotificationTests(MicrosubViewTestCase):
     def setUp(self):
         self.ch, self.sub = _make_channel_and_sub()
         self.sub.websub_secret = "correctsecret"
@@ -199,7 +199,7 @@ class WebSubNotificationTests(TestCase):
         self.assertEqual(response.status_code, 200)
 
 
-class SubscribeToWebsubTests(TestCase):
+class SubscribeToWebsubTests(MicrosubViewTestCase):
     def setUp(self):
         ch = Channel.objects.create(uid="news", name="News")
         self.sub = Subscription.objects.create(channel=ch, url="https://example.com/feed")

@@ -2,18 +2,18 @@
 import datetime
 from unittest.mock import patch
 
-from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
 from microsub.models import BlockedUser, Channel, Entry, MutedUser, Subscription
+from microsub.tests.base import MicrosubViewTestCase
 
 MICROSUB_URL = "/microsub"
 ALL_SCOPES = ["read", "follow", "channels", "mute", "block"]
 authorized = patch("micropub.views._authorized", return_value=(True, ALL_SCOPES))
 
 
-class MicrosubViewAuthTests(TestCase):
+class MicrosubViewAuthTests(MicrosubViewTestCase):
     def test_no_token_returns_401(self):
         response = self.client.get(MICROSUB_URL)
         self.assertEqual(response.status_code, 401)
@@ -39,7 +39,7 @@ class MicrosubViewAuthTests(TestCase):
         self.assertEqual(response.status_code, 400)
 
 
-class GetChannelsTests(TestCase):
+class GetChannelsTests(MicrosubViewTestCase):
     @patch("micropub.views._authorized", return_value=(True, []))
     def test_missing_read_scope_returns_403(self, _auth):
         response = self.client.get(
@@ -96,7 +96,7 @@ class GetChannelsTests(TestCase):
             self.assertIn(expected, filters)
 
 
-class GetFollowTests(TestCase):
+class GetFollowTests(MicrosubViewTestCase):
     def setUp(self):
         self.channel = Channel.objects.create(uid="news", name="News")
 
@@ -166,7 +166,7 @@ class GetFollowTests(TestCase):
         self.assertEqual(response.json(), {"items": []})
 
 
-class GetTimelineTests(TestCase):
+class GetTimelineTests(MicrosubViewTestCase):
     def setUp(self):
         self.channel = Channel.objects.create(uid="news", name="News")
         now = timezone.now()
@@ -368,7 +368,7 @@ class GetTimelineTests(TestCase):
         self.assertEqual(page1_ids & page2_ids, set(), "Pages overlap — paging cursor is wrong")
 
 
-class GetMuteTests(TestCase):
+class GetMuteTests(MicrosubViewTestCase):
     def setUp(self):
         self.channel = Channel.objects.create(uid="news", name="News")
 
@@ -409,7 +409,7 @@ class GetMuteTests(TestCase):
         self.assertEqual(response.status_code, 400)
 
 
-class GetBlockTests(TestCase):
+class GetBlockTests(MicrosubViewTestCase):
     def setUp(self):
         self.channel = Channel.objects.create(uid="news", name="News")
 
@@ -444,7 +444,7 @@ class GetBlockTests(TestCase):
         self.assertEqual(response.status_code, 400)
 
 
-class GetSearchTests(TestCase):
+class GetSearchTests(MicrosubViewTestCase):
     @authorized
     def test_empty_query_returns_empty_results(self, _auth):
         response = self.client.get(
@@ -544,7 +544,7 @@ class GetSearchTests(TestCase):
         self.assertEqual(results[0]["url"], "https://example.com/feed.rss")
 
 
-class GetPreviewTests(TestCase):
+class GetPreviewTests(MicrosubViewTestCase):
     @authorized
     def test_missing_url_returns_400(self, _auth):
         response = self.client.get(
@@ -585,7 +585,7 @@ class GetPreviewTests(TestCase):
         self.assertEqual(response.json()["error"], "fetch_error")
 
 
-class GetTimelineDefaultChannelTests(TestCase):
+class GetTimelineDefaultChannelTests(MicrosubViewTestCase):
     def setUp(self):
         self.home = Channel.objects.get(uid="home")
         self.entry = Entry.objects.create(
@@ -606,7 +606,7 @@ class GetTimelineDefaultChannelTests(TestCase):
         self.assertEqual([item["uid"] for item in response.json()["items"]], ["home-entry"])
 
 
-class GetMuteBlockGlobalTests(TestCase):
+class GetMuteBlockGlobalTests(MicrosubViewTestCase):
     def setUp(self):
         self.channel = Channel.objects.create(uid="news", name="News")
 
@@ -633,20 +633,7 @@ class GetMuteBlockGlobalTests(TestCase):
         self.assertEqual(response.json()["items"], [{"type": "card", "url": "https://blocked.example/"}])
 
 
-class DiscoveryTests(TestCase):
-    """Fix 2 — Endpoint discovery via HTML link tag and HTTP Link header."""
-
-    def test_homepage_contains_microsub_link_tag(self):
-        response = self.client.get("/")
-        self.assertContains(response, 'rel="microsub"')
-
-    def test_homepage_link_header_contains_microsub_rel(self):
-        response = self.client.get("/")
-        link_header = response.get("Link", "")
-        self.assertIn('rel="microsub"', link_header)
-
-
-class GetTimelineSourceFilterTests(TestCase):
+class GetTimelineSourceFilterTests(MicrosubViewTestCase):
     """Fix 5 — source parameter filtering on timeline."""
 
     def setUp(self):
@@ -685,7 +672,7 @@ class GetTimelineSourceFilterTests(TestCase):
         self.assertEqual(response.json()["items"], [])
 
 
-class GetTimelineMuteDbLevelTests(TestCase):
+class GetTimelineMuteDbLevelTests(MicrosubViewTestCase):
     """Fix 7 — mute/block filtering at DB level does not truncate pages."""
 
     def setUp(self):
@@ -724,7 +711,7 @@ class GetTimelineMuteDbLevelTests(TestCase):
         self.assertEqual(len(items), PAGE_SIZE)
 
 
-class GetTimelineUnreadFilterTests(TestCase):
+class GetTimelineUnreadFilterTests(MicrosubViewTestCase):
     """filter=unread parameter only returns entries with is_read=False."""
 
     def setUp(self):
@@ -770,7 +757,7 @@ class GetTimelineUnreadFilterTests(TestCase):
         self.assertIn(str(self.read.pk), ids)
 
 
-class GetTimelinePagingBehaviorTests(TestCase):
+class GetTimelinePagingBehaviorTests(MicrosubViewTestCase):
     """paging.after is only present when there are more older entries."""
 
     def setUp(self):
@@ -804,7 +791,7 @@ class GetTimelinePagingBehaviorTests(TestCase):
         self.assertIn("after", paging)
 
 
-class EntryJsonWithoutSubscriptionTests(TestCase):
+class EntryJsonWithoutSubscriptionTests(MicrosubViewTestCase):
     """_entry_json does not crash when entry has no subscription (e.g. Webmention entries)."""
 
     def setUp(self):

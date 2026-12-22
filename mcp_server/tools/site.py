@@ -35,7 +35,6 @@ _SETTING_FIELDS = (
     "home_feed_redirect",
     "main_menu",
     "footer_menu",
-    "microsub_unfollow_removes_entries",
 )
 _STRING_LIMITS = {"title": 255, "tagline": 1024, "site_url": 2000}
 _MENU_FIELDS = {"main_menu": "main_menu", "footer_menu": "footer_menu"}
@@ -113,7 +112,6 @@ def _settings_snapshot(config):
         "home_feed_redirect": config.home_feed_redirect,
         "main_menu": config.main_menu.title if config.main_menu_id else None,
         "footer_menu": config.footer_menu.title if config.footer_menu_id else None,
-        "microsub_unfollow_removes_entries": config.microsub_unfollow_removes_entries,
     }
 
 
@@ -828,7 +826,7 @@ def _theme_changes(config, incoming):
         "home_feed_mode (home puts the full posts feed on the homepage; blog keeps it at "
         "/blog/), home_feed_redirect (send /blog/ to the homepage in home mode), main_menu "
         "and footer_menu (a menu title, or null), comments_enabled, activity_units "
-        "(imperial or metric), default_feed_kinds (kind names), microsub_unfollow_removes_entries, "
+        "(imperial or metric), default_feed_kinds (kind names), "
         "robots_txt, and theme_settings. theme_settings is a partial object validated "
         "against the active theme's schema from get_site. This cannot change the active "
         "theme, the favicon, or the site author."
@@ -854,7 +852,6 @@ def _theme_changes(config, incoming):
                     "home_feed_redirect": {"type": "boolean"},
                     "main_menu": {"type": ["string", "null"]},
                     "footer_menu": {"type": ["string", "null"]},
-                    "microsub_unfollow_removes_entries": {"type": "boolean"},
                     "theme_settings": {"type": "object"},
                 },
                 "additionalProperties": False,

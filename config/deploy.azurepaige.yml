@@ -85,7 +85,7 @@ env:
     THEME_STORAGE_PREFIX: themes/
     TURNSTILE_SITE_KEY: 0x4AAAAAACNSDZ_RlYavK12F
     MCP_ENABLED: "True"
-    MICROSUB_BASE_URL: https://azurepaige.art
+    SITE_BASE_URL: https://azurepaige.art
     CELERY_TASK_DEFAULT_QUEUE: azurepaige
     STRAVA_CLIENT_ID: ""  # Strava is only set up for crowdersoup.com; don't inherit its app
   secret:

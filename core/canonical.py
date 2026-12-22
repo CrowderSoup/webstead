@@ -10,7 +10,7 @@ def build_canonical_url(post) -> str:
             getattr(site, "site_url", None)
             or getattr(site, "domain", None)
             or getattr(site, "base_url", None)
-            or getattr(settings, "MICROSUB_BASE_URL", "")
+            or getattr(settings, "SITE_BASE_URL", "")
         )
         if domain:
             domain = domain.rstrip("/")

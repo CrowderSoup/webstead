@@ -427,7 +427,7 @@ def _build_metadata_payload(request) -> dict:
         "scopes_supported": [
             "create", "draft", "update", "delete", "undelete", "read", "media",
             "analytics", "site", "moderate", "themes",
-            "channels", "follow", "mute", "block", OFFLINE_ACCESS,
+            OFFLINE_ACCESS,
         ],
     }
 

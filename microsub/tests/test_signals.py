@@ -1,11 +1,35 @@
 """Tests for microsub/signals.py — webmention_to_notifications, reply-context queuing."""
 from unittest.mock import patch
 
+from django.db.models.signals import post_save
 from django.test import TestCase
 from django.utils import timezone
 
 from micropub.models import Webmention
+from microsub import signals
 from microsub.models import Channel, Entry
+
+# Importing microsub.signals connects its receivers. The site never does that
+# while Microsub is off, so keep them connected only inside these tests.
+_RECEIVERS = [
+    (signals.webmention_to_notifications, Webmention),
+    (signals.entry_created_fetch_reply_context, Entry),
+]
+
+
+def _disconnect():
+    for receiver, sender in _RECEIVERS:
+        post_save.disconnect(receiver, sender=sender)
+
+
+_disconnect()
+
+
+class SignalTestCase(TestCase):
+    def setUp(self):
+        for receiver, sender in _RECEIVERS:
+            post_save.connect(receiver, sender=sender)
+        self.addCleanup(_disconnect)
 
 
 def _make_webmention(status="pending", mention_type="mention", **kwargs):
@@ -19,8 +43,9 @@ def _make_webmention(status="pending", mention_type="mention", **kwargs):
     return Webmention.objects.create(**defaults)
 
 
-class WebmentionToNotificationsTests(TestCase):
+class WebmentionToNotificationsTests(SignalTestCase):
     def setUp(self):
+        super().setUp()
         self.notifications, _ = Channel.objects.get_or_create(
             uid="notifications", defaults={"name": "Notifications"}
         )
@@ -116,8 +141,9 @@ class WebmentionToNotificationsTests(TestCase):
         self.assertIsNone(entry.subscription)
 
 
-class EntryCreatedFetchReplyContextTests(TestCase):
+class EntryCreatedFetchReplyContextTests(SignalTestCase):
     def setUp(self):
+        super().setUp()
         self.channel = Channel.objects.create(uid="ch", name="Channel")
 
     @patch("microsub.tasks.fetch_reply_context.delay")
