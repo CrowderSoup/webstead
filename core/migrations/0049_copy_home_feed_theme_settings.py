@@ -26,7 +26,7 @@ def copy_home_feed_settings(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("core", "0046_siteconfiguration_home_feed"),
+        ("core", "0048_siteconfiguration_home_feed"),
     ]
 
     operations = [

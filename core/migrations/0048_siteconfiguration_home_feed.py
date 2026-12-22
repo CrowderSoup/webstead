@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0045_siteconfiguration_analytics_retention_days'),
+        ('core', '0047_remove_bridgy_publish'),
     ]
 
     operations = [

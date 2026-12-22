@@ -293,8 +293,8 @@ class HomeFeedTests(TestCase):
 
 
 class HomeFeedMigrationTests(TransactionTestCase):
-    before = [("core", "0046_siteconfiguration_home_feed")]
-    after = [("core", "0047_copy_home_feed_theme_settings")]
+    before = [("core", "0048_siteconfiguration_home_feed")]
+    after = [("core", "0049_copy_home_feed_theme_settings")]
 
     def setUp(self):
         executor = MigrationExecutor(connection)
