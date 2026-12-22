@@ -62,15 +62,46 @@ EVERY_PAGE = {
     "request_url": "Absolute URL of this page.",
     "theme_pages": "URLs of the pages this theme switches on by having a template for them: projects, stream, "
     "writing, now, about. Empty for one it doesn't have, so {% if theme_pages.now %} works in a menu.",
+    "live_commit": "The newest commit of a public project, or None: project, subject, url, authored_at.",
     "active_theme": "The theme being rendered. render_widget_area needs it.",
     "theme": "slug, label, metadata (all of theme.json), settings (the defaults in theme.json), widget_areas.",
 }
+CARD = (
+    "project (name, slug, html, description, family, status, stack, color, featured, is_on_bench, repo_url, live_url, "
+    "runs_on, started_on), url, version (tag, version, released_at, prerelease, url) or None, commits_since that "
+    "version, sparkline (14 weeks of start, count, percent), last_push, commit_count, recent_commits (26 weeks), "
+    "write_ups (how many articles)"
+)
+TOTALS = (
+    "projects, commits (since the date in since), pushed_this_month and write_ups, over all public projects."
+)
+BENCH = (
+    "What is on the bench, or None: project (bench_blurb, bench_target and all else) and snapshot, which is None "
+    "until tasks are synced (tasks as title and state todo, doing or done; done, total, percent, synced_at, is_stale)."
+)
+GOALS = (
+    "Active goals: goal (title, note, start, end, mode), summary like 10.6 / 13.1 mi, current_display, "
+    "target_display, unit, percent (0 to 100), is_complete, items (title, url, date, creator, detail), newest first."
+)
+SUMMARY = (
+    "start, end, count, distance (59.2) and unit (mi), moving_time (h:mm), elevation (312 ft), types (label, count, "
+    "distance), longest (title, url, distance, date) or None, bars (start, end, distance, percent)"
+)
 PAGES = {
     "core/index.html": {
         "shown": "The homepage.",
         "context": {
             "recent_posts": "The 5 latest articles.",
             "home_page": "The page chosen as homepage content, or None.",
+            "bench": BENCH,
+            "project_cards": f"Public projects: {CARD}.",
+            "project_totals": TOTALS,
+            "release_radar": "The 5 latest release posts. Each has public_project and forge_release (tag, prerelease).",
+            "lately": "The 6 latest notes and photos, imported ones included. post.photos has the images (asset.file.url, "
+            "asset.alt_text), post.via where an imported one came from.",
+            "goals": GOALS,
+            "on_foot": f"This month's runs, walks and hikes, or None: {SUMMARY}. A bar is a week.",
+            "articles_this_year": "How many articles went out this year.",
         },
         "context_when_home_feed_mode_is_home": LISTING,
     },

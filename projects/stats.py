@@ -41,7 +41,7 @@ def latest_commit(*, include_private=False) -> ForgeCommit | None:
 
 def daily_counts(projects=None, *, weeks=26, include_private=False) -> dict[int, list[Bucket]]:
     """Commits per day by project id: this week so far and the ``weeks - 1`` before it."""
-    today = _today()
+    today = site_today()
     first = week_start(today) - timedelta(weeks=weeks - 1)
     days = [first + timedelta(days=n) for n in range((today - first).days + 1)]
     counts = _counts_by_day(_project_ids(projects, include_private), first, today)
@@ -50,7 +50,7 @@ def daily_counts(projects=None, *, weeks=26, include_private=False) -> dict[int,
 
 def weekly_counts(projects=None, *, weeks=14, include_private=False) -> dict[int, list[Bucket]]:
     """Commits per week by project id: this week so far and the ``weeks - 1`` before it."""
-    today = _today()
+    today = site_today()
     first = week_start(today) - timedelta(weeks=weeks - 1)
     result = {}
     for pk, by_day in _counts_by_day(_project_ids(projects, include_private), first, today).items():
@@ -82,17 +82,17 @@ def commits_in_week(day: date, *, include_private=False):
     commits = ForgeCommit.objects.all() if include_private else ForgeCommit.objects.public()
     monday = week_start(day)
     return (
-        commits.filter(authored_at__gte=_midnight(monday), authored_at__lt=_midnight(monday + timedelta(weeks=1)))
+        commits.filter(authored_at__gte=midnight(monday), authored_at__lt=midnight(monday + timedelta(weeks=1)))
         .select_related("project")
         .order_by("project__sort_order", "project__name", "project_id", "authored_at", "id")
     )
 
 
-def _today() -> date:
+def site_today() -> date:
     return timezone.localdate(timezone=timezone.get_default_timezone())
 
 
-def _midnight(day: date) -> datetime:
+def midnight(day: date) -> datetime:
     return datetime.combine(day, time(), tzinfo=timezone.get_default_timezone())
 
 
@@ -109,8 +109,8 @@ def _counts_by_day(project_ids, first: date, last: date) -> dict[int, dict[date,
     rows = (
         ForgeCommit.objects.filter(
             project_id__in=project_ids,
-            authored_at__gte=_midnight(first),
-            authored_at__lt=_midnight(last + timedelta(days=1)),
+            authored_at__gte=midnight(first),
+            authored_at__lt=midnight(last + timedelta(days=1)),
         )
         .annotate(day=TruncDate("authored_at", tzinfo=timezone.get_default_timezone()))
         .order_by()

@@ -5,6 +5,7 @@ from django.urls import reverse
 from django.views.decorators.csrf import csrf_exempt
 
 from . import theme_pages
+from .home import home_context
 from .models import Page, SiteConfiguration
 from .og import absolute_url, first_attachment_image_url, summarize_markdown
 from blog import placement
@@ -30,6 +31,7 @@ def index(request):
         {
             "recent_posts": recent_blog_posts,
             "home_page": home_page,
+            **home_context(settings_obj),
             **feed_context,
         },
     )

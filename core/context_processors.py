@@ -1,3 +1,5 @@
+from functools import cache as run_once
+
 import markdown
 
 from django.core.cache import cache
@@ -12,6 +14,7 @@ from .theme_runtime import get_active_theme
 from .theme_pages import get_posts_index_url, home_feed_mode, page_urls
 from blog.models import Comment
 from micropub.models import Webmention
+from projects.stats import latest_commit
 
 def site_configuration(request):
     settings = SiteConfiguration.get_solo()
@@ -79,6 +82,7 @@ def theme(request):
     active_theme = get_active_theme()
     return {
         "theme_pages": page_urls(),
+        "live_commit": run_once(latest_commit),
         "active_theme": active_theme,
         "theme": {
             "slug": active_theme.slug,

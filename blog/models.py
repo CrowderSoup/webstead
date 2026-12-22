@@ -36,8 +36,16 @@ class Tag(models.Model):
 
 class PostQuerySet(models.QuerySet):
     def live(self):
-        """Posts the public can see: not deleted, with a publish time that has passed."""
-        return self.filter(deleted=False, published_on__lte=timezone.now())
+        """Posts the public can see: not deleted, with a publish time that has passed.
+
+        A release or digest is about its project and names it, so it is only
+        public while the project is.
+        """
+        return self.filter(
+            ~models.Q(kind__in=Post.PROJECT_KINDS) | models.Q(project=None) | models.Q(project__is_public=True),
+            deleted=False,
+            published_on__lte=timezone.now(),
+        )
 
 
 class Post(models.Model):
@@ -57,6 +65,8 @@ class Post(models.Model):
         (RELEASE, "Release"),
         (DIGEST, "Digest"),
     ]
+
+    PROJECT_KINDS = (RELEASE, DIGEST)
 
     MANUAL = "manual"; STRAVA = "strava"; FORGEJO = "forgejo"; GITHUB = "github"; MASTODON = "mastodon"; BLUESKY = "bluesky"
     SOURCE_CHOICES = [
@@ -176,12 +186,18 @@ class Post(models.Model):
         return self.published_on is not None
 
     def is_live(self):
-        """Visible to the public: not deleted and the publish time has passed."""
+        """Visible to the public. The same rule as ``PostQuerySet.live``."""
         return (
             not self.deleted
             and self.published_on is not None
             and self.published_on <= timezone.now()
+            and not self.is_about_private_project
         )
+
+    @property
+    def is_about_private_project(self):
+        """A release or digest that went out of sight with its project."""
+        return self.kind in self.PROJECT_KINDS and self.project is not None and not self.project.is_public
 
     @property
     def public_project(self):
@@ -189,8 +205,23 @@ class Post(models.Model):
         return self.project if self.project and self.project.is_public else None
 
     @property
+    def via(self):
+        """Where a collected post came from, as {"source", "label", "url"}, else None.
+        ``url`` is the original there, or empty."""
+        if self.source in (self.MANUAL, self.DIGEST):
+            return None
+        # A release's address would name the repo.
+        url = "" if self.project and not self.project.is_public else self.source_url
+        return {"source": self.source, "label": self.get_source_display(), "url": url}
+
+    @property
     def photo_attachments(self):
         return self.attachments.select_related("asset").filter(role="photo")
+
+    @property
+    def photos(self):
+        """The same as a list. Runs no query if attachments__asset is prefetched."""
+        return [attachment for attachment in self.attachments.all() if attachment.role == "photo"]
 
     @property
     def gpx_attachment(self):
