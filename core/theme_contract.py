@@ -50,7 +50,7 @@ EVERY_PAGE = {
     "messages": "Notices to show once, such as after sending a comment.",
     "DEFAULT_MESSAGE_LEVELS": "Django message levels.",
     "csrf_token": "Use {% csrf_token %} in every form that posts.",
-    "settings": "Site configuration: title, tagline, favicon, home_page, comments_enabled and more. "
+    "settings": "Site configuration: title, tagline, favicon, home_page, comments_enabled, activity_units (imperial or metric) and more. "
     "Not the theme's settings.",
     "menu_items": "Main menu items (text, url), or None.",
     "footer_menu_items": "Footer menu items (text, url), or None.",
@@ -122,6 +122,10 @@ PAGES = {
             "tags, attachments, photo_attachments, get_absolute_url. post.via (source, label, url) says where a "
             "collected post came from and is None for others. Responses also have post.interaction.",
             "activity": "For an activity: name, activity_type, track_url and properties. Otherwise None.",
+            "activity_metrics": "An activity's stored numbers as text in the site's units: type (trail run), date, "
+            "distance (10.6 mi), moving_time (h:mm), pace (10:33/mi) and elevation (312 ft), each empty when unknown. "
+            "None without any, as for an activity written by hand. js/activity_map.js works numbers out from the track "
+            "instead, in the units its .activity-map element names: data-units=\"{{ settings.activity_units }}\".",
             "activity_photos": "Photos of an activity.",
             "checkin_photos": "Photos of a checkin.",
             "event_data": "Microformats data of an event, or None.",

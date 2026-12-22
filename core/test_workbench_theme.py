@@ -1,5 +1,6 @@
 """The crowdersoup.com theme in examples/themes/workbench renders every page,
 with a full site and with an empty one, and says nothing it shouldn't."""
+import re
 from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -230,6 +231,37 @@ class WorkbenchThemeTests(ThemeStorageMixin, TestCase):
         note = self.get("/blog/post/note/")
         self.assertNotRegex(note, r"<h1[^>]*p-name")
         self.assertNotIn('href="javascript:', self.get("/blog/post/event/"))
+
+    def test_an_activity_shows_each_number_once(self):
+        track = {"track": ["https://cdn.example/a.gpx"]}
+        full = {"distance_m": 17059, "moving_time_s": 6960, "elevation_m": 95.1, "activity_type": "Run"}
+        run = ("10.6 mi", "1:56", "10:57/mi", "312 ft")
+        cases = (
+            # name, properties, stored, shown, worked out from the track
+            ("both", track, full, run, ("elevation-loss", "max-speed")),
+            ("no-track", {}, full, run, ()),
+            ("ride", {}, {**full, "activity_type": "Ride"}, ("10.6 mi", "1:56", "312 ft"), ()),
+            ("time-only", track, {"moving_time_s": 6960}, ("1:56",),
+             ("elevation-gain", "elevation-loss", "distance", "avg-moving-speed", "max-speed")),
+            ("track-only", track, None, (),
+             ("elevation-gain", "elevation-loss", "distance", "moving-time", "avg-moving-speed", "max-speed")),
+            ("unknown", {}, {"activity_type": "Yoga"}, (), ()),
+            ("by-hand", {}, None, (), ()),
+        )
+        for name, properties, stored, shown, worked_out in cases:
+            with self.subTest(name):
+                post = self.post(name, Post.ACTIVITY, mf2={"activity": [{"properties": properties}]})
+                if stored is not None:
+                    StravaActivity.objects.create(post=post, strava_activity_id=name, **stored)
+                body = self.get(f"/blog/post/{name}/")
+                self.assertEqual(tuple(re.findall(r"<dd>([^<]+)</dd>", body)), shown)
+                self.assertEqual(tuple(re.findall(r'data-stat="([\w-]+)"', body)), worked_out)
+                self.assertEqual("data-activity-stats" in body, bool(shown or worked_out))
+                self.assertEqual('data-units="imperial"' in body, bool(properties))
+        SiteConfiguration.objects.update(activity_units="metric")
+        body = self.get("/blog/post/both/")
+        for text in ("17.1 km", "6:48/km", "95 m", 'data-units="metric"'):
+            self.assertIn(text, body)
 
     def test_error_and_sign_in_pages(self):
         self.get("/nope/", 404)

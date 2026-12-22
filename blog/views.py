@@ -28,6 +28,7 @@ from core.models import SiteConfiguration
 from core.theme_pages import get_posts_index_url, should_redirect_posts_index
 from core.og import absolute_url, first_attachment_image_url
 from micropub.models import Webmention
+from strava_integration.display import stored_metrics
 
 
 MORE_WRITE_UPS = 3
@@ -332,6 +333,7 @@ def _post_context(request, post, *, comment_form=None):
     context = {
         "post": post,
         "activity": activity,
+        "activity_metrics": stored_metrics(post) if post.kind == Post.ACTIVITY else None,
         "activity_photos": activity_photos,
         "checkin_photos": checkin_photos,
         "event_data": event_data,
