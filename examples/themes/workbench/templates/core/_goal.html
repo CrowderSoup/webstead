@@ -1,0 +1,21 @@
+{% comment %}
+A goal with what counts towards it. Whole numbers up to 60 get a box each, and
+everything else a bar.
+{% endcomment %}
+{% with goal=progress.goal items=progress.items %}
+<section class="card goal-card">
+  <p class="label">{% if goal.year %}{{ goal.year }} goal{% else %}Goal{% endif %}{% if goal.mode == "strava_best" %} · Strava{% endif %}</p>
+  <h2>{{ goal.title }} <span>{{ progress.summary }}</span></h2>
+  {% if goal.note %}<p class="note">{{ goal.note }}</p>{% endif %}
+  {% if goal.mode != "strava_best" and progress.target <= 60 %}
+  {% with boxes=""|ljust:progress.target %}<div class="ticks{% if boxes|length <= 24 %} few{% endif %}" aria-hidden="true">{% for box in boxes %}<i{% if forloop.counter <= progress.current %} class="on"{% endif %}></i>{% endfor %}</div>{% endwith %}
+  {% else %}
+  <div class="track go" aria-hidden="true"><span style="width:{{ progress.percent }}%"></span></div>
+  <p class="tiny">{{ progress.percent }}%{% if goal.mode == "strava_best" %} · updates itself from my best activity{% endif %}</p>
+  {% endif %}
+  {% if items %}
+  <ul class="linked plain">{% for item in items|slice:":4" %}{% include "core/_goal_item.html" %}{% endfor %}</ul>
+  {% if items|length > 4 %}<details class="rest"><summary>+ {{ items|length|add:"-4" }} more</summary><ul class="linked plain">{% for item in items|slice:"4:" %}{% include "core/_goal_item.html" %}{% endfor %}</ul></details>{% endif %}
+  {% endif %}
+</section>
+{% endwith %}

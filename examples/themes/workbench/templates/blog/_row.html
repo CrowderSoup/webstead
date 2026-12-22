@@ -1,0 +1,7 @@
+<article class="post-row h-entry">
+  <time class="dt-published" datetime="{{ post.published_on|date:'c' }}">{{ post.published_on|date:"M d" }}</time>
+  <div>
+    <h3 class="p-name"><a class="stretch u-url" href="{{ post.get_absolute_url }}">{{ post.title }}</a></h3>
+    {% if show_tags %}<small class="dots">{% for tag in post.tags.all %}{% if tag.tag != "start-here" %}<span class="p-category">{{ tag }}</span>{% endif %}{% endfor %}</small>{% endif %}
+  </div>
+</article>

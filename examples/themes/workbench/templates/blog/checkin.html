@@ -1,0 +1,8 @@
+{% if checkin_data.latitude is not None and checkin_data.longitude is not None %}
+<div class="map" data-checkin-map data-lat="{{ checkin_data.latitude }}" data-lng="{{ checkin_data.longitude }}" role="region" aria-label="Map of the place" hidden></div>
+<p class="post-facts"><a class="u-checkin h-card more" href="https://www.openstreetmap.org/?mlat={{ checkin_data.latitude|urlencode }}&amp;mlon={{ checkin_data.longitude|urlencode }}#map=16/{{ checkin_data.latitude|urlencode }}/{{ checkin_data.longitude|urlencode }}"><span aria-hidden="true">📍</span> <span class="p-name">{{ post.title }}</span><data class="p-latitude" value="{{ checkin_data.latitude }}"></data><data class="p-longitude" value="{{ checkin_data.longitude }}"></data></a></p>
+{% else %}
+<p class="u-checkin h-card post-facts"><span aria-hidden="true">📍</span> <span class="p-name">{{ post.title }}</span></p>
+{% endif %}
+<div class="prose e-content">{{ post.html }}</div>
+{% include "blog/_photos.html" with photos=checkin_photos %}

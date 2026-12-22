@@ -1,0 +1,16 @@
+{
+  "label": "Workbench",
+  "slug": "workbench",
+  "author": "CrowderSoup",
+  "version": "1.0.0",
+  "description": "The crowdersoup.com theme: projects first, and a blog fed by the work itself. Warm paper, one loud orange, light and dark.",
+  "settings": {
+    "fields": {
+      "logo_initials": {
+        "type": "string",
+        "label": "Letters in the logo",
+        "default": "CS"
+      }
+    }
+  }
+}

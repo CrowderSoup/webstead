@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+
+{% block title %}Nothing on this shelf. · {% endblock %}
+
+{% block content %}
+<section class="page-head">
+  <p class="kicker">404</p>
+  <h1>Nothing on this shelf.</h1>
+  <p>The page isn't here. It may have moved, or it never was.</p>
+  <p class="actions error-actions"><a class="btn" href="/">Go home</a>{% if theme_pages.writing %}<a class="btn ghost" href="{{ theme_pages.writing }}">Search the writing</a>{% endif %}</p>
+</section>
+{% endblock %}

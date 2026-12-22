@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}{% include "blog/_name.html" %} · {% endblock %}
+
+{% block head %}
+{% if activity.track_url or checkin_data.latitude is not None %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="" defer></script>
+{% endif %}
+{% if activity.track_url %}<script src="{% static 'js/activity_map.js' %}" defer></script>{% endif %}
+{% endblock %}
+
+{% block content %}
+{% with toc=post.toc more=project_write_ups %}
+<div class="post-layout{% if toc|length < 2 and not more %} solo{% endif %}">
+  <article class="{% if post.kind == 'event' %}h-event{% else %}h-entry{% endif %}{% if post.kind == 'activity' %} entry-activity{% endif %}">
+    {% include "blog/_header.html" %}
+
+    {% if post.kind == "note" %}{% include "blog/note.html" %}
+    {% elif post.kind == "photo" %}{% include "blog/photo.html" %}
+    {% elif post.kind == "activity" %}{% include "blog/activity.html" %}
+    {% elif post.kind == "event" %}{% include "blog/event.html" %}
+    {% elif post.kind == "checkin" %}{% include "blog/checkin.html" %}
+    {% elif post.kind == "like" %}{% include "blog/like.html" %}
+    {% elif post.kind == "repost" %}{% include "blog/repost.html" %}
+    {% elif post.kind == "reply" %}{% include "blog/reply.html" %}
+    {% elif post.kind == "rsvp" %}{% include "blog/rsvp.html" %}
+    {% elif post.kind == "bookmark" %}{% include "blog/bookmark.html" %}
+    {% elif post.kind == "release" %}{% include "blog/release.html" %}
+    {% elif post.kind == "digest" %}{% include "blog/digest.html" %}
+    {% else %}{% include "blog/article.html" %}{% endif %}
+
+    {% if project %}
+    <div class="project-ref">
+      {% include "projects/_icon.html" %}
+      <div>
+        <a class="stretch" href="{{ project.get_absolute_url }}">Part of {{ project.name }}</a>
+        <span>{% with summary=project.summary %}{% if summary %}{{ summary|truncatechars:80 }} · {% endif %}{% endwith %}{% if project.is_on_bench %}on the bench{% else %}{{ project.get_status_display|lower }}{% endif %}{% if project_write_up_count %} · {{ project_write_up_count }} write-up{{ project_write_up_count|pluralize }}{% endif %}</span>
+      </div>
+      <span class="go" aria-hidden="true">project page →</span>
+    </div>
+    {% endif %}
+
+    {% include "blog/_tags.html" %}
+    {% include "blog/_responses.html" with responses=post_responses %}
+
+    <nav class="prevnext" aria-label="More posts">
+      {% with older=previous_post newer=next_post %}
+      {% if older %}<a class="card" href="{{ older.get_absolute_url }}"><small>← older</small><b>{% include "blog/_name.html" with post=older %}</b></a>{% endif %}
+      {% if newer %}<a class="card" href="{{ newer.get_absolute_url }}"><small>newer →</small><b>{% include "blog/_name.html" with post=newer %}</b></a>
+      {% else %}<a class="card" href="{{ theme_pages.stream }}"><small>that's the latest</small><b>Back to the stream</b></a>{% endif %}
+      {% endwith %}
+    </nav>
+  </article>
+
+  {% if toc|length > 1 or more %}
+  <aside class="post-side" aria-label="About this post">
+    {% if toc|length > 1 %}
+    <nav class="card toc" aria-labelledby="toc-title">
+      <h2 class="label" id="toc-title">On this page</h2>
+      <ul class="plain">
+        {% for heading in toc %}<li{% if heading.level > 2 %} class="deep"{% endif %}><a href="#{{ heading.id }}">{{ heading.title }}</a></li>{% endfor %}
+        <li><a href="#responses">Responses</a></li>
+      </ul>
+    </nav>
+    {% endif %}
+    {% if more %}
+    <section class="card" aria-labelledby="more-title">
+      <h2 class="label" id="more-title">Also on {{ project.name }}</h2>
+      {% for post in more %}{% include "blog/_link_row.html" %}{% endfor %}
+    </section>
+    {% endif %}
+  </aside>
+  {% endif %}
+</div>
+{% endwith %}
+{% endblock %}

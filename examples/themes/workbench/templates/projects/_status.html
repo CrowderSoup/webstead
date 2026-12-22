@@ -1,0 +1,1 @@
+{% if project.is_on_bench %}<span class="pill bench-on">on the bench</span>{% else %}<span class="pill {{ project.status }}">{{ project.get_status_display|lower }}</span>{% endif %}

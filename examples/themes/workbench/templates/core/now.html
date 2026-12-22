@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+
+{% block title %}Now · {% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <p class="kicker">/now</p>
+  <h1>What I'm up to.</h1>
+  {% if page.updated %}<p class="updated">Text updated {{ page.updated|date:"M j, Y" }} · numbers update themselves</p>{% endif %}
+</div>
+<div class="stack-v">
+  {% if page %}
+  <section class="card" aria-labelledby="lately-title">
+    <h2 class="label" id="lately-title">Lately</h2>
+    <div class="md now-prose">{{ page.html }}</div>
+  </section>
+  {% endif %}
+  {% if bench %}{% include "core/_bench.html" with brief=True %}{% endif %}
+  {% if goals %}<div class="cols-2">{% for progress in goals %}{% include "core/_goal.html" %}{% endfor %}</div>{% endif %}
+  {% if not page and not bench and not goals %}<section class="card"><p class="empty">Too busy to say. Check back soon.</p></section>{% endif %}
+</div>
+{% endblock %}

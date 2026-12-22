@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+
+{% block title %}About · {% endblock %}
+
+{% block content %}
+<div class="about">
+  {% with card=site_author_hcard %}
+  <aside class="card hcard h-card" aria-label="Contact card">
+    {% if card %}{% with photo=card.primary_photo_url %}{% if photo %}<img class="u-photo" src="{{ photo }}" alt="{{ site_author_display_name }}">{% endif %}{% endwith %}{% endif %}
+    <h1><a class="p-name u-url u-uid" href="/" rel="me">{% firstof site_author_display_name settings.title "About" %}</a></h1>
+    {% if card.nickname or card.locality %}<p class="nick dots">{% if card.nickname %}<span>aka <span class="p-nickname">{{ card.nickname }}</span></span>{% endif %}{% if card.locality %}<span><span class="p-locality">{{ card.locality }}</span>{% if card.region %}, <span class="p-region">{{ card.region }}</span>{% endif %}</span>{% endif %}</p>{% endif %}
+    {% if card.note %}<div class="p-note md">{{ card.note_html }}</div>{% endif %}
+    {% if card.urls.all %}
+    <ul class="elsewhere plain" aria-label="Elsewhere">
+      {% for profile in card.urls.all %}<li><a class="{% if profile.kind == 'email' %}u-email{% else %}u-url{% endif %}" href="{{ profile.href }}" rel="me{% if profile.kind == 'bsky' %} atproto{% endif %}">{% include "core/_profile_name.html" %}{% if profile.kind != "other" %} <span>{{ profile.value|cut:"https://"|cut:"www." }}</span>{% endif %}</a></li>{% endfor %}
+    </ul>
+    {% endif %}
+  </aside>
+  {% endwith %}
+
+  <div class="about-main">
+    {% if page %}<div class="prose about-prose">{{ page.html }}</div>{% endif %}
+    {% if start_here %}
+    <section class="card" aria-labelledby="start-title">
+      <h2 class="label" id="start-title">Start here</h2>
+      {% for post in start_here %}{% include "blog/_link_row.html" %}{% endfor %}
+    </section>
+    {% endif %}
+    {% if project_cards %}
+    {% regroup project_cards|dictsort:"project.featured" by project.featured as by_featured %}
+    <section class="card" aria-labelledby="building-title">
+      <div class="label"><h2 id="building-title">What I'm building</h2><a href="{{ theme_pages.projects }}">all projects →</a></div>
+      <div class="plist">{% with last=by_featured|last %}{% for card in last.list|slice:":4" %}{% include "projects/_card.html" %}{% endfor %}{% endwith %}</div>
+    </section>
+    {% endif %}
+    {% if not page and not start_here and not project_cards %}<section class="card"><p class="empty">The long version isn't written yet.</p></section>{% endif %}
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,19 @@
+{% comment %}
+What a like, reply and so on is about. All of it comes from another site: text
+is escaped, a link must be http(s), and no picture is loaded from there.
+"property" is the microformats property, like u-like-of.
+{% endcomment %}
+{% with interaction=post.interaction %}{% with target=interaction.target url=interaction.target_url %}
+<section class="card target {{ property }} h-cite">
+  <h2 class="label">{{ label }}</h2>
+  {% if url|slice:":4" == "http" or url|slice:":1" == "/" %}
+  <p class="target-link"><a class="u-url p-name" href="{{ url }}" rel="noopener">{% firstof target.title url %}</a></p>
+  {% else %}
+  <p>{% firstof url "The original is gone." %}</p>
+  {% endif %}
+  {% if target.author_name %}<p class="tiny p-author">{{ target.author_name }}</p>{% endif %}
+  {% if target.summary_excerpt %}<p class="p-summary">{{ target.summary_excerpt|linebreaksbr }}</p>{% endif %}
+</section>
+{% if interaction.show_content %}<div class="prose e-content">{{ post.html }}</div>{% endif %}
+{% endwith %}{% endwith %}
+{% include "blog/_photos.html" with photos=post.photos %}

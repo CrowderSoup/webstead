@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+
+{% block title %}Sign in · {% endblock %}
+
+{% block content %}
+<section class="card panel">
+  <h1>Sign in with your site</h1>
+  <p>Enter the address of your website. It has to support IndieAuth, which is how it tells this one that it's really you.</p>
+  <form class="form" method="post" action="{% url 'indieauth-login' %}">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ next }}">
+    <div class="field"><label for="indieauth-me">Your website</label><input id="indieauth-me" name="me" type="url" inputmode="url" autocomplete="url" placeholder="https://" required></div>
+    <div class="form-end"><button class="btn" type="submit">Sign in</button></div>
+  </form>
+</section>
+{% endblock %}

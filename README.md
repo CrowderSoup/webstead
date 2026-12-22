@@ -47,6 +47,14 @@ How it works:
   - `theme.metadata` for everything in `theme.json`
   - `theme.settings` for the defaults in `theme.json`'s `settings.fields`. They are constants: to change one, edit the theme
 
+### Workbench
+
+`examples/themes/workbench/` is the theme of crowdersoup.com. It is an ordinary bundle that is not part of the app or its image. To install it, zip it and upload the zip under Themes in the admin:
+
+```bash
+(cd examples/themes/workbench && zip -r /tmp/workbench.zip .)
+```
+
 ### Changing a theme
 
 Every change goes to a draft. Visitors see nothing until the draft is published, so it is safe to edit the active theme.

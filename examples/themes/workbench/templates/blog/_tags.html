@@ -1,0 +1,5 @@
+{% with tags=post.tags.all %}{% if tags %}
+<ul class="tags plain" aria-label="Tags">
+  {% for tag in tags %}{% if tag.tag != "start-here" %}<li><a class="p-category" rel="tag" href="{% if post.kind == 'article' and theme_pages.writing %}{{ theme_pages.writing }}{% else %}{{ posts_index_url }}{% endif %}?tag={{ tag.tag|urlencode:'' }}"><span aria-hidden="true">#</span>{{ tag }}</a></li>{% endif %}{% endfor %}
+</ul>
+{% endif %}{% endwith %}

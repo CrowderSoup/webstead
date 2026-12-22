@@ -1,0 +1,17 @@
+{% with project=card.project %}
+<article class="proj{% if project.status == 'retired' %} retired{% endif %}" data-family="{{ project.family|default:'other' }}"{% if lead %} data-lead{% endif %}{% if hide %} hidden{% endif %}>
+  <div class="proj-top">
+    {% include "projects/_icon.html" %}
+    <h3><a class="stretch" href="{{ card.url }}">{{ project.name }}</a></h3>
+    {% if card.version %}<span class="ver">{{ card.version.tag }}</span>{% endif %}
+  </div>
+  {% with summary=project.summary %}{% if summary %}<p>{{ summary }}</p>{% endif %}{% endwith %}
+  <div class="proj-foot">
+    {% include "projects/_status.html" %}
+    <span>{% if card.last_push %}pushed {% include "core/_day.html" with day=card.last_push %}{% else %}no recent pushes{% endif %}</span>
+    {% if card.recent_commits %}
+    <span class="spark" role="img" aria-label="Commits a week, oldest first: {% for bar in card.sparkline %}{{ bar.count }}{% if not forloop.last %}, {% endif %}{% endfor %}">{% for bar in card.sparkline %}<i style="height:{{ bar.percent }}%"></i>{% endfor %}</span>
+    {% endif %}
+  </div>
+</article>
+{% endwith %}

@@ -185,7 +185,8 @@ class Post(models.Model):
         return max(1, round(len(self.content.split()) / 230))
 
     def summary(self):
-        return Truncator(strip_tags(self.html())).chars(500, truncate="...")
+        """The start of the post as plain text, which a template has to escape."""
+        return Truncator(unescape(strip_tags(self.html()))).chars(500, truncate="...")
     
     def is_published(self):
         return self.published_on is not None
