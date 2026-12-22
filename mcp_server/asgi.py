@@ -318,7 +318,7 @@ def _json(raw: bytes):
 
 
 def _redact(value, key=""):
-    if key == "data_base64" and isinstance(value, str):
+    if key in ("data_base64", "content_base64") and isinstance(value, str):
         return f"<{len(value)} chars of base64>"
     if key == "confirm_token":
         return "<redacted>"

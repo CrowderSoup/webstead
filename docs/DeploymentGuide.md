@@ -130,6 +130,7 @@ On container startup, Webstead will:
 - run migrations
 - create the S3/MinIO bucket (if missing)
 - apply a public-read bucket policy (optional)
+- import themes from before revisions
 - run `collectstatic`
 
 You can tune this behavior via environment variables:

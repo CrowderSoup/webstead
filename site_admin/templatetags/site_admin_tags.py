@@ -83,7 +83,7 @@ _NAV_SECTIONS = {
     },
     "settings": {
         "site_settings",
-        "theme_settings", "theme_git_refs", "theme_file_edit", "theme_install_detail",
+        "theme_settings", "theme_download",
         "menu_list", "menu_create", "menu_edit", "menu_item_delete", "menu_delete",
     },
     "advanced": {

@@ -7,7 +7,7 @@ from django.urls import reverse
 
 from blog.models import Post
 from core.models import HCard, SiteConfiguration
-from core.themes import get_theme
+from core.theme_runtime import builtin_theme
 
 from .models import WidgetInstance
 
@@ -23,7 +23,7 @@ class WidgetRenderingTests(TestCase):
     def render_area(self, area):
         template = Template("{% load widgets %}{% render_widget_area area %}")
         return template.render(
-            Context({"area": area, "active_theme": get_theme("webstead-default-2026")})
+            Context({"area": area, "active_theme": builtin_theme()})
         )
 
     def test_page_renders_active_footer_widgets_in_order(self):

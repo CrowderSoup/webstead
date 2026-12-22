@@ -27,10 +27,9 @@ if not FIELD_ENCRYPTION_KEY:
         "Generate one with: python -c \"from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())\""
     )
 
-# Themes
-THEMES_ROOT = env("THEMES_ROOT", default=str(BASE_DIR / "themes"))
-THEME_STORAGE_PREFIX = env("THEME_STORAGE_PREFIX", default="themes")
-THEMES_STARTUP_UPLOAD_MISSING = env.bool("THEMES_STARTUP_UPLOAD_MISSING", default=False)
+# Where themes from before core.theme_store are. Only theme_import reads them.
+THEMES_ROOT = env("THEMES_ROOT", default="") or str(BASE_DIR / "themes")
+THEME_STORAGE_PREFIX = env("THEME_STORAGE_PREFIX", default="") or "themes"
 
 # ---------------------------------------------------------------------------
 # Hosts and security
@@ -181,6 +180,19 @@ WSGI_APPLICATION = "config.wsgi.application"
 # Templates
 # ---------------------------------------------------------------------------
 
+# Where a template comes from when the active theme doesn't have it. The
+# built-in theme is last: it has the only copy of some pages, such as the
+# IndieAuth consent screen, and a theme that leaves one out must not break it.
+FALLBACK_TEMPLATE_LOADERS = [
+    "django.template.loaders.filesystem.Loader",
+    "django.template.loaders.app_directories.Loader",
+    (
+        "django.template.loaders.filesystem.Loader",
+        [BASE_DIR / "themes" / "webstead-default-2026" / "templates"],
+    ),
+]
+_TEMPLATE_LOADERS = ["core.template_loaders.ThemeTemplateLoader", *FALLBACK_TEMPLATE_LOADERS]
+
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
@@ -188,22 +200,9 @@ TEMPLATES = [
         "APP_DIRS": False,
         "OPTIONS": {
             "loaders": (
-                [
-                    "core.template_loaders.ThemeTemplateLoader",
-                    "django.template.loaders.filesystem.Loader",
-                    "django.template.loaders.app_directories.Loader",
-                ]
+                _TEMPLATE_LOADERS
                 if DEBUG or RUNNING_TESTS
-                else [
-                    (
-                        "core.template_loaders.ThemeAwareCachedLoader",
-                        [
-                            "core.template_loaders.ThemeTemplateLoader",
-                            "django.template.loaders.filesystem.Loader",
-                            "django.template.loaders.app_directories.Loader",
-                        ],
-                    )
-                ]
+                else [("core.template_loaders.ThemeAwareCachedLoader", _TEMPLATE_LOADERS)]
             ),
             "builtins": [
                 "core.templatetags.theme",
@@ -348,6 +347,10 @@ CELERY_BEAT_SCHEDULE = {
         "task": "mcp_server.tasks.prune_mcp_request_logs",
         "schedule": 86400,  # daily; keeps the agent activity log to 90 days
     },
+    "delete-expired-theme-uploads": {
+        "task": "mcp_server.tasks.delete_expired_theme_uploads",
+        "schedule": 600,
+    },
     "purge-old-visits": {
         "task": "analytics.tasks.purge_old_visits",
         "schedule": 86400,  # daily; honors SiteConfiguration.analytics_retention_days
@@ -487,8 +490,6 @@ LOGGING = {
 if RUNNING_TESTS:
     LOGGING["loggers"].update(
         {
-            "core.themes": {"handlers": [], "level": "ERROR", "propagate": False},
-            "core.theme_sync": {"handlers": [], "level": "ERROR", "propagate": False},
             # Suppress 5xx request logs (e.g. intentional 502 in preview tests)
             "django.request": {"handlers": [], "level": "CRITICAL", "propagate": False},
         }

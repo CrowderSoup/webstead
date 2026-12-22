@@ -1,5 +1,4 @@
 from django import forms
-import re
 from django.core.exceptions import ValidationError
 from django.core.validators import EmailValidator, URLValidator
 from django.utils import timezone
@@ -20,12 +19,10 @@ from core.models import (
     Page,
     Redirect,
     SiteConfiguration,
-    Theme,
 )
 from files.models import File
 from micropub.models import Webmention
 from projects.models import Project
-from core.theme_runtime import builtin_theme
 from core.widgets import EasyMDETextarea
 
 
@@ -618,7 +615,6 @@ class FileForm(forms.ModelForm):
 
 
 class SiteConfigurationForm(forms.ModelForm):
-    active_theme = forms.ChoiceField(required=False, label="Active theme")
     favicon = forms.ModelChoiceField(
         queryset=File.objects.none(),
         required=False,
@@ -637,7 +633,6 @@ class SiteConfigurationForm(forms.ModelForm):
             "home_feed_redirect",
             "favicon",
             "site_author",
-            "active_theme",
             "main_menu",
             "footer_menu",
             "activity_units",
@@ -652,14 +647,6 @@ class SiteConfigurationForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        builtin = builtin_theme()
-        choices = [("", "Default theme (built-in templates)"), (builtin.slug, builtin.label)]
-        choices += Theme.objects.exclude(published_revision=None).values_list("slug", "label")
-        current = self.instance.active_theme
-        if current not in dict(choices):
-            # Without this, saving any other setting would quietly switch themes.
-            choices.append((current, f"{current} (not available)"))
-        self.fields["active_theme"].choices = choices
         self.fields["favicon"].queryset = File.objects.filter(kind=File.IMAGE).order_by(
             "-created_at"
         )
@@ -716,321 +703,6 @@ class ThemeUploadForm(forms.Form):
         if not file.name.lower().endswith(".zip"):
             raise ValidationError("Only .zip theme archives are supported.")
         return file
-
-
-class ThemeGitInstallForm(forms.Form):
-    git_url = forms.URLField(
-        label="Git URL",
-        help_text="Provide a public git URL (https) for the theme repository.",
-    )
-    slug = forms.SlugField(label="Theme slug")
-    ref = forms.CharField(
-        label="Git ref",
-        required=False,
-        help_text="Optional branch, tag, or commit to checkout.",
-    )
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        for name in ("git_url", "slug", "ref"):
-            self.fields[name].widget.attrs.setdefault(
-                "class",
-                "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)",
-            )
-        self.fields["slug"].widget.attrs.setdefault(
-            "data-slug-source", "input[name='git_url']"
-        )
-        self.fields["slug"].widget.attrs.setdefault("data-slug-source-kind", "url")
-        self.fields["git_url"].widget.attrs.setdefault("data-git-url-input", "true")
-        self.fields["ref"].widget.attrs.setdefault("data-git-ref-input", "true")
-        self.fields["ref"].widget.attrs.setdefault("list", "theme-git-ref-options")
-
-
-class ThemeFileForm(forms.Form):
-    theme = forms.ChoiceField(label="Theme")
-    path = forms.ChoiceField(label="File")
-    content = forms.CharField(
-        widget=forms.Textarea(
-            attrs={
-                "rows": 25,
-                "class": "w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 font-mono text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)",
-            }
-        )
-    )
-
-    def __init__(self, theme_choices, path_choices, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.fields["theme"].choices = theme_choices
-        self.fields["path"].choices = [(path, path) for path in path_choices]
-        if not path_choices:
-            self.fields["path"].required = False
-        self.fields["theme"].widget.attrs.setdefault(
-            "class",
-            "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)",
-        )
-        self.fields["path"].widget.attrs.setdefault(
-            "class",
-            "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)",
-        )
-
-
-class ThemeSettingsForm(forms.Form):
-    def __init__(self, schema: dict, *args, **kwargs):
-        self.schema = schema or {}
-        initial = kwargs.get("initial")
-        if isinstance(initial, dict):
-            initial = dict(initial)
-            fields = self.schema.get("fields")
-            if isinstance(fields, dict):
-                for name, definition in fields.items():
-                    if not isinstance(definition, dict):
-                        continue
-                    if definition.get("type") != "color_alpha":
-                        continue
-                    value = initial.get(name)
-                    if isinstance(value, str):
-                        hex_value, alpha = _rgba_to_hex_alpha(value)
-                        initial[name] = [hex_value, alpha]
-                    elif value is None:
-                        initial[name] = ["#000000", 1.0]
-            kwargs["initial"] = initial
-        super().__init__(*args, **kwargs)
-        fields = self.schema.get("fields")
-        if not isinstance(fields, dict):
-            return
-        for name, definition in fields.items():
-            if not isinstance(definition, dict):
-                continue
-            field_type = definition.get("type", "string")
-            label = definition.get("label") or name.replace("_", " ").title()
-            required = bool(definition.get("required"))
-            help_text = definition.get("help") or ""
-            form_field = _theme_settings_field(
-                field_type,
-                label=label,
-                required=required,
-                help_text=help_text,
-                definition=definition,
-            )
-            if form_field is not None:
-                self.fields[name] = form_field
-
-
-def _theme_settings_field(field_type, *, label, required, help_text, definition):
-    if field_type == "text":
-        field = forms.CharField(
-            required=required,
-            label=label,
-            help_text=help_text,
-            widget=forms.Textarea(attrs={"rows": 4}),
-        )
-    elif field_type == "boolean":
-        field = forms.BooleanField(
-            required=False,
-            label=label,
-            help_text=help_text,
-        )
-    elif field_type == "number":
-        field = forms.FloatField(
-            required=required,
-            label=label,
-            help_text=help_text,
-        )
-        _apply_theme_settings_number_attrs(field, definition)
-    elif field_type == "color":
-        field = forms.CharField(
-            required=required,
-            label=label,
-            help_text=help_text,
-            widget=forms.TextInput(attrs={"type": "color"}),
-        )
-    elif field_type == "color_alpha":
-        field = ColorAlphaField(
-            required=required,
-            label=label,
-            help_text=help_text,
-        )
-    elif field_type == "select":
-        choices = _theme_settings_choices(definition.get("choices"))
-        if not choices:
-            return None
-        field = forms.ChoiceField(
-            required=required,
-            label=label,
-            help_text=help_text,
-            choices=choices,
-        )
-    else:
-        field = forms.CharField(
-            required=required,
-            label=label,
-            help_text=help_text,
-        )
-
-    if isinstance(field.widget, forms.CheckboxInput):
-        field.widget.attrs.setdefault(
-            "class",
-            "h-4 w-4 rounded border-(--admin-border) text-(--admin-accent) focus:ring-(--admin-accent)",
-        )
-    elif isinstance(field.widget, forms.MultiWidget):
-        for subwidget in field.widget.widgets:
-            subwidget.attrs.setdefault(
-                "class",
-                "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)",
-            )
-    else:
-        field.widget.attrs.setdefault(
-            "class",
-            "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)",
-        )
-    return field
-
-
-_RGBA_RE = re.compile(
-    r"rgba?\(\s*(?P<r>\d{1,3})\s*,\s*(?P<g>\d{1,3})\s*,\s*(?P<b>\d{1,3})(?:\s*,\s*(?P<a>[\d.]+))?\s*\)"
-)
-
-
-def _clamp(value, min_value, max_value):
-    return max(min_value, min(max_value, value))
-
-
-def _rgba_to_hex_alpha(value):
-    if not isinstance(value, str):
-        return "#000000", 1.0
-    match = _RGBA_RE.fullmatch(value.strip())
-    if not match:
-        return value.strip(), 1.0
-    r = _clamp(int(match.group("r")), 0, 255)
-    g = _clamp(int(match.group("g")), 0, 255)
-    b = _clamp(int(match.group("b")), 0, 255)
-    alpha = match.group("a")
-    a = float(alpha) if alpha is not None else 1.0
-    a = _clamp(a, 0.0, 1.0)
-    return f"#{r:02x}{g:02x}{b:02x}", a
-
-
-def _hex_to_rgb(value):
-    if not isinstance(value, str):
-        return 0, 0, 0
-    raw = value.strip().lstrip("#")
-    if len(raw) == 3:
-        raw = "".join(ch * 2 for ch in raw)
-    if len(raw) != 6:
-        return 0, 0, 0
-    try:
-        return int(raw[0:2], 16), int(raw[2:4], 16), int(raw[4:6], 16)
-    except ValueError:
-        return 0, 0, 0
-
-
-class ColorHexInput(forms.TextInput):
-    input_type = "color"
-
-    def format_value(self, value):
-        if value is None:
-            return None
-        hex_value, _alpha = _rgba_to_hex_alpha(value)
-        return hex_value
-
-
-class ColorAlphaWidget(forms.MultiWidget):
-    def __init__(self, attrs=None):
-        widgets = [
-            ColorHexInput(),
-            forms.NumberInput(attrs={"min": "0", "max": "1", "step": "0.01"}),
-        ]
-        super().__init__(widgets, attrs)
-
-    def decompress(self, value):
-        if value is None:
-            return ["#000000", 1.0]
-        if isinstance(value, (list, tuple)) and len(value) == 2:
-            hex_value, alpha = _rgba_to_hex_alpha(value[0])
-            try:
-                alpha = float(value[1])
-            except (TypeError, ValueError):
-                alpha = alpha
-            return [hex_value, _clamp(alpha, 0.0, 1.0)]
-        hex_value, alpha = _rgba_to_hex_alpha(value)
-        return [hex_value, alpha]
-
-    def format_value(self, value):
-        if value is None:
-            return [None, None]
-        if isinstance(value, (list, tuple)) and len(value) == 2:
-            return list(value)
-        return self.decompress(value)
-
-    def get_context(self, name, value, attrs):
-        decompressed = self.decompress(value)
-        context = super().get_context(name, decompressed, attrs)
-        subwidgets = context.get("widget", {}).get("subwidgets", [])
-        if len(subwidgets) >= 2:
-            subwidgets[0]["value"] = decompressed[0]
-            subwidgets[1]["value"] = f"{float(decompressed[1]):.2f}" if decompressed[1] is not None else "1.00"
-        return context
-
-
-class ColorAlphaField(forms.Field):
-    widget = ColorAlphaWidget
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.widget = ColorAlphaWidget()
-
-    def prepare_value(self, value):
-        if isinstance(value, (list, tuple)) and len(value) >= 2:
-            hex_value, alpha = _rgba_to_hex_alpha(value[0])
-            try:
-                alpha = float(value[1])
-            except (TypeError, ValueError):
-                pass
-            return [hex_value, f"{_clamp(alpha, 0.0, 1.0):.2f}"]
-        hex_value, alpha = _rgba_to_hex_alpha(value)
-        return [hex_value, f"{_clamp(alpha, 0.0, 1.0):.2f}"]
-
-    def to_python(self, value):
-        if isinstance(value, (list, tuple)) and len(value) >= 2:
-            hex_value = value[0] or "#000000"
-            alpha = value[1]
-        else:
-            hex_value, alpha = _rgba_to_hex_alpha(value)
-        try:
-            alpha = float(alpha)
-        except (TypeError, ValueError):
-            alpha = 1.0
-        alpha = _clamp(alpha, 0.0, 1.0)
-        r, g, b = _hex_to_rgb(hex_value)
-        return f"rgba({r}, {g}, {b}, {alpha:.2f})"
-
-
-def _theme_settings_choices(raw_choices):
-    if not isinstance(raw_choices, list):
-        return []
-    choices = []
-    for item in raw_choices:
-        if isinstance(item, dict):
-            value = item.get("value")
-            label = item.get("label", value)
-        else:
-            value = item
-            label = item
-        if value is None:
-            continue
-        choices.append((value, label))
-    return choices
-
-
-def _apply_theme_settings_number_attrs(field, definition):
-    attrs = field.widget.attrs
-    attrs.setdefault("type", "number")
-    if isinstance(definition.get("min"), (int, float)):
-        attrs.setdefault("min", str(definition["min"]))
-    if isinstance(definition.get("max"), (int, float)):
-        attrs.setdefault("max", str(definition["max"]))
-    if isinstance(definition.get("step"), (int, float)):
-        attrs.setdefault("step", str(definition["step"]))
 
 
 class MenuForm(forms.ModelForm):
