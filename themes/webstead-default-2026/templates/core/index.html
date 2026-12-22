@@ -94,6 +94,7 @@
   </section>
   {% endif %}
 
+  {% if home_feed_mode == "home" %}
   <section
     class="post-filter is-collapsed"
     data-filter-bar
@@ -235,4 +236,12 @@
     <a class="pagination-item" href="?{{ filter_query }}{% if filter_query %}&{% endif %}page={{ posts.next_page_number }}">Older</a>
     {% endif %}
   </nav>
+  {% else %}
+  <section class="h-feed">
+    {% for post in recent_posts %}
+      {% include 'blog/article-summary.html' %}
+    {% endfor %}
+  </section>
+  <p><a href="{{ posts_index_url }}">View all posts</a></p>
+  {% endif %}
 {% endblock %}

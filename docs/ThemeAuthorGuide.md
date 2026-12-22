@@ -19,7 +19,7 @@ A theme **does not**:
 - Contain business logic
 - Define content models
 - Store data
-- Change application behavior (with two exceptions: `home_feed_mode` and `home_feed_redirect` — see System-Recognized Theme Settings in the Theme Spec)
+- Change application behavior
 
 If something affects how data is fetched, stored, or processed, it does not belong in a theme.
 
@@ -176,8 +176,8 @@ Provided by the `core.context_processors.site_configuration` context processor:
 - `menu_items` — queryset of `MenuItem` objects for the main menu, or `None`
 - `footer_menu_items` — queryset of `MenuItem` objects for the footer menu, or `None`
 - `feed_url` — absolute URL to the posts RSS feed, or `None`
-- `home_feed_mode` — `"home"` or `"blog"` (from active theme settings)
-- `posts_index_url` — absolute URL to the posts listing (may redirect to `/` if `home_feed_redirect` is active)
+- `home_feed_mode` — `"home"` or `"blog"` (from Site settings)
+- `posts_index_url` — absolute URL to the posts listing (the homepage when `home_feed_mode` is `"home"`, otherwise `/blog/`)
 - `site_author_hcard` — the primary `HCard` object for the site author, or `None`
 - `site_author_display_name` — resolved display name string for the site author
 - `og_default_image` — absolute URL string for the default Open Graph image
@@ -412,7 +412,7 @@ Always available:
 - `recent_posts` — queryset of last 5 published articles
 - `home_page` — a `Page` object if a custom home page is set in settings, or `None`
 
-When `home_feed_mode` is `"home"` (set via theme settings), the full posts listing context is also merged into the index context. This means all variables from the Posts Listing context above are available in `core/index.html` as well. Use this to build a single-page feed layout.
+When `home_feed_mode` is `"home"` (set in Site settings), the full posts listing context is also merged into the index context. This means all variables from the Posts Listing context above are available in `core/index.html` as well. Use this to build a single-page feed layout. When it is `"blog"`, those variables are missing, so list `recent_posts` instead.
 
 ---
 

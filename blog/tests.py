@@ -597,6 +597,9 @@ class InteractionRenderingTests(TestCase):
 
 class PostFilterTests(TestCase):
     def setUp(self):
+        config = SiteConfiguration.get_solo()
+        config.home_feed_mode = SiteConfiguration.HOME_FEED_HOME
+        config.save()
         self.tag_arcane = Tag.objects.create(tag="arcane")
         self.tag_docker = Tag.objects.create(tag="docker")
         self.tag_extra = Tag.objects.create(tag="extra")

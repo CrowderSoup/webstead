@@ -184,6 +184,24 @@ class SiteConfiguration(SingletonModel):
         related_name="site_home_pages",
         help_text="Optional page to display on the site homepage.",
     )
+    HOME_FEED_BLOG = "blog"
+    HOME_FEED_HOME = "home"
+    HOME_FEED_MODE_CHOICES = [
+        (HOME_FEED_BLOG, "Posts live at /blog/"),
+        (HOME_FEED_HOME, "Full posts feed on the homepage"),
+    ]
+    home_feed_mode = models.CharField(
+        "Home feed mode",
+        max_length=8,
+        choices=HOME_FEED_MODE_CHOICES,
+        default=HOME_FEED_BLOG,
+        help_text="Where the full, filterable posts feed lives.",
+    )
+    home_feed_redirect = models.BooleanField(
+        "Redirect /blog/ to the homepage",
+        default=False,
+        help_text="Only applies when the full posts feed is on the homepage. Also leaves /blog/ out of the sitemap.",
+    )
     favicon = models.ForeignKey(
         File,
         null=True,

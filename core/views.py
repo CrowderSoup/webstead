@@ -9,7 +9,7 @@ from .models import Page, SiteConfiguration
 from .og import absolute_url, first_attachment_image_url, summarize_markdown
 from blog.models import Post, Tag
 from blog.views import build_posts_listing_context
-from core.themes import get_active_theme_settings
+from core.themes import should_redirect_posts_index
 
 def index(request):
     recent_blog_posts = (
@@ -19,10 +19,8 @@ def index(request):
     )
     settings_obj = SiteConfiguration.get_solo()
     home_page = settings_obj.home_page if settings_obj.home_page_id else None
-    theme_settings = get_active_theme_settings()
-    home_feed_mode = theme_settings.get("home_feed_mode", "blog")
     feed_context = {}
-    if home_feed_mode == "home":
+    if settings_obj.home_feed_mode == SiteConfiguration.HOME_FEED_HOME:
         feed_context = build_posts_listing_context(request, include_og=False)
 
     response = render(
@@ -75,9 +73,6 @@ def favicon(request):
 
 
 def sitemap(request):
-    theme_settings = get_active_theme_settings()
-    home_feed_mode = theme_settings.get("home_feed_mode", "blog")
-    home_feed_redirect = theme_settings.get("home_feed_redirect")
     static_route_names = [
         "index",
         "posts_feed",
@@ -87,7 +82,7 @@ def sitemap(request):
         "micropub-media",
         "webmention-endpoint",
     ]
-    if not (home_feed_mode == "home" and home_feed_redirect):
+    if not should_redirect_posts_index():
         static_route_names.insert(1, "posts")
 
     urls = set()

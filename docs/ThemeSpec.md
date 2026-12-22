@@ -167,24 +167,6 @@ Notes:
 - Template defaults should mirror `theme.json` defaults and are a fallback, not a replacement.
 - Settings are only available when a theme is active.
 
-## System-Recognized Theme Settings
-
-Two setting field names are recognized by the platform engine itself. When present, they affect routing behavior — not just presentation.
-
-### `home_feed_mode`
-
-- **Type:** `string`
-- **Values:** `"home"` or `"blog"` (default: `"blog"`)
-- **Effect:** When set to `"home"`, the home page (`core/index.html`) receives the full paginated posts listing context (same as `blog/posts.html`), enabling a single-page feed layout. When `"blog"`, the index only receives `recent_posts` (last 5 articles) and `home_page`.
-
-### `home_feed_redirect`
-
-- **Type:** `boolean`
-- **Default:** `false`
-- **Effect:** When `home_feed_mode` is `"home"` and this is `true`, requests to `/blog/` redirect permanently to `/`. Also suppresses `/blog/` from the sitemap.
-
-These settings are read by the platform at request time via `get_active_theme_settings()`. Other setting field names are ignored by the platform and passed through to templates only.
-
 ## Template Tags
 
 ### `theme` library (auto-loaded)

@@ -620,6 +620,8 @@ class SiteConfigurationForm(forms.ModelForm):
             "tagline",
             "site_url",
             "home_page",
+            "home_feed_mode",
+            "home_feed_redirect",
             "favicon",
             "site_author",
             "active_theme",

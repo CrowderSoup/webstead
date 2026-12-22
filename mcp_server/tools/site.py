@@ -35,6 +35,8 @@ _SETTING_FIELDS = (
     "default_feed_kinds",
     "robots_txt",
     "home_page",
+    "home_feed_mode",
+    "home_feed_redirect",
     "main_menu",
     "footer_menu",
     "microsub_unfollow_removes_entries",
@@ -111,6 +113,8 @@ def _settings_snapshot(config):
         "default_feed_kinds": config.default_feed_kinds,
         "robots_txt": config.robots_txt,
         "home_page": config.home_page.slug if config.home_page_id else None,
+        "home_feed_mode": config.home_feed_mode,
+        "home_feed_redirect": config.home_feed_redirect,
         "main_menu": config.main_menu.title if config.main_menu_id else None,
         "footer_menu": config.footer_menu.title if config.footer_menu_id else None,
         "microsub_unfollow_removes_entries": config.microsub_unfollow_removes_entries,
@@ -828,7 +832,9 @@ def _theme_changes(config, incoming):
     description=(
         "Change site settings. Two steps: the first call returns what would change and a "
         "confirm_token; call again with the same arguments plus confirm_token to save. "
-        "Allowlist: title, tagline, site_url, home_page (a page slug, or null), main_menu "
+        "Allowlist: title, tagline, site_url, home_page (a page slug, or null), "
+        "home_feed_mode (home puts the full posts feed on the homepage; blog keeps it at "
+        "/blog/), home_feed_redirect (send /blog/ to the homepage in home mode), main_menu "
         "and footer_menu (a menu title, or null), comments_enabled, activity_units "
         "(imperial or metric), default_feed_kinds (kind names), microsub_unfollow_removes_entries, "
         "robots_txt, and theme_settings. theme_settings is a partial object validated "
@@ -852,6 +858,8 @@ def _theme_changes(config, incoming):
                     },
                     "robots_txt": {"type": "string"},
                     "home_page": {"type": ["string", "null"]},
+                    "home_feed_mode": {"type": "string", "enum": ["blog", "home"]},
+                    "home_feed_redirect": {"type": "boolean"},
                     "main_menu": {"type": ["string", "null"]},
                     "footer_menu": {"type": ["string", "null"]},
                     "microsub_unfollow_removes_entries": {"type": "boolean"},

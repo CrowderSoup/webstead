@@ -346,6 +346,10 @@ CELERY_BEAT_SCHEDULE = {
         "task": "analytics.tasks.purge_old_visits",
         "schedule": 86400,  # daily; honors SiteConfiguration.analytics_retention_days
     },
+    "purge-expired-sessions": {
+        "task": "core.tasks.purge_expired_sessions",
+        "schedule": 86400,  # daily; bounded per run, see core/tasks.py
+    },
     "reconcile-strava-activities": {
         "task": "strava_integration.tasks.reconcile_strava_activities",
         "schedule": 3600,  # hourly safety net; the webhook does the real-time work

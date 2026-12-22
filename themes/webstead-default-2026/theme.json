@@ -118,17 +118,6 @@
         "type": "boolean",
         "label": "Show background pattern",
         "default": true
-      },
-      "home_feed_mode": {
-        "type": "select",
-        "label": "Home feed mode",
-        "default": "home",
-        "choices": ["home", "blog"]
-      },
-      "home_feed_redirect": {
-        "type": "boolean",
-        "label": "Redirect /blog to / when home feed is enabled",
-        "default": false
       }
     }
   }

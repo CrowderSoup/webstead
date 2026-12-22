@@ -102,32 +102,19 @@ def get_theme_storage() -> Storage:
     return default_storage
 
 
-def get_active_theme_settings() -> dict:
-    """Return resolved settings for the active theme."""
-    active_theme = get_active_theme()
-    if not active_theme:
-        return {}
+def get_posts_index_url() -> str:
     from .models import SiteConfiguration
 
-    settings_obj = SiteConfiguration.get_solo()
-    stored_settings = (
-        settings_obj.theme_settings.get(active_theme.slug, {})
-        if isinstance(settings_obj.theme_settings, dict)
-        else {}
-    )
-    return resolve_theme_settings(active_theme.settings_schema, stored_settings)
-
-
-def get_posts_index_url() -> str:
-    settings = get_active_theme_settings()
-    if settings.get("home_feed_mode") == "home":
+    if SiteConfiguration.get_solo().home_feed_mode == SiteConfiguration.HOME_FEED_HOME:
         return reverse("index")
     return reverse("posts")
 
 
 def should_redirect_posts_index() -> bool:
-    settings = get_active_theme_settings()
-    return settings.get("home_feed_mode") == "home" and settings.get("home_feed_redirect")
+    from .models import SiteConfiguration
+
+    config = SiteConfiguration.get_solo()
+    return config.home_feed_mode == SiteConfiguration.HOME_FEED_HOME and config.home_feed_redirect
 
 
 def _validate_safe_path(root: Path, target: Path) -> Path:
