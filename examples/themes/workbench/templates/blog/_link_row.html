@@ -1,0 +1,4 @@
+<div class="post-row">
+  <time datetime="{{ post.published_on|date:'c' }}">{{ post.published_on|date:"M d" }}</time>
+  <div><h3><a class="stretch" href="{{ post.get_absolute_url }}">{{ post.title }}</a></h3></div>
+</div>

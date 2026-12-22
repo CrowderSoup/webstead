@@ -18,16 +18,15 @@ This theme is **just** a theme. It contains templates, static assets, and docume
 
 2. Activate it.
 
-- In the admin UI: Settings > Themes > Active theme.
+- In the admin UI: Settings > Themes > Activate.
 
 3. Fork or copy it if you want your own variant.
 
-- Duplicate `themes/webstead-default-2026` into your `THEMES_ROOT`.
-- Keep `theme.json` at the new theme root so it is discovered.
+- This copy is read-only. Ask Claude to copy it (`create_theme` with `copy_from`), or download it in Settings > Themes, add a `slug` to `theme.json`, and upload the zip.
 
 ## Theme layout
 
-- `theme.json` - metadata required for discovery.
+- `theme.json` - the theme's name and constants.
 - `templates/` - Django templates that override app templates.
 - `static/` - theme assets (CSS, JS, images).
 - `screenshot.png` - optional preview image (not used by the default admin UI).
@@ -60,8 +59,6 @@ These are the main files you will override or delete depending on your needs.
 - `templates/blog/interaction_forms.html`: Reply/repost/like forms.
 - `templates/blog/interaction_forms_panel.html`: Condensed interaction form panel.
 - `templates/blog/interaction-target.html`: Target context used by interaction templates.
-- `templates/blog/bridgy_publish_links.html`: Bridgy Publish links for a post.
-- `templates/blog/feed_item.html`: RSS item rendering.
 - `templates/400.html`, `templates/403.html`, `templates/404.html`, `templates/500.html`: Error pages.
 - `templates/indieauth/authorize.html`: IndieAuth authorization screen.
 - `templates/indieauth/error.html`: IndieAuth error screen.
@@ -97,8 +94,7 @@ Example usage in templates:
 
 ## Theme settings
 
-Settings live in `theme.json` and are injected into CSS variables in `templates/base.html`. Defaults match the current look.
-Alpha-based colors use a color picker plus an opacity input in the theme settings UI.
+Settings live in `theme.json` and are injected into CSS variables in `templates/base.html`. They are constants: to change one, edit its `default` in your copy.
 
 **Core colors**
 - `ink_color`: Primary text color.
@@ -157,17 +153,16 @@ Alpha-based colors use a color picker plus an opacity input in the theme setting
 
 ## Notes for forkers
 
-- Delete any template you do not need. Django will fall back to the built-in app templates.
-- Keep `theme.json` at the root or the theme will not be discovered.
+- Delete any template you do not need. The site falls back to its plain templates, then to this theme.
+- Keep `theme.json` at the root.
 - If you do not want external fonts, remove the `@import` line in `static/css/theme.css`.
-- This theme includes IndieWeb endpoints plus the combined analytics/admin bar script (`js/webstead.js`) in `base.html`.
+- This theme includes IndieWeb endpoints plus the admin bar script (`js/webstead.js`) in `base.html`.
 - The photo gallery is intentionally lightweight and scrollable for accessibility.
 
 ## Defaults and discovery
 
 - The default theme slug is `webstead-default-2026` (see `core/themes.py`).
 - If no active theme is selected, Webstead falls back to the default slug automatically.
-- Theme discovery expects `theme.json` at the theme root (`themes/<slug>/theme.json`).
 
 ## License
 

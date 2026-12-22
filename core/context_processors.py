@@ -1,3 +1,5 @@
+from functools import cache as run_once
+
 import markdown
 
 from django.core.cache import cache
@@ -8,9 +10,12 @@ from django.db.models import Q
 
 from .models import HCard, SiteConfiguration
 from .og import default_image_url
-from .themes import get_active_theme, resolve_theme_settings, get_active_theme_settings, get_posts_index_url, get_active_theme_widget_areas
+from .theme_runtime import get_active_theme
+from .theme_pages import get_posts_index_url, home_feed_mode, page_urls
 from blog.models import Comment
+from collectors.models import SocialResponse
 from micropub.models import Webmention
+from projects.stats import latest_commit
 
 def site_configuration(request):
     settings = SiteConfiguration.get_solo()
@@ -48,8 +53,6 @@ def site_configuration(request):
     except (NoReverseMatch, DisallowedHost):
         feed_url = None
 
-    theme_settings = get_active_theme_settings()
-    home_feed_mode = theme_settings.get("home_feed_mode", "blog")
     posts_index_url = get_posts_index_url()
 
     try:
@@ -67,7 +70,7 @@ def site_configuration(request):
         "menu_items": menu_items,
         "footer_menu_items": footer_menu_items,
         "feed_url": feed_url,
-        "home_feed_mode": home_feed_mode,
+        "home_feed_mode": home_feed_mode(),
         "posts_index_url": posts_index_url,
         "site_author_hcard": site_author_hcard,
         "site_author_display_name": site_author_display_name,
@@ -78,28 +81,17 @@ def site_configuration(request):
 
 def theme(request):
     active_theme = get_active_theme()
-    settings_obj = SiteConfiguration.get_solo()
-    theme_settings = {}
-    theme_settings_schema = {}
-    if active_theme:
-        theme_settings_schema = active_theme.settings_schema
-        stored_settings = (
-            settings_obj.theme_settings.get(active_theme.slug, {})
-            if isinstance(settings_obj.theme_settings, dict)
-            else {}
-        )
-        theme_settings = resolve_theme_settings(theme_settings_schema, stored_settings)
     return {
+        "theme_pages": page_urls(),
+        "live_commit": run_once(latest_commit),
         "active_theme": active_theme,
         "theme": {
-            "slug": active_theme.slug if active_theme else "",
-            "label": active_theme.label if active_theme else "Default",
-            "metadata": active_theme.metadata if active_theme else {},
-            "settings": theme_settings,
-            "settings_schema": theme_settings_schema,
-            "template_prefix": active_theme.template_prefix if active_theme else "",
-            "static_prefix": active_theme.static_prefix if active_theme else "",
-            "widget_areas": active_theme.widget_areas if active_theme else [],
+            "slug": active_theme.slug,
+            "label": active_theme.label,
+            "metadata": active_theme.metadata,
+            "settings": active_theme.settings,
+            "template_prefix": active_theme.template_prefix,
+            "static_prefix": active_theme.static_prefix,
         },
     }
 
@@ -157,8 +149,9 @@ def interactions_counts(request):
         .filter(target_query)
         .count()
     )
+    pending_social = SocialResponse.objects.awaiting_moderation().count()
     result = {
-        "interactions_pending_count": pending_comments + pending_webmentions,
+        "interactions_pending_count": pending_comments + pending_webmentions + pending_social,
         "admin_profile_photo_url": hcard.primary_photo_url if hcard else "",
         "admin_profile_display_name": display_name,
         "admin_profile_initials": initials,

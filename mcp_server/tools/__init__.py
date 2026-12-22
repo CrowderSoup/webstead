@@ -94,24 +94,29 @@ CONFIRM_MAX_AGE = 600  # seconds
 _CONFIRM_SALT = "mcp_server.confirm"
 
 
-def _arguments_digest(tool_name: str, arguments: dict) -> str:
+def _arguments_digest(tool_name: str, arguments: dict, state) -> str:
+    arguments = {k: v for k, v in arguments.items() if k != "confirm_token"}
     canonical = json.dumps(
-        {k: v for k, v in arguments.items() if k != "confirm_token"},
+        arguments if state is None else [arguments, state],
         sort_keys=True,
         separators=(",", ":"),
     )
     return hashlib.sha256(f"{tool_name}:{canonical}".encode()).hexdigest()
 
 
-def make_confirm_token(ctx: ToolContext, tool_name: str, arguments: dict) -> str:
-    """Signed, 10-minute token bound to this access token and these exact arguments."""
+def make_confirm_token(ctx: ToolContext, tool_name: str, arguments: dict, state=None) -> str:
+    """Signed, 10-minute token bound to this access token and these exact arguments.
+
+    ``state`` is anything else the plan depended on, such as revision ids. The
+    token stops working when it changes.
+    """
     return signing.dumps(
-        {"t": ctx.token.pk, "d": _arguments_digest(tool_name, arguments)},
+        {"t": ctx.token.pk, "d": _arguments_digest(tool_name, arguments, state)},
         salt=_CONFIRM_SALT,
     )
 
 
-def check_confirm_token(ctx: ToolContext, tool_name: str, arguments: dict) -> bool:
+def check_confirm_token(ctx: ToolContext, tool_name: str, arguments: dict, state=None) -> bool:
     """False when there's no confirm_token (so this is a dry run); raises
     ToolError when there's one that doesn't fit this call."""
     value = arguments.get("confirm_token")
@@ -121,9 +126,9 @@ def check_confirm_token(ctx: ToolContext, tool_name: str, arguments: dict) -> bo
         data = signing.loads(value, salt=_CONFIRM_SALT, max_age=CONFIRM_MAX_AGE)
     except signing.BadSignature:
         data = None
-    if not data or data.get("t") != ctx.token.pk or data.get("d") != _arguments_digest(tool_name, arguments):
+    if not data or data.get("t") != ctx.token.pk or data.get("d") != _arguments_digest(tool_name, arguments, state):
         raise ToolError(
-            "confirm_token is expired or doesn't match these arguments. "
+            "confirm_token is expired, or doesn't match these arguments or what they would change now. "
             "Call again without confirm_token to get a fresh plan and token."
         )
     return True
@@ -131,6 +136,6 @@ def check_confirm_token(ctx: ToolContext, tool_name: str, arguments: dict) -> bo
 
 def load_tools():
     """Import the tool modules so they register themselves (in a fixed order)."""
-    from . import site, content, media, community, insights, themes  # noqa: F401
+    from . import site, content, projects, media, community, insights, goals, themes  # noqa: F401
 
     return REGISTRY

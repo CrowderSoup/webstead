@@ -1,17 +1,25 @@
 from django.contrib.auth import get_user_model
-from django.test import TestCase, RequestFactory
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError, connection, transaction
+from django.db.migrations.executor import MigrationExecutor
+from django.test import TestCase, RequestFactory, TransactionTestCase
 from django.test.utils import override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from . import placement, services
 from .models import Comment, Post, Tag
 from core.models import SiteConfiguration
+from core.test_utils import install_test_theme
 from micropub.models import Webmention
+from projects.models import Project
 from .views import _interaction_payload
 import copy
 import json
+import re
 from unittest.mock import patch
 
+import markdown
 import requests
 
 from .mf2 import (
@@ -74,6 +82,57 @@ class PostModelTests(TestCase):
         rendered = post.html()
 
         self.assertIn("<strong>bold</strong>", rendered)
+
+    def test_headings_get_unique_ids_that_match_the_toc(self):
+        content = "\n\n".join([
+            "# Setup & *run*", "## Step", "text", "## Step", "#### `a < b`", "## 日本語", "## !!!", "# Comments",
+            "```\n# not a heading\n```",
+        ])
+        post, other = (Post.objects.create(title=title, content=content) for title in ("One", "Two"))
+
+        prefix = f"p{post.pk}-"
+        self.assertEqual(
+            post.toc,
+            [
+                {"level": 1, "id": f"{prefix}setup-run", "title": "Setup & run"},
+                {"level": 2, "id": f"{prefix}step", "title": "Step"},
+                {"level": 2, "id": f"{prefix}step_1", "title": "Step"},
+                {"level": 4, "id": f"{prefix}a-b", "title": "a < b"},
+                {"level": 2, "id": f"{prefix}日本語", "title": "日本語"},
+                {"level": 2, "id": f"{prefix}section", "title": "!!!"},
+                {"level": 1, "id": f"{prefix}comments", "title": "Comments"},
+            ],
+        )
+        for entry in post.toc:
+            self.assertIn(f'<h{entry["level"]} id="{entry["id"]}">', post.html())
+        self.assertFalse({e["id"] for e in post.toc} & {e["id"] for e in other.toc})
+
+    def test_toc_only_adds_ids_to_the_html(self):
+        content = (
+            "Intro\n\n[TOC]\n\n## One *two*\n\nSetext\n------\n\n- a\n- b\n\n<h2 id=\"mine\">Raw</h2>\n\n"
+            "```python\n# code\n[TOC]\n```\n\nA & B &copy; <em>x</em>\n\n### AT&T \\*star\\*\n"
+        )
+        post = Post.objects.create(title="Old post", content=content)
+        before = markdown.Markdown(extensions=["fenced_code"]).convert(content)
+
+        self.assertEqual(re.sub(r' id="p\d+-[^"]*"', "", post.html()), before)
+        self.assertIn("<p>[TOC]</p>", post.html())
+        self.assertEqual([entry["title"] for entry in post.toc], ["One two", "Setext", "AT&T *star*"])
+
+    def test_no_headings_means_an_empty_toc(self):
+        self.assertEqual(Post.objects.create(title="T", content="Just text").toc, [])
+
+    def test_a_post_page_renders_the_markdown_once(self):
+        post = Post.objects.create(title="T", content="## One", published_on=timezone.now())
+
+        with patch("blog.models.markdown.Markdown", wraps=markdown.Markdown) as render:
+            response = self.client.get(post.get_absolute_url())
+            self.assertContains(response, f'<h2 id="p{post.pk}-one">One</h2>')
+            self.assertEqual(render.call_count, 1)
+
+            post.html()
+            post.content = "## Two"
+            self.assertEqual([entry["title"] for entry in post.toc], ["Two"])
 
     def test_summary_truncates_and_strips_markdown(self):
         content = "**markdown** " + ("body " * 200)
@@ -336,6 +395,20 @@ class Mf2ParsingTests(TestCase):
 
 
 class Mf2NormalizationTests(TestCase):
+    def test_only_web_addresses_are_taken_from_other_sites(self):
+        for bad in ("javascript:alert(1)", " JavaScript:alert(1)", "data:text/html,x", "http://[bad", "https:"):
+            target = normalize_interaction_properties(
+                {
+                    "url": [bad],
+                    "content": ["Hi"],
+                    "author": [{"type": ["h-card"], "properties": {"name": ["Eve"], "url": [bad], "photo": [bad]}}],
+                },
+                target_url="https://example.com/post",
+            )
+            self.assertEqual(target["original_url"], "https://example.com/post")
+            self.assertEqual((target["author_name"], target["author_url"]), ("Eve", ""))
+            self.assertEqual(target["author_photo"], DEFAULT_AVATAR_URL)
+
     def test_normalize_sample_one(self):
         sample = json.loads(
             """
@@ -597,6 +670,9 @@ class InteractionRenderingTests(TestCase):
 
 class PostFilterTests(TestCase):
     def setUp(self):
+        config = SiteConfiguration.get_solo()
+        config.home_feed_mode = SiteConfiguration.HOME_FEED_HOME
+        config.save()
         self.tag_arcane = Tag.objects.create(tag="arcane")
         self.tag_docker = Tag.objects.create(tag="docker")
         self.tag_extra = Tag.objects.create(tag="extra")
@@ -1073,21 +1149,19 @@ class ScheduledPostVisibilityTests(TestCase):
         self.assertNotContains(response, "future-post")
 
 
-@patch("mastodon_integration.tasks.publish_post_to_mastodon.delay")
 @patch("micropub.tasks.dispatch_webmentions.delay")
 class GoLiveSideEffectTests(TestCase):
     source_url = "https://example.com/blog/post/x/"
 
-    def test_draft_sends_nothing(self, dispatch, mastodon):
+    def test_draft_sends_nothing(self, dispatch):
         from micropub.webmention import queue_webmentions_for_post
 
         post = Post.objects.create(title="Draft", slug="draft", content="text")
-        queue_webmentions_for_post(post, self.source_url, include_bridgy=True)
+        queue_webmentions_for_post(post, self.source_url)
 
         dispatch.assert_not_called()
-        mastodon.assert_not_called()
 
-    def test_scheduled_post_sends_nothing_until_due(self, dispatch, mastodon):
+    def test_scheduled_post_sends_nothing_until_due(self, dispatch):
         from micropub.tasks import publish_due_posts
         from micropub.webmention import queue_webmentions_for_post
 
@@ -1097,16 +1171,15 @@ class GoLiveSideEffectTests(TestCase):
             content="text",
             published_on=timezone.now() + timezone.timedelta(hours=1),
         )
-        queue_webmentions_for_post(post, self.source_url, include_bridgy=True)
+        queue_webmentions_for_post(post, self.source_url)
         publish_due_posts()
 
         dispatch.assert_not_called()
-        mastodon.assert_not_called()
         post.refresh_from_db()
         self.assertIsNone(post.went_live_at)
 
-    @override_settings(MICROSUB_BASE_URL="https://example.com")
-    def test_publish_due_posts_sends_once_when_time_passes(self, dispatch, mastodon):
+    @override_settings(SITE_BASE_URL="https://example.com")
+    def test_publish_due_posts_sends_once_when_time_passes(self, dispatch):
         from micropub.tasks import publish_due_posts
 
         post = Post.objects.create(
@@ -1119,31 +1192,11 @@ class GoLiveSideEffectTests(TestCase):
         publish_due_posts()
         publish_due_posts()
 
-        dispatch.assert_called_once_with(
-            post.id, "https://example.com/blog/post/due/", include_bridgy=True
-        )
-        mastodon.assert_called_once_with(post.id)
+        dispatch.assert_called_once_with(post.id, "https://example.com/blog/post/due/")
         post.refresh_from_db()
         self.assertIsNotNone(post.went_live_at)
 
-    def test_first_go_live_always_includes_bridgy(self, dispatch, mastodon):
-        from micropub.webmention import queue_webmentions_for_post
-
-        post = Post.objects.create(
-            title="Now",
-            slug="now",
-            content="text",
-            published_on=timezone.now() - timezone.timedelta(minutes=1),
-        )
-        queue_webmentions_for_post(post, self.source_url, include_bridgy=False)
-        queue_webmentions_for_post(post, self.source_url, include_bridgy=False)
-
-        self.assertEqual(
-            [call.kwargs["include_bridgy"] for call in dispatch.call_args_list],
-            [True, False],
-        )
-
-    def test_already_live_posts_are_not_picked_up(self, dispatch, mastodon):
+    def test_already_live_posts_are_not_picked_up(self, dispatch):
         from micropub.tasks import publish_due_posts
 
         Post.objects.create(
@@ -1157,26 +1210,6 @@ class GoLiveSideEffectTests(TestCase):
         publish_due_posts()
 
         dispatch.assert_not_called()
-        mastodon.assert_not_called()
-
-
-class MastodonScheduledGuardTests(TestCase):
-    @patch("mastodon_integration.tasks._should_syndicate", return_value=True)
-    def test_scheduled_post_is_not_tooted(self, should_syndicate):
-        from mastodon_integration.models import MastodonPost
-        from mastodon_integration.tasks import publish_post_to_mastodon
-
-        post = Post.objects.create(
-            title="Later",
-            slug="later-toot",
-            content="text",
-            published_on=timezone.now() + timezone.timedelta(hours=1),
-        )
-
-        publish_post_to_mastodon(post.id)
-
-        should_syndicate.assert_not_called()
-        self.assertFalse(MastodonPost.objects.filter(post=post).exists())
 
 
 @patch("micropub.webmention.queue_webmentions_for_post")
@@ -1464,6 +1497,24 @@ class PostRevisionTests(TestCase):
         post.refresh_from_db()
         self.assertEqual(post.content, "two")
 
+    def test_revert_ignores_fields_removed_since_the_snapshot(self, queue):
+        from blog.models import PostRevision
+        from blog.services import create_post, revert_to, update_post
+
+        post = create_post(self.actor, kind=Post.NOTE, content="one")
+        update_post(self.actor, post, replace={"content": ["two"]})
+        revision = post.revisions.get(action=PostRevision.UPDATE)
+        revision.snapshot["mastodon_syndicate"] = True
+        revision.save(update_fields=["snapshot"])
+
+        revert_to(self.actor, post, revision)
+
+        post.refresh_from_db()
+        self.assertEqual(post.content, "one")
+        self.assertNotIn(
+            "mastodon_syndicate", post.revisions.get(action=PostRevision.REVERT).snapshot
+        )
+
     def test_revert_restores_status(self, queue):
         from blog.models import PostRevision
         from blog.services import DRAFT, PUBLISHED, create_post, delete_post, post_status, revert_to, set_status
@@ -1687,3 +1738,247 @@ class PublicDeletePostTests(TestCase):
         revision = post.revisions.get()
         self.assertEqual(revision.action, PostRevision.DELETE)
         self.assertEqual(revision.actor_user, staff)
+
+
+class PostSourceTests(TestCase):
+    def test_a_source_id_is_unique_within_its_source(self):
+        actor = services.Actor()
+        services.create_post(actor, kind=Post.RELEASE, name="v1", source=Post.GITHUB, source_id="1")
+        services.create_post(actor, kind=Post.RELEASE, name="v1", source=Post.FORGEJO, source_id="1")
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            services.create_post(actor, kind=Post.RELEASE, name="v1", source=Post.GITHUB, source_id="1")
+
+    def test_posts_people_write_have_no_source_id(self):
+        first = services.create_post(services.Actor(), kind=Post.NOTE, content="a")
+        second = services.create_post(services.Actor(), kind=Post.NOTE, content="b")
+        self.assertEqual([(p.source, p.source_id) for p in (first, second)], [(Post.MANUAL, "")] * 2)
+
+
+class ReleaseAndDigestKindTests(TestCase):
+    def test_they_render_with_their_title_and_body(self):
+        for kind, label in ((Post.RELEASE, "Release"), (Post.DIGEST, "Digest")):
+            with self.subTest(kind=kind):
+                post = Post.objects.create(kind=kind, content="**Changes**", published_on=timezone.now())
+                self.assertTrue(post.title.startswith(f"{label}: "))
+                response = self.client.get(post.get_absolute_url())
+                self.assertContains(response, post.title)
+                self.assertContains(response, "<strong>Changes</strong>")
+                self.assertEqual(response.context["og_type"], "article")
+                self.assertContains(self.client.get(reverse("posts"), {"kind": kind}, follow=True), post.title)
+                self.assertContains(self.client.get(reverse("posts_feed"), {"kind": kind}), post.title)
+
+
+class PostProjectTests(TestCase):
+    def setUp(self):
+        self.actor = services.Actor()
+        self.public = Project.objects.create(name="Shown", is_public=True)
+        self.secret = Project.objects.create(name="Skunkworks")
+        self.post = services.create_post(
+            self.actor, kind=Post.NOTE, content="Hi", status="published", project=self.public
+        )
+
+    def test_public_project_hides_a_private_project(self):
+        self.assertEqual(self.post.public_project, self.public)
+        services.update_post(self.actor, self.post, project=self.secret)
+        self.assertIsNone(self.post.public_project)
+
+    def test_revert_restores_the_project(self):
+        services.update_post(self.actor, self.post, project=self.secret)
+        services.update_post(self.actor, self.post, replace={"content": ["Bye"]})
+        self.assertEqual(self.post.project, self.secret)
+        self.assertEqual(self.post.revisions.all()[1].change_summary, "replace project")
+
+        services.revert_to(self.actor, self.post, self.post.revisions.all()[1])
+        self.post.refresh_from_db()
+        self.assertEqual(self.post.project, self.public)
+
+    def test_reverting_to_a_deleted_project_leaves_none(self):
+        services.update_post(self.actor, self.post, project=None)
+        revision = self.post.revisions.first()
+        self.public.delete()
+        services.revert_to(self.actor, self.post, revision)
+        self.post.refresh_from_db()
+        self.assertIsNone(self.post.project)
+
+    def test_a_snapshot_from_before_projects_still_restores(self):
+        services.update_post(self.actor, self.post, replace={"content": ["Bye"]})
+        revision = self.post.revisions.first()
+        del revision.snapshot["project"]
+        revision.save()
+        services.revert_to(self.actor, self.post, revision)
+        self.post.refresh_from_db()
+        self.assertEqual((self.post.content, self.post.project), ("Hi", self.public))
+
+    def test_a_private_project_is_not_named_in_public(self):
+        services.update_post(self.actor, self.post, project=self.secret)
+        for url in (self.post.get_absolute_url(), reverse("posts"), reverse("posts_feed"), reverse("sitemap"), "/"):
+            with self.subTest(url=url):
+                body = self.client.get(url, follow=True).content.decode().lower()
+                self.assertNotIn("skunkworks", body)
+
+    def test_micropub_can_neither_set_nor_probe_a_project(self):
+        from micropub.views import _build_properties_response
+
+        services.update_post(self.actor, self.post, replace={"project": ["skunkworks"]})
+        self.assertEqual(self.post.project, self.public)
+        self.assertNotIn("project", _build_properties_response(self.post))
+
+
+class StravaSourceMigrationTests(TransactionTestCase):
+    before = [("blog", "0022_post_project_source_and_kinds"), ("strava_integration", "0001_initial")]
+    after = [("blog", "0023_backfill_strava_source"), ("strava_integration", "0001_initial")]
+
+    def _migrate_to_latest(self):
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes())
+
+    def test_only_imported_posts_get_the_strava_source(self):
+        self.addCleanup(self._migrate_to_latest)
+        executor = MigrationExecutor(connection)
+        executor.migrate(self.before)
+        apps = executor.loader.project_state(self.before).apps
+        OldPost = apps.get_model("blog", "Post")
+        imported = OldPost.objects.create(title="Run", slug="run", kind="activity", content="")
+        by_hand = OldPost.objects.create(title="Hike", slug="hike", kind="activity", content="")
+        apps.get_model("strava_integration", "StravaActivity").objects.create(
+            post=imported, strava_activity_id="123"
+        )
+
+        MigrationExecutor(connection).migrate(self.after)
+
+        imported.refresh_from_db()
+        by_hand.refresh_from_db()
+        self.assertEqual(
+            (imported.source, imported.source_id, imported.source_url),
+            ("strava", "123", "https://www.strava.com/activities/123"),
+        )
+        self.assertEqual((by_hand.source, by_hand.source_id, by_hand.source_url), ("manual", "", ""))
+
+
+class FeedPlacementTests(TestCase):
+    def setUp(self):
+        self.tag = Tag.objects.create(tag="soup")
+        self.posts = {}
+        for kind in (Post.ARTICLE, Post.LIKE, Post.CHECKIN):
+            self.posts[kind] = Post.objects.create(
+                title=f"The {kind}", slug=f"the-{kind}", kind=kind, content="x", published_on=timezone.now()
+            )
+            self.posts[kind].tags.add(self.tag)
+
+    def place(self, **placements):
+        config = SiteConfiguration.get_solo()
+        config.feed_placement = placements
+        config.save()
+
+    def feed(self, query=""):
+        body = self.client.get(f"{reverse('posts_feed')}{query}").content.decode()
+        return {kind for kind in self.posts if f"The {kind}" in body}
+
+    def listing(self, query=""):
+        return {post.kind for post in self.client.get(f"{reverse('posts')}{query}").context["posts"]}
+
+    def test_new_sites_list_the_main_feed_kinds(self):
+        self.assertEqual(placement.main_feed_kinds({}), ["article", "note", "photo", "release"])
+        self.assertEqual(self.feed(), {"article"})
+        self.assertEqual(self.listing(), {"article"})
+
+    def test_placement_drives_the_feed_and_the_listing(self):
+        self.place(article="hidden", checkin="main_feed")
+        for read in (self.feed, self.listing):
+            with self.subTest(read.__name__):
+                self.assertEqual(read(), {"checkin"})
+                self.assertEqual(read("?kind=article&kind=like"), {"like"})
+                self.assertEqual(read("?kind=article,like"), {"like"})
+                self.assertEqual(read("?kind=article"), set())
+                self.assertEqual(read("?kind=nope"), {"checkin"})
+        self.assertEqual(self.feed("?all=1"), {"like", "checkin"})
+        self.assertEqual(self.listing("?tag=soup"), {"like", "checkin"})
+        self.assertEqual(self.client.get(self.posts["article"].get_absolute_url()).status_code, 200)
+        self.assertEqual(list(self.client.get("/").context["recent_posts"]), [])
+
+    def test_the_feed_combines_a_tag_with_any_mode(self):
+        self.posts["like"].tags.clear()
+        self.assertEqual(self.feed("?tag=soup"), {"article"})
+        self.assertEqual(self.feed("?tag=soup&all=1"), {"article", "checkin"})
+        self.assertEqual(self.feed("?tag=soup&kind=like,checkin"), {"checkin"})
+
+    def test_a_tag_listing_links_to_the_matching_feed(self):
+        context = self.client.get(reverse("posts"), {"tag": "soup"}).context
+        self.assertEqual(self.feed("?" + context["feed_filter_query"]), self.listing("?tag=soup"))
+
+    def test_every_mode_stops_at_50_items(self):
+        for n in range(60):
+            Post.objects.create(title=f"N{n}", kind=Post.NOTE, content="x", published_on=timezone.now())
+        for query in ("", "?all=1", "?kind=note"):
+            with self.subTest(query=query):
+                body = self.client.get(f"{reverse('posts_feed')}{query}").content
+                self.assertEqual(body.count(b"<item>"), 50)
+
+    def test_guids_are_the_absolute_post_urls(self):
+        self.assertContains(
+            self.client.get(reverse("posts_feed")), "<guid>http://testserver/blog/post/the-article/</guid>"
+        )
+
+    def feed_under_theme(self, extra_files=()):
+        """The feed of every kind while a theme with only ``extra_files`` is active."""
+        with tempfile.TemporaryDirectory() as root, override_settings(MEDIA_ROOT=root):
+            install_test_theme("bare", activate=True, extra_files=extra_files)
+            return self.client.get(reverse("posts_feed") + "?all=1")
+
+    def test_every_kind_renders_under_a_theme_without_a_feed_template(self):
+        Post.objects.all().delete()
+        for kind, _label in Post.KIND_CHOICES:
+            Post.objects.create(
+                title=f"The {kind}",
+                kind=kind,
+                content=f"Body of {kind}",
+                published_on=timezone.now(),
+                like_of="https://example.com/" if kind == Post.LIKE else "",
+                repost_of="https://example.com/" if kind == Post.REPOST else "",
+                in_reply_to="https://example.com/" if kind in (Post.REPLY, Post.RSVP) else "",
+                bookmark_of="https://example.com/" if kind == Post.BOOKMARK else "",
+            )
+        response = self.feed_under_theme()
+        self.assertEqual(response.status_code, 200)
+        for kind, _label in Post.KIND_CHOICES:
+            with self.subTest(kind=kind):
+                self.assertContains(response, f"Body of {kind}")
+
+    def test_a_theme_can_override_the_feed_template(self):
+        response = self.feed_under_theme([("templates/blog/feed_item.html", "Themed {{ post.title }}")])
+        self.assertContains(response, "Themed The article")
+
+    def test_a_feed_request_keeps_its_own_state(self):
+        from .feeds import render_to_string as real_render
+
+        def render_during_another_request(*args):
+            with patch("blog.feeds.render_to_string", real_render):
+                self.client.get(reverse("posts_feed"), headers={"host": "other.test"})
+            return real_render(*args)
+
+        with override_settings(ALLOWED_HOSTS=["*"]), patch(
+            "blog.feeds.render_to_string", side_effect=render_during_another_request
+        ):
+            response = self.client.get(reverse("posts_feed") + "?all=1")
+        self.assertNotContains(response, "other.test")
+
+    def test_filters_offer_release_and_digest_only_once_used(self):
+        def offered():
+            return {kind for kind, _label in self.client.get(reverse("posts")).context["post_kinds"]}
+
+        self.place(rsvp="hidden")
+        self.assertEqual(offered(), set(dict(Post.KIND_CHOICES)) - {"rsvp", "release", "digest"})
+        self.assertEqual(self.client.get(reverse("posts")).context["filter_query"], "kind=article,note,photo")
+        Post.objects.create(kind=Post.RELEASE, content="x", published_on=timezone.now())
+        self.assertIn("release", offered())
+        self.assertIn("release", self.listing())
+
+    def test_validate_and_merge(self):
+        for bad in (["note"], {"nope": "hidden"}, {"note": "top"}):
+            with self.subTest(bad), self.assertRaises(ValidationError):
+                SiteConfiguration(feed_placement=bad).clean()
+        self.assertEqual(placement.resolve({"note": "top", "x": "hidden"}), placement.DEFAULTS)
+        self.assertEqual(
+            placement.merge({"like": "hidden"}, {"note": "main_feed", "photo": "hidden"}),
+            {"like": "hidden", "photo": "hidden"},
+        )

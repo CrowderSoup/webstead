@@ -1,3 +1,5 @@
+import functools
+
 from django.conf import settings as django_settings
 from django.contrib import messages
 from django.core.cache import cache
@@ -9,20 +11,27 @@ from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render, get_object_or_404
 from django.urls import reverse
 from django.views.decorators.http import require_POST
+from django.utils.functional import SimpleLazyObject
 from django.utils.text import Truncator
 from django.utils import timezone
 
 from urllib.parse import urlencode, urlparse
 
-from . import previews, services
+from . import placement, previews, services
 from .models import Comment, Post, Tag
 from .forms import CommentForm
 from .mf2 import DEFAULT_AVATAR_URL, fetch_target_from_url
 from .comments import AkismetError, check_comment, comments_configured, verify_turnstile
+from core import theme_pages
+from .responses import responses_for, social_responses_for
 from core.models import SiteConfiguration
-from core.themes import get_posts_index_url, should_redirect_posts_index
+from core.theme_pages import get_posts_index_url, should_redirect_posts_index
 from core.og import absolute_url, first_attachment_image_url
 from micropub.models import Webmention
+from strava_integration.display import stored_metrics
+
+
+MORE_WRITE_UPS = 3
 
 
 def _activity_from_mf2(post):
@@ -84,29 +93,21 @@ def _is_default_interaction_content(post, target_url):
     return False
 
 
-def _local_target_from_url(target_url, request):
-    if not target_url:
-        return None
+def _local_slug(target_url, request):
+    """The slug in a URL that is on this site, or ""."""
     parsed = urlparse(target_url)
-    if not parsed.scheme and not parsed.netloc:
-        is_local = True
-    elif request:
-        is_local = parsed.netloc == request.get_host()
-    else:
-        is_local = False
+    if (parsed.scheme or parsed.netloc) and not (request and parsed.netloc == request.get_host()):
+        return ""
+    return parsed.path.rstrip("/").split("/")[-1]
 
-    if not is_local:
-        return None
 
-    slug = parsed.path.rstrip("/").split("/")[-1]
-    if not slug:
-        return None
+def _local_posts(slugs):
+    """Posts that a response here may be to, by slug."""
+    posts = Post.objects.live().filter(slug__in=[slug for slug in slugs if slug]).only("slug", "title", "content")
+    return {post.slug: post for post in posts}
 
-    target_post = (
-        Post.objects.live().filter(slug=slug)
-        .only("title", "content")
-        .first()
-    )
+
+def _local_target(target_url, target_post):
     if not target_post:
         return None
 
@@ -123,37 +124,44 @@ def _local_target_from_url(target_url, request):
     }
 
 
+_INTERACTIONS = {
+    Post.LIKE: ("like_of", "Liked"),
+    Post.REPOST: ("repost_of", "Reposted"),
+    Post.REPLY: ("in_reply_to", "Replying to"),
+    Post.RSVP: ("in_reply_to", "RSVP to"),
+    Post.BOOKMARK: ("bookmark_of", "Bookmarked"),
+}
+
+
 def _interaction_payload(post, request=None, fetch_remote=True):
-    if post.kind == Post.LIKE:
-        target_url = post.like_of
-        label = "Liked"
-    elif post.kind == Post.REPOST:
-        target_url = post.repost_of
-        label = "Reposted"
-    elif post.kind == Post.REPLY:
-        target_url = post.in_reply_to
-        label = "Replying to"
-    elif post.kind == Post.RSVP:
-        target_url = post.in_reply_to
-        label = "RSVP to"
-    elif post.kind == Post.BOOKMARK:
-        target_url = post.bookmark_of
-        label = "Bookmarked"
-    else:
+    if post.kind not in _INTERACTIONS:
         return None
-
-    target_url = target_url or ""
+    target_url = getattr(post, _INTERACTIONS[post.kind][0]) or ""
     target = fetch_target_from_url(target_url) if (fetch_remote and target_url) else None
-    if not target and target_url:
-        target = _local_target_from_url(target_url, request)
+    slug = _local_slug(target_url, request) if target_url and not target else ""
+    if slug:
+        target = _local_target(target_url, _local_posts([slug]).get(slug))
+    return _interaction(post, target_url, target)
 
+
+def _interaction(post, target_url, target):
     return {
         "kind": post.kind,
-        "label": label,
+        "label": _INTERACTIONS[post.kind][1],
         "target_url": target_url,
         "target": target,
         "show_content": not _is_default_interaction_content(post, target_url),
     }
+
+
+def attach_interactions(posts, request):
+    """Set post.interaction on many posts, with one query and without asking
+    other sites: only targets on this site have details."""
+    targets = {post: getattr(post, _INTERACTIONS[post.kind][0]) for post in posts if post.kind in _INTERACTIONS}
+    slugs = {url: _local_slug(url, request) for url in targets.values()}
+    local = _local_posts(slugs.values()) if any(slugs.values()) else {}
+    for post, url in targets.items():
+        post.interaction = _interaction(post, url, _local_target(url, local.get(slugs[url])))
 
 
 def _normalize_webmention_reply(source_url, created_at, payload):
@@ -245,13 +253,69 @@ def _comment_context(request, post, *, comment_form=None):
     }
 
 
+def _neighbours(post):
+    """What a post page can say about other posts. Each value is a function that
+    a template calls by using it, so a theme pays only for what it shows."""
+    project = post.public_project
+
+    @functools.cache
+    def visible():
+        return placement.visible_kinds(SiteConfiguration.get_solo().feed_placement)
+
+    def titles(**filters):
+        return Post.objects.live().filter(**filters).defer("content", "mf2")
+
+    @functools.cache
+    def previous_post():
+        """The older one of the same kind."""
+        if not post.published_on or post.kind not in visible():
+            return None
+        older = Q(published_on__lt=post.published_on) | Q(published_on=post.published_on, pk__lt=post.pk)
+        return titles(kind=post.kind).filter(older).order_by("-published_on", "-pk").first()
+
+    @functools.cache
+    def next_post():
+        if not post.published_on or post.kind not in visible():
+            return None
+        newer = Q(published_on__gt=post.published_on) | Q(published_on=post.published_on, pk__gt=post.pk)
+        return titles(kind=post.kind).filter(newer).order_by("published_on", "pk").first()
+
+    @functools.cache
+    def project_write_ups():
+        if project is None or Post.ARTICLE not in visible():
+            return []
+        write_ups = titles(kind=Post.ARTICLE, project=project).exclude(pk=post.pk)
+        return list(write_ups.order_by("-published_on", "-pk")[:MORE_WRITE_UPS])
+
+    @functools.cache
+    def project_write_up_count():
+        if project is None or Post.ARTICLE not in visible():
+            return 0
+        return titles(kind=Post.ARTICLE, project=project).count()
+
+    @functools.cache
+    def release():
+        about_private = post.project_id and project is None
+        return None if about_private else getattr(post, "forge_release", None)
+
+    return {
+        "project": project,
+        "project_write_ups": project_write_ups,
+        "project_write_up_count": project_write_up_count,
+        "previous_post": previous_post,
+        "next_post": next_post,
+        "release": release,
+    }
+
+
 def _post_context(request, post, *, comment_form=None):
     activity = _activity_from_mf2(post) if post.kind == Post.ACTIVITY else None
     if post.kind in (Post.LIKE, Post.REPLY, Post.REPOST, Post.RSVP, Post.BOOKMARK):
         post.interaction = _interaction_payload(post, request=request)
     activity_photos = list(post.photo_attachments) if post.kind == Post.ACTIVITY else []
     checkin_photos = list(post.photo_attachments) if post.kind == Post.CHECKIN else []
-    webmention_replies, webmention_likes, webmention_reposts = _webmentions_for_post(post, request=request)
+    webmentions = _webmentions_for_post(post, request=request)
+    webmention_replies, webmention_likes, webmention_reposts = webmentions
     og_image = ""
     og_image_alt = ""
     if activity_photos or checkin_photos:
@@ -269,6 +333,7 @@ def _post_context(request, post, *, comment_form=None):
     context = {
         "post": post,
         "activity": activity,
+        "activity_metrics": stored_metrics(post) if post.kind == Post.ACTIVITY else None,
         "activity_photos": activity_photos,
         "checkin_photos": checkin_photos,
         "event_data": event_data,
@@ -278,6 +343,8 @@ def _post_context(request, post, *, comment_form=None):
         "webmention_likes": webmention_likes,
         "webmention_reposts": webmention_reposts,
         "webmention_total": len(webmention_replies) + len(webmention_likes) + len(webmention_reposts),
+        "post_responses": SimpleLazyObject(lambda: responses_for(post, webmentions)),
+        "social_responses": SimpleLazyObject(lambda: social_responses_for(post)),
         "indieauth_me": request.session.get("indieauth_me"),
         "indieauth_login_url": f"{reverse('indieauth-login')}?{urlencode({'next': post.get_absolute_url()})}",
         "webmention_target": request.build_absolute_uri(post.get_absolute_url()),
@@ -287,17 +354,18 @@ def _post_context(request, post, *, comment_form=None):
         "og_image": absolute_url(request, og_image),
         "og_image_alt": og_image_alt or post.title,
         "og_url": request.build_absolute_uri(post.get_absolute_url()),
-        "og_type": "article" if post.kind == Post.ARTICLE else "website",
+        "og_type": "article" if post.kind in (Post.ARTICLE, Post.RELEASE, Post.DIGEST) else "website",
     }
+    context.update(_neighbours(post))
     context.update(_comment_context(request, post, comment_form=comment_form))
     return context
 
-def _split_filter_values(values):
+def split_filter_values(values):
     items = []
     for value in values:
         if value is None:
             continue
-        for chunk in value.split(","):
+        for chunk in value.replace("\0", "").split(","):  # PostgreSQL refuses NUL
             chunk = chunk.strip()
             if chunk:
                 items.append(chunk.lower())
@@ -321,38 +389,37 @@ def _build_filter_query(selected_kinds, selected_tags):
 
 def build_posts_listing_context(request, *, include_og=True):
     settings = SiteConfiguration.get_solo()
-    requested_kinds = _split_filter_values(request.GET.getlist("kind"))
-    selected_tags = _split_filter_values(request.GET.getlist("tag"))
+    requested_kinds = split_filter_values(request.GET.getlist("kind"))
+    selected_tags = split_filter_values(request.GET.getlist("tag"))
     valid_kinds = {kind for kind, _ in Post.KIND_CHOICES}
     selected_kinds = [kind for kind in requested_kinds if kind in valid_kinds]
-    raw_default_kinds = settings.default_feed_kinds
-    if raw_default_kinds:
-        default_kinds = [
-            k.strip() for k in raw_default_kinds.split(",")
-            if k.strip() in valid_kinds
-        ]
+    visible_kinds = placement.visible_kinds(settings.feed_placement)
+    # Offer kinds that collectors write only once the site has some.
+    unused_kinds = {Post.RELEASE, Post.DIGEST} - set(
+        Post.objects.live()
+        .filter(kind__in=(Post.RELEASE, Post.DIGEST))
+        .order_by()
+        .values_list("kind", flat=True)
+        .distinct()
+    )
+    default_kinds = [kind for kind in placement.main_feed_kinds(settings.feed_placement) if kind not in unused_kinds]
+    if selected_kinds:
+        selected_kinds = [kind for kind in selected_kinds if kind in visible_kinds]
+        listed_kinds = selected_kinds
+    elif selected_tags:
+        listed_kinds = visible_kinds
     else:
-        default_kinds = [
-            Post.ARTICLE,
-            Post.NOTE,
-            Post.PHOTO,
-            Post.ACTIVITY,
-            Post.EVENT,
-            Post.CHECKIN,
-        ]
-    if not selected_kinds and not selected_tags:
-        selected_kinds = default_kinds[:]
+        selected_kinds = listed_kinds = default_kinds
     filter_query = _build_filter_query(selected_kinds, selected_tags)
     has_active_filters = bool(requested_kinds or selected_tags)
 
     query_set = (
-        Post.objects.select_related("author")
+        Post.objects.select_related("author", "project")
         .prefetch_related("author__hcards", "tags")
         .live()
+        .filter(kind__in=listed_kinds)
         .order_by("-published_on")
     )
-    if selected_kinds:
-        query_set = query_set.filter(kind__in=selected_kinds)
     for tag in selected_tags:
         query_set = query_set.filter(tags__tag=tag)
     query_set = query_set.distinct()
@@ -385,12 +452,17 @@ def build_posts_listing_context(request, *, include_og=True):
 
     context = {
         "posts": posts,
-        "post_kinds": Post.KIND_CHOICES,
+        "post_kinds": [
+            (kind, label)
+            for kind, label in Post.KIND_CHOICES
+            if kind in visible_kinds and kind not in unused_kinds
+        ],
         "selected_kinds": selected_kinds,
         "selected_tags": selected_tags,
         "default_kinds": default_kinds,
         "filter_query": filter_query,
-        "feed_filter_query": filter_query,
+        # A tag alone lists every visible kind; the feed needs all=1 to match.
+        "feed_filter_query": f"{filter_query}&all=1" if selected_tags and not selected_kinds else filter_query,
         "has_active_filters": has_active_filters,
         "has_activity": has_activity,
     }
@@ -406,6 +478,8 @@ def build_posts_listing_context(request, *, include_og=True):
     return context
 
 def posts_index(request):
+    if theme_pages.is_on("stream"):
+        return theme_pages.redirect_keeping(request, reverse("stream"), "kind", "tag")
     if should_redirect_posts_index():
         target = reverse("index")
         if request.META.get("QUERY_STRING"):
@@ -419,9 +493,8 @@ def posts(request):
 
 def posts_by_tag(request, tag):
     tag = get_object_or_404(Tag, tag=tag)
-    posts_url = get_posts_index_url()
-    target = f"{posts_url}?{urlencode({'tag': tag.tag})}"
-    return redirect(target, permanent=True)
+    target = f"{get_posts_index_url()}?{urlencode({'tag': tag.tag})}"
+    return redirect(target, permanent=not theme_pages.is_on("stream"))
 
 def tag_suggestions(request):
     query = request.GET.get("q", "").strip()
@@ -471,7 +544,7 @@ def suggest_tags_for_content(request):
 
 def post(request, slug):
     post = get_object_or_404(
-        Post.objects.select_related("author").prefetch_related(
+        Post.objects.select_related("author", "project").prefetch_related(
             "author__hcards",
             "tags",
             "attachments__asset",
@@ -491,7 +564,7 @@ def post(request, slug):
 @require_POST
 def comment_create(request, slug):
     post = get_object_or_404(
-        Post.objects.select_related("author").prefetch_related(
+        Post.objects.select_related("author", "project").prefetch_related(
             "author__hcards",
             "tags",
             "attachments__asset",

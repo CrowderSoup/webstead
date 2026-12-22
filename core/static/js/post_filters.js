@@ -120,6 +120,8 @@
     const feedParams = new URLSearchParams();
     if (kinds.length) {
       feedParams.set("kind", kinds.join(","));
+    } else {
+      feedParams.set("all", "1");
     }
     if (selectedTags.length) {
       feedParams.set("tag", selectedTags.join(","));

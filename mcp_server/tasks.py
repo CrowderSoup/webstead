@@ -1,24 +1,22 @@
-"""Scheduled maintenance for the MCP audit log."""
+"""Scheduled maintenance for the MCP server."""
 from datetime import timedelta
 
 from celery import shared_task
+from django.utils import timezone
 
-# Every call is logged. Drop rows older than this so the table stays small.
-RETENTION_DAYS = 90
+from mcp_server import uploads
+from mcp_server.models import McpRequestLog
 
 
 @shared_task
 def prune_mcp_request_logs() -> int:
-    """Delete MCP request logs older than RETENTION_DAYS.
-
-    Scheduled daily by Celery Beat, same pattern as publish_due_posts.
-    Models are imported inside the task: Celery loads this module before
-    Django apps are ready.
-    """
-    from django.utils import timezone
-
-    from mcp_server.models import McpRequestLog
-
-    cutoff = timezone.now() - timedelta(days=RETENTION_DAYS)
+    """Delete MCP request logs older than McpRequestLog.RETENTION_DAYS."""
+    cutoff = timezone.now() - timedelta(days=McpRequestLog.RETENTION_DAYS)
     deleted, _ = McpRequestLog.objects.filter(created_at__lt=cutoff).delete()
     return deleted
+
+
+@shared_task
+def delete_expired_theme_uploads() -> int:
+    """Delete theme files that were uploaded, or were going to be, and never saved."""
+    return uploads.delete_expired()

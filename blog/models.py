@@ -1,5 +1,8 @@
 import markdown
 from datetime import datetime
+from html import unescape
+
+from markdown.extensions.toc import TocExtension
 
 from django.conf import settings
 from django.db import models
@@ -33,12 +36,20 @@ class Tag(models.Model):
 
 class PostQuerySet(models.QuerySet):
     def live(self):
-        """Posts the public can see: not deleted, with a publish time that has passed."""
-        return self.filter(deleted=False, published_on__lte=timezone.now())
+        """Posts the public can see: not deleted, with a publish time that has passed.
+
+        A release or digest is about its project and names it, so it is only
+        public while the project is.
+        """
+        return self.filter(
+            ~models.Q(kind__in=Post.PROJECT_KINDS) | models.Q(project=None) | models.Q(project__is_public=True),
+            deleted=False,
+            published_on__lte=timezone.now(),
+        )
 
 
 class Post(models.Model):
-    ARTICLE = "article"; NOTE = "note"; PHOTO = "photo"; ACTIVITY = "activity"; LIKE = "like"; REPOST = "repost"; REPLY = "reply"; EVENT = "event"; RSVP = "rsvp"; CHECKIN = "checkin"; BOOKMARK = "bookmark"
+    ARTICLE = "article"; NOTE = "note"; PHOTO = "photo"; ACTIVITY = "activity"; LIKE = "like"; REPOST = "repost"; REPLY = "reply"; EVENT = "event"; RSVP = "rsvp"; CHECKIN = "checkin"; BOOKMARK = "bookmark"; RELEASE = "release"; DIGEST = "digest"
     KIND_CHOICES = [
         (ARTICLE, "Article"),
         (NOTE, "Note"),
@@ -51,6 +62,21 @@ class Post(models.Model):
         (RSVP, "RSVP"),
         (CHECKIN, "Check-in"),
         (BOOKMARK, "Bookmark"),
+        (RELEASE, "Release"),
+        (DIGEST, "Digest"),
+    ]
+
+    PROJECT_KINDS = (RELEASE, DIGEST)
+
+    MANUAL = "manual"; STRAVA = "strava"; FORGEJO = "forgejo"; GITHUB = "github"; MASTODON = "mastodon"; BLUESKY = "bluesky"
+    SOURCE_CHOICES = [
+        (MANUAL, "Manual"),
+        (STRAVA, "Strava"),
+        (FORGEJO, "Forgejo"),
+        (GITHUB, "GitHub"),
+        (MASTODON, "Mastodon"),
+        (BLUESKY, "Bluesky"),
+        (DIGEST, "Weekly digest"),  # written here, from collected commits
     ]
 
     title = models.CharField(max_length=512)
@@ -67,19 +93,20 @@ class Post(models.Model):
     repost_of = models.URLField(blank=True)
     in_reply_to = models.URLField(blank=True)
     bookmark_of = models.URLField(blank=True)
-    mastodon_syndicate = models.BooleanField(
-        null=True,
-        blank=True,
-        help_text=(
-            "Override Mastodon syndication for this post. "
-            "Null = use the per-kind default from MastodonSyndicationDefault."
-        ),
+    # May be private: public templates must use public_project instead.
+    project = models.ForeignKey(
+        "projects.Project", null=True, blank=True, on_delete=models.SET_NULL, related_name="posts"
     )
+    # Where a collected post came from. Set by collectors, never by people.
+    # db_default lets code from before these columns keep inserting mid-deploy.
+    source = models.CharField(max_length=16, choices=SOURCE_CHOICES, default=MANUAL, db_default=MANUAL, editable=False)
+    source_id = models.CharField(max_length=255, blank=True, default="", db_default="", editable=False)
+    source_url = models.URLField(max_length=2000, blank=True, default="", db_default="", editable=False)
     went_live_at = models.DateTimeField(
         null=True,
         blank=True,
         help_text=(
-            "When go-live side effects (webmentions, syndication) were queued. "
+            "When go-live side effects (webmentions) were queued. "
             "Null on drafts and scheduled posts that haven't reached their time."
         ),
     )
@@ -98,19 +125,8 @@ class Post(models.Model):
             self.slug = self._unique_slug(f"{base}-{timestamp}")
 
         if not self.title:
-            base_titles = {
-                Post.NOTE: "Note",
-                Post.PHOTO: "Photo",
-                Post.ACTIVITY: "Activity",
-                Post.LIKE: "Like",
-                Post.REPOST: "Repost",
-                Post.REPLY: "Reply",
-                Post.EVENT: "Event",
-                Post.RSVP: "RSVP",
-                Post.CHECKIN: "Check-in",
-                Post.BOOKMARK: "Bookmark",
-            }
-            self.title = f"{base_titles.get(self.kind, 'Article')}: {timestamp}"
+            label = dict(self.KIND_CHOICES).get(self.kind, "Article")
+            self.title = f"{label}: {timestamp}"
 
         super().save(*args, **kwargs)
 
@@ -130,32 +146,88 @@ class Post(models.Model):
     def get_absolute_url(self):
         return reverse("post", kwargs={"slug": self.slug})
 
+    def _render(self):
+        """The content as (html, toc), rendered once per instance and content."""
+        source = (self.pk, self.content)
+        cached = getattr(self, "_rendered", None)
+        if cached and cached[0] == source:
+            return cached[1:]
+
+        toc = TocExtension(
+            marker="",  # [TOC] in a post stays plain text
+            # The post's id keeps heading ids unique on pages that show several
+            # posts, and apart from the ids templates use.
+            slugify=lambda text, separator: f"p{self.pk or ''}-{slugify(text, allow_unicode=True) or 'section'}",
+        )
+        md = markdown.Markdown(extensions=["fenced_code", toc])
+        html = mark_safe(md.convert(self.content))
+        entries = []
+        pending = md.toc_tokens[::-1]
+        while pending:
+            token = pending.pop()
+            entries.append({"level": token["level"], "id": token["id"], "title": unescape(token["name"])})
+            pending.extend(token["children"][::-1])
+        self._rendered = (source, html, entries)
+        return html, entries
+
     def html(self):
-        md = markdown.Markdown(extensions=["fenced_code"])
-        return mark_safe(md.convert(self.content))
+        return self._render()[0]
+
+    @property
+    def toc(self):
+        """Markdown headings in order, as {"level", "id", "title"} dicts. The
+        ids match those in ``html()``; titles are plain text."""
+        return self._render()[1]
+
+    @property
+    def reading_minutes(self):
+        """At 230 words a minute, and at least 1."""
+        return max(1, round(len(self.content.split()) / 230))
 
     def summary(self):
-        md = markdown.Markdown(extensions=["fenced_code"])
-
-        html = md.convert(self.content)
-        text = strip_tags(html)
-
-        return Truncator(text).chars(500, truncate="...")
+        """The start of the post as plain text, which a template has to escape."""
+        return Truncator(unescape(strip_tags(self.html()))).chars(500, truncate="...")
     
     def is_published(self):
         return self.published_on is not None
 
     def is_live(self):
-        """Visible to the public: not deleted and the publish time has passed."""
+        """Visible to the public. The same rule as ``PostQuerySet.live``."""
         return (
             not self.deleted
             and self.published_on is not None
             and self.published_on <= timezone.now()
+            and not self.is_about_private_project
         )
+
+    @property
+    def is_about_private_project(self):
+        """A release or digest that went out of sight with its project."""
+        return self.kind in self.PROJECT_KINDS and self.project is not None and not self.project.is_public
+
+    @property
+    def public_project(self):
+        """The post's project if the public may see it, else None."""
+        return self.project if self.project and self.project.is_public else None
+
+    @property
+    def via(self):
+        """Where a collected post came from, as {"source", "label", "url"}, else None.
+        ``url`` is the original there, or empty."""
+        if self.source in (self.MANUAL, self.DIGEST):
+            return None
+        # A release's address would name the repo.
+        url = "" if self.project and not self.project.is_public else self.source_url
+        return {"source": self.source, "label": self.get_source_display(), "url": url}
 
     @property
     def photo_attachments(self):
         return self.attachments.select_related("asset").filter(role="photo")
+
+    @property
+    def photos(self):
+        """The same as a list. Runs no query if attachments__asset is prefetched."""
+        return [attachment for attachment in self.attachments.all() if attachment.role == "photo"]
 
     @property
     def gpx_attachment(self):
@@ -163,6 +235,13 @@ class Post(models.Model):
     
     class Meta:
         ordering = ['-published_on']
+        constraints = [
+            models.UniqueConstraint(
+                fields=["source", "source_id"],
+                condition=~models.Q(source_id=""),
+                name="blog_post_unique_source",
+            ),
+        ]
 
 
 class PostRevision(models.Model):

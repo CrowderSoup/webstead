@@ -341,6 +341,17 @@
         </div>
         <p class="mt-1 text-xs text-(--admin-muted)">{{ form.tags_text.help_text }}</p>
         {{ form.tags_text.errors }}
+        {% if form.project %}
+          <div class="mt-4">
+            <label for="{{ form.project.id_for_label }}" class="text-xs font-semibold uppercase tracking-wide text-(--admin-muted)">Project</label>
+            {{ form.project }}
+            <p class="mt-1 text-xs text-(--admin-muted)">A private project is never shown with the post.</p>
+            {{ form.project.errors }}
+          </div>
+        {% endif %}
+        {% if post.source_id %}
+          <p class="mt-4 text-xs text-(--admin-muted)">Collected from {{ post.get_source_display }}: {% if post.source_url %}<a href="{{ post.source_url }}" class="font-semibold text-(--admin-accent)">{{ post.source_id }}</a>{% else %}{{ post.source_id }}{% endif %}</p>
+        {% endif %}
       </div>
     </div>
     <div class="space-y-5">
@@ -363,18 +374,6 @@
             <button type="button" class="px-3 py-2 text-sm font-semibold text-(--admin-muted)" data-schedule-cancel>Cancel</button>
           </div>
         </div>
-        {% if mastodon_connected %}
-        <div class="mt-4">
-          <label
-            for="{{ form.mastodon_syndicate.id_for_label }}"
-            class="text-xs font-semibold uppercase tracking-wide text-(--admin-muted)"
-          >
-            Mastodon
-          </label>
-          {{ form.mastodon_syndicate }}
-          {{ form.mastodon_syndicate.errors }}
-        </div>
-        {% endif %}
       </div>
 
       <div class="rounded-3xl border border-(--admin-border) bg-(--admin-surface) p-5 shadow-xs" data-kind-section="like repost reply rsvp bookmark">
@@ -520,6 +519,8 @@
     rsvp: "Respond to an event invitation.",
     checkin: "Check in at a place with coordinates.",
     bookmark: "Save a URL for later reference.",
+    release: "A new version of a project.",
+    digest: "A summary of work over a period.",
   };
 
   const contentHints = {
@@ -534,6 +535,8 @@
     rsvp: "Optional commentary for your RSVP.",
     checkin: "Notes about this check-in.",
     bookmark: "Optional notes about why you're saving this.",
+    release: "Write the release notes here.",
+    digest: "Write the summary here.",
   };
 
   let photoData = [];

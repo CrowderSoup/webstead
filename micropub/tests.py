@@ -11,11 +11,10 @@ from django.test.utils import override_settings
 from django.urls import reverse
 
 from blog.models import Post, Tag
-from core.models import RequestErrorLog, SiteConfiguration
+from core.models import RequestErrorLog
 from files.models import Attachment, File
 from micropub.models import Webmention
 from micropub.webmention import (
-    send_bridgy_publish_webmentions,
     send_webmentions_for_post,
     send_webmention,
     resend_webmention,
@@ -412,13 +411,7 @@ class MicropubViewTests(TestCase):
         self.assertIn("tag1", props.get("category", []))
 
     @patch("micropub.views._authorized", return_value=(True, []))
-    def test_syndicate_to_returns_enabled_bridgy_targets(self, _authorized):
-        settings_obj = SiteConfiguration.get_solo()
-        settings_obj.bridgy_publish_bluesky = False
-        settings_obj.bridgy_publish_flickr = True
-        settings_obj.bridgy_publish_github = False
-        settings_obj.save()
-
+    def test_syndicate_to_is_an_empty_list(self, _authorized):
         response = self.client.get(
             MICROPUB_URL,
             data={"q": "syndicate-to"},
@@ -426,23 +419,10 @@ class MicropubViewTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(
-            response.json(),
-            {
-                "syndicate-to": [
-                    {"uid": "https://brid.gy/publish/flickr", "name": "Bridgy Publish: Flickr"},
-                ]
-            },
-        )
+        self.assertEqual(response.json(), {"syndicate-to": []})
 
     @patch("micropub.views._authorized", return_value=(True, []))
-    def test_config_includes_syndicate_targets(self, _authorized):
-        settings_obj = SiteConfiguration.get_solo()
-        settings_obj.bridgy_publish_bluesky = True
-        settings_obj.bridgy_publish_flickr = False
-        settings_obj.bridgy_publish_github = False
-        settings_obj.save()
-
+    def test_config_has_no_syndicate_targets(self, _authorized):
         response = self.client.get(
             MICROPUB_URL,
             data={"q": "config"},
@@ -450,11 +430,29 @@ class MicropubViewTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        body = response.json()
-        self.assertEqual(
-            body["syndicate-to"],
-            [{"uid": "https://brid.gy/publish/bluesky", "name": "Bridgy Publish: Bluesky"}],
-        )
+        self.assertEqual(response.json()["syndicate-to"], [])
+
+    @patch("micropub.tasks.send_single_webmention.delay")
+    @patch("micropub.views._authorized", return_value=(True, ["create"]))
+    def test_create_ignores_requested_syndication_targets(self, _authorized, send):
+        for name in ("mp-syndicate-to", "syndicate-to"):
+            with self.subTest(name=name), self.captureOnCommitCallbacks(execute=True):
+                response = self.client.post(
+                    MICROPUB_URL,
+                    data=json.dumps({
+                        "type": ["h-entry"],
+                        "properties": {
+                            "content": [f"Hello {name}"],
+                            name: ["https://brid.gy/publish/bluesky"],
+                        },
+                    }),
+                    content_type="application/json",
+                    HTTP_AUTHORIZATION="Bearer token",
+                )
+
+            self.assertEqual(response.status_code, 201)
+            self.assertEqual(Post.objects.get(content=f"Hello {name}").mf2, {})
+        send.assert_not_called()
 
 
 class IndieAuthLoginTests(TestCase):
@@ -711,111 +709,6 @@ class WebmentionSubmissionTests(TestCase):
 
         self.assertEqual(response.status_code, 302)
         self.assertEqual(Webmention.objects.count(), 0)
-
-
-class BridgyPublishWebmentionTests(TestCase):
-    @patch("micropub.tasks.send_single_webmention")
-    def test_bridgy_publish_skips_like_reply_repost(self, mock_task):
-        """dispatch_webmentions must not send bridgy webmentions for likes, replies, and reposts.
-
-        The guard lives in dispatch_webmentions (micropub/tasks.py), not in
-        send_bridgy_publish_webmentions which no longer contains this check.
-        """
-        from micropub.tasks import dispatch_webmentions
-
-        config = SiteConfiguration.get_solo()
-        config.bridgy_publish_bluesky = True
-        config.bridgy_publish_flickr = False
-        config.bridgy_publish_github = False
-        config.save()
-
-        source_url = "http://testserver/blog/post/hello/"
-        for kind in (Post.LIKE, Post.REPLY, Post.REPOST):
-            with self.subTest(kind=kind):
-                mock_task.delay.reset_mock()
-                post = Post.objects.create(
-                    title="Hello",
-                    slug=f"hello-{kind}",
-                    content="Hello world",
-                    kind=kind,
-                )
-                dispatch_webmentions(post.id, source_url, include_bridgy=True)
-
-                for call in mock_task.delay.call_args_list:
-                    target_url = call[0][2]  # positional arg: (post_id, source_url, target_url, ...)
-                    self.assertNotIn(
-                        "brid.gy",
-                        target_url,
-                        f"dispatch_webmentions sent a bridgy webmention for post kind={kind}",
-                    )
-
-
-class WebmentionDirectionTests(TestCase):
-    """Tests for the is_incoming direction guard."""
-
-    def test_outgoing_webmention_does_not_notify_microsub(self):
-        from microsub.models import Channel, Entry
-
-        channel = Channel.objects.get(uid="notifications")
-        post = Post.objects.create(title="Like", slug="like-post", content="", like_of="https://example.com/post")
-
-        # Simulate what send_webmention creates (is_incoming=False)
-        mention = Webmention.objects.create(
-            source="http://testserver/blog/post/like-post/",
-            target="https://example.com/post",
-            mention_type=Webmention.LIKE,
-            status=Webmention.ACCEPTED,
-            target_post=post,
-            is_incoming=False,
-        )
-
-        self.assertEqual(Entry.objects.filter(channel=channel).count(), 0)
-
-    def test_incoming_webmention_creates_microsub_notification(self):
-        from microsub.models import Channel, Entry
-
-        channel = Channel.objects.get(uid="notifications")
-        post = Post.objects.create(title="Hello", slug="hello-notify", content="Hello world")
-
-        Webmention.objects.create(
-            source="https://source.example/post",
-            target="http://testserver/blog/post/hello-notify/",
-            mention_type=Webmention.MENTION,
-            status=Webmention.ACCEPTED,
-            target_post=post,
-            is_incoming=True,
-        )
-
-        self.assertEqual(Entry.objects.filter(channel=channel).count(), 1)
-
-
-class GlobalBlockWebmentionTests(TestCase):
-    @patch("micropub.tasks.send_single_webmention")
-    def test_dispatch_webmentions_skips_globally_blocked_targets(self, mock_task):
-        from microsub.models import BlockedUser
-        from micropub.tasks import dispatch_webmentions
-
-        BlockedUser.objects.create(channel=None, url="https://blocked.example/")
-        post = Post.objects.create(
-            title="Blocked target",
-            slug="blocked-target",
-            content="A link to https://blocked.example/post/",
-        )
-
-        dispatch_webmentions(post.id, "http://testserver/blog/post/blocked-target/", include_bridgy=False)
-
-        mock_task.delay.assert_not_called()
-
-    @patch("micropub.webmention._send_webmention_request")
-    def test_send_webmention_does_not_send_to_globally_blocked_target(self, mock_send):
-        from microsub.models import BlockedUser
-
-        BlockedUser.objects.create(channel=None, url="https://blocked.example/")
-        wm = send_webmention("https://example.com/source/", "https://blocked.example/post/")
-
-        self.assertEqual(wm.status, Webmention.REJECTED)
-        self.assertIn("blocked", wm.error.lower())
-        mock_send.assert_not_called()
 
 
 class WebmentionResendTests(TestCase):
@@ -1396,3 +1289,15 @@ class WebmentionStateMachineTests(TestCase):
             status=Webmention.PENDING, is_incoming=False,
         )
         self.assertEqual(list(Webmention.objects.awaiting_moderation()), [incoming])
+
+
+class DownloadPostPhotoTests(TestCase):
+    def test_a_photo_that_never_arrives_is_linked_in_the_post(self):
+        from micropub.tasks import download_post_photo
+
+        post = Post.objects.create(title="Photo", content="Hello")
+        with patch("micropub.views._download_and_attach_photo", return_value=False):
+            download_post_photo.apply(args=[post.id, "https://photos.example/a.jpg", "A cat"], retries=3)
+
+        post.refresh_from_db()
+        self.assertIn("![A cat](https://photos.example/a.jpg)", post.content)

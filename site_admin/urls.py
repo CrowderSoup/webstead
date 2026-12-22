@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views
+from . import collector_views, goal_views, project_views, social_views, theme_views, views
 
 app_name = "site_admin"
 
@@ -80,17 +80,12 @@ urlpatterns = [
         name="redirect_delete",
     ),
     path("settings/", views.site_settings, name="site_settings"),
-    path("settings/themes/", views.theme_settings, name="theme_settings"),
-    path("settings/themes/git-refs/", views.theme_git_refs, name="theme_git_refs"),
+    path("settings/themes/", theme_views.theme_settings, name="theme_settings"),
+    path("settings/themes/<slug:slug>.zip", theme_views.theme_download, name="theme_download"),
     path(
-        "settings/themes/<slug:slug>/edit/",
-        views.theme_file_edit,
-        name="theme_file_edit",
-    ),
-    path(
-        "settings/themes/installs/<slug:slug>/",
-        views.theme_install_detail,
-        name="theme_install_detail",
+        "settings/themes/<slug:slug>/<int:revision_id>.zip",
+        theme_views.theme_download,
+        name="theme_download",
     ),
     path("profile/", views.profile_edit, name="profile_edit"),
     path("profile/urls/<int:url_id>/delete/", views.profile_url_delete, name="profile_url_delete"),
@@ -136,6 +131,11 @@ urlpatterns = [
     path("pages/new/", views.page_edit, name="page_create"),
     path("pages/<slug:slug>/delete/", views.page_delete, name="page_delete"),
     path("pages/<slug:slug>/", views.page_edit, name="page_edit"),
+    path("projects/", project_views.project_list, name="project_list"),
+    path("projects/new/", project_views.project_edit, name="project_create"),
+    path("projects/<slug:slug>/", project_views.project_edit, name="project_edit"),
+    path("projects/<slug:slug>/delete/", project_views.project_delete, name="project_delete"),
+    path("projects/<slug:slug>/bench/", project_views.project_bench, name="project_bench"),
     path("posts/upload-photo/", views.upload_post_photo, name="post_upload_photo"),
     path("posts/delete-photo/", views.delete_post_photo, name="post_delete_photo"),
     path("posts/nearby-places/", views.nearby_checkin_places, name="nearby_checkin_places"),
@@ -154,6 +154,12 @@ urlpatterns = [
     path("comments/<int:comment_id>/approve/", views.comment_approve, name="comment_approve"),
     path("comments/<int:comment_id>/spam/", views.comment_mark_spam, name="comment_mark_spam"),
     path("comments/<int:comment_id>/delete/", views.comment_delete, name="comment_delete"),
+    path("social/<int:response_id>/", social_views.social_response_detail, name="social_response_detail"),
+    path(
+        "social/<int:response_id>/moderate/",
+        social_views.social_response_moderate,
+        name="social_response_moderate",
+    ),
     path("webmentions/", views.webmention_list, name="webmention_list"),
     path("micropub/errors/", views.micropub_error_list, name="micropub_error_list"),
     path(
@@ -193,34 +199,14 @@ urlpatterns = [
     path("files/new/", views.file_create, name="file_create"),
     path("files/<int:file_id>/delete/", views.file_delete, name="file_delete"),
     path("files/<int:file_id>/", views.file_edit, name="file_edit"),
-    # Plugins (under settings)
-    path("settings/plugins/", views.plugin_list, name="plugin_list"),
-    path("settings/plugins/install/", views.plugin_install, name="plugin_install"),
-    path("settings/plugins/restart-status/", views.plugin_restart_status, name="plugin_restart_status"),
-    path("settings/plugins/<slug:slug>/update/", views.plugin_update, name="plugin_update"),
-    path("settings/plugins/<slug:slug>/remove/", views.plugin_remove, name="plugin_remove"),
-    # Widgets (plugin detail page, under settings/plugins)
-    path("settings/plugins/widgets/", views.widget_list, name="widget_list"),
-    path("settings/plugins/widgets/add/", views.widget_add, name="widget_add"),
-    path("settings/plugins/widgets/reorder/", views.widget_reorder, name="widget_reorder"),
-    path("settings/plugins/widgets/<int:pk>/edit/", views.widget_edit, name="widget_edit"),
-    path("settings/plugins/widgets/<int:pk>/delete/", views.widget_delete, name="widget_delete"),
-    # Microsub
-    path("microsub/", views.microsub_channel_list, name="microsub_channel_list"),
-    path("microsub/channels/new/", views.microsub_channel_create, name="microsub_channel_create"),
-    path("microsub/channels/reorder/", views.microsub_channel_reorder, name="microsub_channel_reorder"),
-    path("microsub/channels/<slug:uid>/", views.microsub_channel_detail, name="microsub_channel_detail"),
-    path("microsub/channels/<slug:uid>/timeline/", views.microsub_channel_timeline, name="microsub_channel_timeline"),
-    path("microsub/channels/<slug:uid>/edit/", views.microsub_channel_edit, name="microsub_channel_edit"),
-    path("microsub/channels/<slug:uid>/delete/", views.microsub_channel_delete, name="microsub_channel_delete"),
-    path("microsub/channels/<slug:uid>/mark-read/", views.microsub_channel_mark_read, name="microsub_channel_mark_read"),
-    path("microsub/channels/<slug:uid>/feeds/add/", views.microsub_feed_add, name="microsub_feed_add"),
-    path("microsub/channels/<slug:uid>/feeds/<int:feed_id>/remove/", views.microsub_feed_remove, name="microsub_feed_remove"),
-    path("microsub/import/", views.microsub_import_opml, name="microsub_import_opml"),
+    path("goals/", goal_views.goal_list, name="goal_list"),
+    path("goals/new/", goal_views.goal_edit, name="goal_create"),
+    path("goals/<int:goal_id>/", goal_views.goal_edit, name="goal_edit"),
+    path("goals/<int:goal_id>/delete/", goal_views.goal_delete, name="goal_delete"),
+    path("collectors/", collector_views.collector_list, name="collector_list"),
     # Mastodon
     path("mastodon/", views.mastodon_settings, name="mastodon_settings"),
     path("mastodon/disconnect/", views.mastodon_disconnect, name="mastodon_disconnect"),
-    path("mastodon/sync/", views.mastodon_manual_sync, name="mastodon_manual_sync"),
     # Strava
     path("strava/", views.strava_settings, name="strava_settings"),
     path("strava/disconnect/", views.strava_disconnect, name="strava_disconnect"),

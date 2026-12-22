@@ -3,8 +3,8 @@
 ## Project Structure & Module Organization
 
 - `core/`, `blog/`, `micropub/`, `analytics/`, and `files/` are Django apps. Shared project settings live in `config/`.
-- Templates live under each app in `*/templates/`, with theme overrides in `themes/<slug>/templates/`.
-- Static assets are in `static/` and theme assets in `themes/<slug>/static/`.
+- Templates live under each app in `*/templates/`, with theme overrides in the active theme's `templates/`.
+- Static assets are in `static/`. Themes are revisions in object storage (`core/theme_store.py`); only the built-in one is in `themes/`.
 - Tests are colocated in each app’s `tests.py` (e.g., `core/tests.py`).
 - Operational files: `manage.py`, `docker-compose.yml`, `Dockerfile`, `sample.env`.
 
@@ -14,7 +14,8 @@
 - `uv run uvicorn config.asgi:application --reload` — serve the site the way production does, including the MCP server at `/mcp` (`mcp_server/server.py`, built on the MCP Python SDK).
 - `uv run manage.py migrate` — apply database migrations.
 - `uv run manage.py test` — run the Django test suite.
-- `uv run manage.py collectstatic` — gather static + theme assets for serving.
+- `TEST_DB_ENGINE=django.db.backends.postgresql uv run manage.py test` — run it on PostgreSQL, using the `DB_*` settings (CI runs both).
+- `uv run manage.py collectstatic` — gather static assets and the built-in theme's for serving.
 - `docker-compose up -d` — start local Postgres/MinIO services for storage.
 
 ## Coding Style & Naming Conventions
@@ -39,4 +40,4 @@
 ## Configuration Notes
 
 - Copy `sample.env` to your environment; it includes local DB and S3/MinIO settings.
-- Theme discovery relies on `themes/` and requires `theme.json` per theme.
+- Every theme requires a `theme.json`. `manage.py theme_import` imports themes from before revisions.

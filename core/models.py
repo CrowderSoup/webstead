@@ -17,6 +17,8 @@ class Page(models.Model):
     author = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
     content = models.TextField()
     published_on = models.DateTimeField("date published")
+    # Null for a page that hasn't changed since this column was added.
+    updated_at = models.DateTimeField(auto_now=True, null=True)
     is_gallery = models.BooleanField(default=False)
     attachments = GenericRelation(Attachment, related_query_name="pages")
 
@@ -35,6 +37,11 @@ class Page(models.Model):
                 i += 1
             self.slug = slug
         super().save(*args, **kwargs)
+
+    @property
+    def updated(self):
+        """When it was last saved, as far as that is known."""
+        return self.updated_at or self.published_on
 
     def html(self):
         md = markdown.Markdown(extensions=["fenced_code"])
@@ -102,13 +109,9 @@ class RequestErrorLog(models.Model):
         return f"{self.source} {self.method} {self.path} -> {self.status_code}"
 
 
-class ThemeInstallManager(models.Manager):
-    def expected_slugs(self) -> list[str]:
-        """Return the ordered list of slugs this site expects to exist."""
-        return list(self.get_queryset().order_by("slug").values_list("slug", flat=True))
-
-
 class ThemeInstall(models.Model):
+    """Themes installed before core.theme_store. Only theme_import reads it; drop it after the cutover."""
+
     SOURCE_UPLOAD = "upload"
     SOURCE_GIT = "git"
     SOURCE_STORAGE = "storage"
@@ -139,7 +142,36 @@ class ThemeInstall(models.Model):
     last_sync_status = models.CharField(max_length=16, choices=STATUS_CHOICES, blank=True, default="")
     last_sync_error = models.CharField(max_length=500, blank=True, default="")
 
-    objects = ThemeInstallManager()
+    class Meta:
+        ordering = ("slug",)
+
+    def __str__(self) -> str:
+        return self.slug
+
+
+class ThemeQuerySet(models.QuerySet):
+    def installed(self):
+        """Themes with something in them. A failed create leaves an empty row behind."""
+        return self.exclude(published_revision=None, draft_revision=None)
+
+
+class Theme(models.Model):
+    """A theme in object storage. core.theme_store is the only code that writes these."""
+
+    slug = models.SlugField(max_length=255, unique=True)
+    label = models.CharField(max_length=255)
+    # RESTRICT: nothing may delete a revision that is in use, but deleting the
+    # whole theme still works.
+    published_revision = models.ForeignKey(
+        "ThemeRevision", null=True, blank=True, on_delete=models.RESTRICT, related_name="published_for"
+    )
+    draft_revision = models.ForeignKey(
+        "ThemeRevision", null=True, blank=True, on_delete=models.RESTRICT, related_name="draft_for"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    objects = ThemeQuerySet.as_manager()
 
     class Meta:
         ordering = ("slug",)
@@ -147,61 +179,30 @@ class ThemeInstall(models.Model):
     def __str__(self) -> str:
         return self.slug
 
-    def safe_source_url(self) -> str:
-        if not self.source_url:
-            return ""
-        try:
-            from urllib.parse import urlsplit, urlunsplit
-        except ImportError:
-            return self.source_url
-        try:
-            parts = urlsplit(self.source_url)
-        except ValueError:
-            return self.source_url
-        netloc = parts.netloc
-        if "@" in netloc:
-            netloc = netloc.split("@", 1)[1]
-        return urlunsplit((parts.scheme, netloc, parts.path, "", ""))
 
-    def source_reference(self) -> str:
-        return self.source_ref or self.safe_source_url()
+class ThemeRevision(models.Model):
+    """One immutable set of theme files, stored under its own prefix.
 
+    A row is saved before its files are written, so an interrupted write always
+    leaves a row that says which files to clean up.
+    """
 
-class PluginInstall(models.Model):
-    SOURCE_BUILTIN = "builtin"
-    SOURCE_GIT = "git"
-    SOURCE_CHOICES = [
-        (SOURCE_BUILTIN, "Built-in"),
-        (SOURCE_GIT, "Git"),
-    ]
-
-    STATUS_PENDING = "pending"
-    STATUS_SUCCESS = "success"
-    STATUS_FAILED = "failed"
-    STATUS_CHOICES = [
-        (STATUS_PENDING, "Pending"),
-        (STATUS_SUCCESS, "Success"),
-        (STATUS_FAILED, "Failed"),
-    ]
-
-    name = models.SlugField(max_length=255, unique=True)
-    django_app = models.CharField(max_length=255)
-    label = models.CharField(max_length=255, blank=True, default="")
-    source_type = models.CharField(max_length=16, choices=SOURCE_CHOICES)
-    source_url = models.URLField(max_length=2000, blank=True, default="")
-    source_ref = models.CharField(max_length=255, blank=True, default="")
-    version = models.CharField(max_length=255, blank=True, default="")
-    installed_at = models.DateTimeField(auto_now_add=True)
-    last_synced_commit = models.CharField(max_length=255, blank=True, default="")
-    last_synced_at = models.DateTimeField(null=True, blank=True)
-    last_sync_status = models.CharField(max_length=16, choices=STATUS_CHOICES, blank=True, default="")
-    last_sync_error = models.CharField(max_length=500, blank=True, default="")
+    theme = models.ForeignKey(Theme, on_delete=models.CASCADE, related_name="revisions")
+    number = models.PositiveIntegerField(null=True, blank=True, help_text="Assigned when published.")
+    files = models.JSONField(default=dict, help_text="path -> {sha256, size, content_type}")
+    metadata = models.JSONField(default=dict, blank=True, help_text="The parsed theme.json.")
+    note = models.CharField(max_length=500, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    published_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
-        ordering = ("name",)
+        ordering = ("-id",)
+        constraints = [
+            models.UniqueConstraint(fields=("theme", "number"), name="unique_theme_revision_number"),
+        ]
 
     def __str__(self) -> str:
-        return self.label or self.name
+        return f"{self.theme_id} r{self.number or 'draft'} ({self.pk})"
 
 
 class SiteConfiguration(SingletonModel):
@@ -221,6 +222,24 @@ class SiteConfiguration(SingletonModel):
         related_name="site_home_pages",
         help_text="Optional page to display on the site homepage.",
     )
+    HOME_FEED_BLOG = "blog"
+    HOME_FEED_HOME = "home"
+    HOME_FEED_MODE_CHOICES = [
+        (HOME_FEED_BLOG, "Posts live at /blog/"),
+        (HOME_FEED_HOME, "Full posts feed on the homepage"),
+    ]
+    home_feed_mode = models.CharField(
+        "Home feed mode",
+        max_length=8,
+        choices=HOME_FEED_MODE_CHOICES,
+        default=HOME_FEED_BLOG,
+        help_text="Where the full, filterable posts feed lives.",
+    )
+    home_feed_redirect = models.BooleanField(
+        "Redirect /blog/ to the homepage",
+        default=False,
+        help_text="Only applies when the full posts feed is on the homepage. Also leaves /blog/ out of the sitemap.",
+    )
     favicon = models.ForeignKey(
         File,
         null=True,
@@ -237,25 +256,23 @@ class SiteConfiguration(SingletonModel):
         help_text="Default author for the site.",
     )
     active_theme = models.CharField(max_length=255, default="", blank=True)
+    # Deprecated: only theme_import reads this, to write each theme's saved values
+    # into its theme.json. Drop it after the cutover, with ThemeInstall.
     theme_settings = models.JSONField(default=dict, blank=True)
     robots_txt = models.TextField(default="", blank=True)
     main_menu = models.ForeignKey(Menu, null=True, on_delete=models.SET_NULL)
     footer_menu = models.ForeignKey(Menu, null=True, on_delete=models.SET_NULL, related_name="footer_siteconfigurations")
-    bridgy_publish_bluesky = models.BooleanField("Bridgy Publish: Bluesky", default=True)
-    bridgy_publish_flickr = models.BooleanField("Bridgy Publish: Flickr", default=True)
-    bridgy_publish_github = models.BooleanField("Bridgy Publish: GitHub", default=True)
     comments_enabled = models.BooleanField("Comments enabled", default=False)
     developer_tools_enabled = models.BooleanField("Developer tools enabled", default=False)
-    default_feed_kinds = models.CharField(
-        max_length=255,
-        default="",
+    feed_placement = models.JSONField(
+        "Feed placement",
+        default=dict,
         blank=True,
-        help_text="Comma-separated list of post kinds shown by default when no filter is applied. Leave blank for the default (article, note, photo, activity, event, checkin). Valid values: article, note, photo, activity, like, repost, reply, event, rsvp, checkin, bookmark.",
-    )
-    microsub_unfollow_removes_entries = models.BooleanField(
-        "Microsub unfollow removes history",
-        default=False,
-        help_text="If enabled, unfollowing a feed removes its previously fetched entries from the channel instead of leaving them visible.",
+        help_text=(
+            "Main feed kinds make up the default listing and RSS feed. Stream only kinds show when "
+            "someone filters for them. Hidden kinds never show in a listing or feed, but each "
+            "post's own URL still works."
+        ),
     )
     ACTIVITY_UNITS_IMPERIAL = "imperial"
     ACTIVITY_UNITS_METRIC = "metric"
@@ -282,23 +299,10 @@ class SiteConfiguration(SingletonModel):
     class Meta:
         verbose_name = "Site Configuration"
 
-    def save(self, *args, **kwargs):
-        previous_theme = None
-        if self.pk:
-            previous_theme = (
-                SiteConfiguration.objects.filter(pk=self.pk)
-                .values_list("active_theme", flat=True)
-                .first()
-            )
+    def clean(self):
+        from blog import placement
 
-        result = super().save(*args, **kwargs)
-
-        if previous_theme != self.active_theme:
-            from core.themes import clear_template_caches
-
-            clear_template_caches()
-
-        return result
+        placement.validate(self.feed_placement)
 
 
 class HCard(models.Model):

@@ -106,6 +106,16 @@ def _extract_photo(value):
     return value if isinstance(value, str) else ""
 
 
+def _web_url(value):
+    """An address another site gave us, or "" if it isn't a web page (javascript:)."""
+    value = value.strip()
+    try:
+        parsed = urlparse(value)
+    except ValueError:
+        return ""
+    return value if parsed.scheme in ("http", "https") and parsed.netloc else ""
+
+
 def _extract_author(author_value):
     if isinstance(author_value, list) and author_value:
         author_value = author_value[0]
@@ -118,8 +128,8 @@ def _extract_author(author_value):
         return None
 
     author_name = _strip_text(_first_text(properties.get("name")))
-    author_url = _first_text(properties.get("url"))
-    author_photo = _extract_photo(properties.get("photo"))
+    author_url = _web_url(_first_text(properties.get("url")))
+    author_photo = _web_url(_extract_photo(properties.get("photo")))
     if not author_photo:
         author_photo = DEFAULT_AVATAR_URL
 
@@ -201,10 +211,10 @@ def _fallback_target_from_metadata(html, base_url):
         or parser.meta.get("description")
     )
     original_url = (
-        parser.meta.get("og:url")
-        or parser.meta.get("twitter:url")
+        _web_url(parser.meta.get("og:url") or "")
+        or _web_url(parser.meta.get("twitter:url") or "")
         or base_url
-    ).strip()
+    )
 
     if not title and not description:
         return None
@@ -237,7 +247,7 @@ def normalize_interaction_properties(properties, target_url=""):
     if not isinstance(properties, dict):
         return None
 
-    original_url = _first_text(properties.get("url")).strip() or (target_url or "")
+    original_url = _web_url(_first_text(properties.get("url"))) or (target_url or "")
 
     content_value = _first_content_value(properties.get("content"))
     summary_text = content_value or _first_text(properties.get("name")) or ""

@@ -1,0 +1,1 @@
+{% now "Y" as this_year %}{{ day|date:"M j" }}{% if day|date:"Y" != this_year %}, {{ day|date:"Y" }}{% endif %}

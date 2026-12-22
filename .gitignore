@@ -72,6 +72,10 @@ celerybeat-schedule*
 .kamal/secrets
 .kamal/secrets.*
 !.kamal/secrets.example
+!.kamal/secrets.*.example
 
 # Claude Code
 .claude/
+
+# Files written by the test suite
+/test_media/

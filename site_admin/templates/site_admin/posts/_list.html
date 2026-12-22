@@ -40,7 +40,7 @@
                   {% url 'site_admin:post_edit' slug=post.slug as edit_url %}
                   <a href="{{ edit_url }}?next={{ request.get_full_path|urlencode }}" class="font-semibold text-(--admin-ink)">{{ post|admin_post_title }}</a>
                   {% with excerpt=post|admin_post_excerpt %}{% if excerpt %}<p class="mt-1 line-clamp-2 text-sm text-(--admin-muted)">{{ excerpt }}</p>{% endif %}{% endwith %}
-                  <div class="mt-2 text-xs text-(--admin-muted)">{{ post.get_kind_display }} · /{{ post.slug }}</div>
+                  <div class="mt-2 text-xs text-(--admin-muted)">{{ post.get_kind_display }}{% if post.project %} · {{ post.project.name }}{% if not post.project.is_public %} (private){% endif %}{% endif %}{% if post.source != "manual" %} · from {{ post.get_source_display }}{% endif %} · /{{ post.slug }}</div>
                 </td>
                 <td class="px-3 py-4">
                   {% if status == "deleted" %}<span class="text-sm font-semibold text-(--admin-warn)">Removed</span>
@@ -79,7 +79,7 @@
                 <span class="shrink-0 text-xs font-semibold {% if status == 'deleted' %}text-(--admin-warn){% else %}text-(--admin-accent){% endif %}">{% if status == "deleted" %}Removed{% else %}{{ status|capfirst }}{% endif %}</span>
               </div>
               <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-(--admin-muted)">
-                <span>{{ post.get_kind_display }}</span>
+                <span>{{ post.get_kind_display }}{% if post.project %} · {{ post.project.name }}{% if not post.project.is_public %} (private){% endif %}{% endif %}{% if post.source != "manual" %} · from {{ post.get_source_display }}{% endif %}</span>
                 {% if post.published_on %}<span>{{ post.published_on|date:"M j, Y" }}</span>{% endif %}
                 <a href="{{ edit_url }}?next={{ request.get_full_path|urlencode }}" class="font-semibold text-(--admin-accent)">Edit</a>
                 {% if status == "published" %}<a href="{{ post.get_absolute_url }}" class="font-semibold text-(--admin-accent)">View</a>{% endif %}

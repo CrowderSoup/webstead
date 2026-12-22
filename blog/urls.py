@@ -1,5 +1,5 @@
 from django.urls import path
-from .feeds import PostsFeed
+from .feeds import posts_feed
 from . import views
 
 urlpatterns = [
@@ -14,6 +14,6 @@ urlpatterns = [
     path("tags/suggest/", views.tag_suggestions, name="tag_suggestions"),
     path("tags/suggest", views.tag_suggestions),
     path("tags/suggest-for-content/", views.suggest_tags_for_content, name="suggest_tags_for_content"),
-    path("feed/", PostsFeed(), name="posts_feed"),
-    path("feed", PostsFeed()),
+    path("feed/", posts_feed, name="posts_feed"),
+    path("feed", posts_feed),
 ]

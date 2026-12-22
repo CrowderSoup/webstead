@@ -1,0 +1,3 @@
+{% if rsvp_value %}<data class="p-rsvp" value="{{ rsvp_value }}"></data>{% endif %}
+{% firstof rsvp_value "sent" as answer %}
+{% with label="RSVP "|add:answer|add:" to" %}{% include "blog/_target.html" with property="u-in-reply-to" %}{% endwith %}

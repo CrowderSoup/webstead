@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% load author %}
+
+{% block title %}Writing · {% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <p class="kicker">Writing</p>
+  <h1>Things I wrote down.</h1>
+  <p>Long-form articles{% if years and not filter_query %}{% with oldest=years|last %} going back to {{ oldest.year }}{% endwith %}{% endif %}. Short notes, photos, releases and runs live in the <a class="more" href="{{ theme_pages.stream }}">stream</a>.</p>
+</div>
+
+{% if start_here and not filter_query %}
+<div class="featured">
+  {% for post in start_here %}
+  <article class="card">
+    <p class="label">Start here</p>
+    <h2><a class="stretch" href="{{ post.get_absolute_url }}">{{ post.title }}</a></h2>
+    <small>{% include "core/_day.html" with day=post.published_on %}{% for tag in post.tags.all %}{% if tag.tag != "start-here" %} · {{ tag }}{% endif %}{% endfor %}</small>
+  </article>
+  {% endfor %}
+</div>
+{% endif %}
+
+<div class="layout">
+  <div class="h-feed">
+    <a class="p-name u-url" href="{{ theme_pages.writing }}" hidden>{{ settings.title }} writing</a>
+    <a class="p-author h-card" href="/" hidden>{% author_hcard_name %}</a>
+    {% if article_count %}
+    <form class="search" role="search" action="{{ theme_pages.writing }}">
+      <label class="sr-only" for="archive-q">Search articles</label>
+      <input id="archive-q" type="search" name="q" value="{{ query }}" placeholder="Search {{ article_count }} article{{ article_count|pluralize }}…">
+      {% if selected_tag %}<input type="hidden" name="tag" value="{{ selected_tag }}">{% endif %}
+      {% if selected_project %}<input type="hidden" name="project" value="{{ selected_project.slug }}">{% endif %}
+      <button class="btn" type="submit">Search</button>
+    </form>
+    {% endif %}
+    {% if filter_query %}
+    <p class="found tiny" role="status">{{ found_count }} article{{ found_count|pluralize }}{% if query %} with “{{ query }}”{% endif %}{% if selected_tag %} tagged #{{ selected_tag }}{% endif %}{% if selected_project %} about {{ selected_project.name }}{% endif %} · <a href="{{ theme_pages.writing }}">show all</a></p>
+    {% endif %}
+    {% for year in years %}
+    <h2 class="year{% if forloop.first %} first{% endif %}">{{ year.year }}</h2>
+    <div class="card">{% for post in year.articles %}{% include "blog/_row.html" with show_tags=True %}{% endfor %}</div>
+    {% empty %}
+    <section class="card"><p class="empty">{% if filter_query %}Nothing matches.{% else %}Nothing written yet. Soon.{% endif %}</p></section>
+    {% endfor %}
+  </div>
+
+  <aside class="side" aria-label="Find and follow">
+    {% if projects %}
+    <section class="card" aria-labelledby="by-project">
+      <h2 class="label" id="by-project">By project</h2>
+      {% for item in projects %}
+      <div class="post-row"><span class="count">{{ item.count }}</span><div><h3><a class="stretch" href="{{ theme_pages.writing }}?project={{ item.project.slug }}"{% if item.project == selected_project %} aria-current="true"{% endif %}>{{ item.project.name }}</a></h3></div></div>
+      {% endfor %}
+    </section>
+    {% endif %}
+    {% if tags %}
+    <section class="card" aria-labelledby="by-tag">
+      <h2 class="label" id="by-tag">Tags</h2>
+      <ul class="tags plain">{% for tag in tags|slice:":24" %}<li><a class="s{{ tag.size }}" href="{{ theme_pages.writing }}?tag={{ tag.tag|urlencode:'' }}"{% if tag.tag == selected_tag %} aria-current="true"{% endif %}>{{ tag.tag }}</a></li>{% endfor %}</ul>
+      {% if tags|length > 24 %}
+      <details class="rest"><summary>+ {{ tags|length|add:"-24" }} more</summary><ul class="tags plain">{% for tag in tags|slice:"24:" %}<li><a href="{{ theme_pages.writing }}?tag={{ tag.tag|urlencode:'' }}"{% if tag.tag == selected_tag %} aria-current="true"{% endif %}>{{ tag.tag }}</a></li>{% endfor %}</ul></details>
+      {% endif %}
+    </section>
+    {% endif %}
+    <section class="card" aria-labelledby="subscribe-title">
+      <h2 class="label" id="subscribe-title">Subscribe</h2>
+      <p class="lead-in">Articles only, the main feed, or everything including digests and runs.</p>
+      <p class="actions"><a class="btn" href="{{ feed_url }}?kind=article">RSS: articles</a><a class="btn ghost" href="{{ feed_url }}">RSS: main feed</a><a class="btn ghost" href="{{ feed_url }}?all=1">RSS: everything</a></p>
+    </section>
+  </aside>
+</div>
+{% endblock %}

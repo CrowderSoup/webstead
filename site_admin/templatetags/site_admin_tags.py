@@ -54,8 +54,14 @@ _NAV_SECTIONS = {
     "pages": {
         "page_list", "page_create", "page_edit", "page_delete",
     },
+    "projects": {
+        "project_list", "project_create", "project_edit",
+    },
     "files": {
         "file_list", "file_create", "file_edit", "file_delete",
+    },
+    "goals": {
+        "goal_list", "goal_create", "goal_edit", "goal_delete",
     },
     "interactions": {
         "interactions", "interaction_bulk_action",
@@ -64,6 +70,7 @@ _NAV_SECTIONS = {
         "webmention_list", "webmention_create", "webmention_detail",
         "webmention_resend", "webmention_approve", "webmention_reject",
         "webmention_delete",
+        "social_response_detail", "social_response_moderate",
     },
     "analytics": {
         "analytics_dashboard", "analytics_user_agents", "analytics_bot_detection",
@@ -76,32 +83,24 @@ _NAV_SECTIONS = {
     },
     "settings": {
         "site_settings",
-        "theme_settings", "theme_git_refs", "theme_file_edit", "theme_install_detail",
+        "theme_settings", "theme_download",
         "menu_list", "menu_create", "menu_edit", "menu_item_delete", "menu_delete",
     },
     "advanced": {
-        "plugin_list", "plugin_install", "plugin_restart_status", "plugin_update", "plugin_remove",
-        "widget_list", "widget_add", "widget_reorder", "widget_edit", "widget_delete",
         "indieauth_settings", "indieauth_client_create", "indieauth_client_detail", "indieauth_client_edit",
-        "microsub_channel_list", "microsub_channel_create", "microsub_channel_reorder",
-        "microsub_channel_detail", "microsub_channel_edit", "microsub_channel_delete",
-        "microsub_channel_mark_read", "microsub_feed_add", "microsub_feed_remove", "microsub_import_opml",
-        "mastodon_settings", "mastodon_disconnect", "mastodon_manual_sync",
+        "mastodon_settings", "mastodon_disconnect",
         "error_log_list", "error_log_detail",
         "task_log_list", "task_log_detail",
         "mcp_activity_list", "mcp_activity_detail",
         "micropub_error_list", "micropub_error_detail",
         "indieauth_error_list", "indieauth_error_detail",
+        "collector_list",
     },
-    "plugins": {
-        "plugin_list", "plugin_install", "plugin_restart_status", "plugin_update",
-        "plugin_remove", "widget_list", "widget_add", "widget_reorder",
-        "widget_edit", "widget_delete", "microsub_channel_list",
-        "microsub_channel_create", "microsub_channel_reorder",
-        "microsub_channel_detail", "microsub_channel_edit",
-        "microsub_channel_delete", "microsub_channel_mark_read",
-        "microsub_feed_add", "microsub_feed_remove", "microsub_import_opml",
-        "mastodon_settings", "mastodon_disconnect", "mastodon_manual_sync",
+    "collectors": {
+        "collector_list",
+    },
+    "integrations": {
+        "mastodon_settings", "mastodon_disconnect",
     },
     "diagnostics": {
         "error_log_list", "error_log_detail", "task_log_list", "task_log_detail",

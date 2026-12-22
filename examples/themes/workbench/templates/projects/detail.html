@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+
+{% block title %}{{ project.name }} · Projects · {% endblock %}
+
+{% block content %}
+<p class="kicker project-crumbs"><a href="{{ theme_pages.projects }}">Projects</a>{% if project.family %} / {{ project.get_family_display }}{% endif %}</p>
+
+<div class="stack-v">
+  <section class="card proj-hero">
+    {% include "projects/_icon.html" with size="lg" %}
+    <div>
+      <h1>{{ project.name }}</h1>
+      <div class="md">{{ project.html }}</div>
+      <p class="meta">{% include "projects/_status.html" %}{% if project.stack %}<span>{{ project.stack|slice:":2"|join:" · " }}</span>{% endif %}{% if project.started_on %}<span>since {{ project.started_on|date:"M Y" }}</span>{% endif %}{% if card.commit_count %}<span>{{ card.commit_count }} commit{{ card.commit_count|pluralize }}</span>{% endif %}</p>
+    </div>
+    {% if project.repo_url or project.live_url %}
+    <div class="actions">
+      {% if project.live_url %}<a class="btn" href="{{ project.live_url }}">Visit →</a>{% endif %}
+      {% if project.repo_url %}<a class="btn{% if project.live_url %} ghost{% endif %}" href="{{ project.repo_url }}">{% firstof project.get_forge_display "Source" %} →</a>{% endif %}
+    </div>
+    {% endif %}
+  </section>
+
+  <div class="row">
+    {% if project.is_on_bench %}{% if project.bench_blurb or project.bench_target %}
+    <section class="card bench w5" aria-labelledby="bench-title">
+      <div class="label"><h2 id="bench-title">On the bench</h2></div>
+      {% if project.bench_target %}<p class="bench-name">{{ project.bench_target }}</p>{% endif %}
+      {% if project.bench_blurb %}<p>{{ project.bench_blurb }}</p>{% endif %}
+    </section>
+    {% endif %}{% endif %}
+
+    <section class="card w7" aria-labelledby="activity-title">
+      <div class="label"><h2 id="activity-title">Activity · last {{ heatmap.weeks|length }} weeks</h2><span>{{ heatmap.total }} commit{{ heatmap.total|pluralize }}</span></div>
+      {% if heatmap.total %}
+      <div class="heat" role="img" aria-label="{{ heatmap.total }} commit{{ heatmap.total|pluralize }} from {{ heatmap.start|date:'M j' }} to {{ heatmap.end|date:'M j' }}, a square for each day">{% for week in heatmap.weeks %}{% for day in week %}{% if day.is_future %}<i class="future"></i>{% else %}<i class="l{{ day.level }}" title="{{ day.date|date:'M j' }}: {{ day.count }}"></i>{% endif %}{% endfor %}{% endfor %}</div>
+      <p class="heat-legend" aria-hidden="true"><span>{{ heatmap.start|date:"M j" }}</span><span>{{ heatmap.end|date:"M j" }}</span></p>
+      {% endif %}
+      <dl class="facts">
+        {% with version=card.version %}{% if version %}<dt>latest release</dt><dd>{{ version.tag }} · {{ version.released_at|date:"M j, Y" }}{% if card.commits_since %} <span class="hot">({{ card.commits_since }} commit{{ card.commits_since|pluralize }} since)</span>{% endif %}</dd>{% endif %}{% endwith %}
+        {% if last_commit %}<dt>last push</dt><dd>{% include "core/_day.html" with day=last_commit.authored_at %} · “{{ last_commit.subject }}”</dd>{% endif %}
+        <dt>status</dt><dd>{{ project.get_status_display|lower }}</dd>
+        {% if project.stack %}<dt>stack</dt><dd class="stack">{% for item in project.stack %}<span>{{ item }}</span>{% endfor %}</dd>{% endif %}
+        {% if project.runs_on %}<dt>runs</dt><dd>{{ project.runs_on }}</dd>{% endif %}
+        {% if project.repo_url %}<dt>repo</dt><dd><a href="{{ project.repo_url }}">{{ project.repo_url|cut:"https://" }}</a></dd>{% endif %}
+      </dl>
+    </section>
+  </div>
+
+  <div class="row">
+    <section class="card w8" id="timeline" aria-labelledby="timeline-title">
+      <div class="label"><h2 id="timeline-title">Timeline</h2><span>releases · write-ups · digests</span></div>
+      {% if timeline or timeline_show %}
+      <nav class="fams tl-tabs" aria-label="What to show">
+        {% for value, label in timeline_filters %}<a class="chip" href="?{% if value %}show={{ value }}{% endif %}#timeline"{% if value == timeline_show %} aria-current="true"{% endif %}>{{ label|lower }}</a>
+        {% endfor %}
+      </nav>
+      {% endif %}
+      {% if timeline %}
+      <div class="timeline">
+        {% for entry in timeline %}
+        {% with post=entry.post %}
+        <article class="tl {{ entry.type }}">
+          {% if entry.type == "digest" %}
+          <p class="when">week of {% include "core/_day.html" with day=entry.week %} · digest</p>
+          <h3><a href="{{ post.get_absolute_url }}">{{ entry.commit_count }} commit{{ entry.commit_count|pluralize }}</a></h3>
+          <ul>{% for commit in entry.commits|slice:":5" %}<li>{{ commit.subject }}</li>{% endfor %}{% if entry.commit_count > 5 %}<li>and {{ entry.commit_count|add:"-5" }} more</li>{% endif %}</ul>
+          {% else %}
+          <p class="when"><time datetime="{{ entry.date|date:'c' }}">{% include "core/_day.html" with day=entry.date %}</time> · {{ post.get_kind_display|lower }}</p>
+          <h3><a href="{{ post.get_absolute_url }}">{% if entry.type == "release" %}{% firstof post.forge_release.tag post.title %}{% else %}{% include "blog/_name.html" %}{% endif %}</a></h3>
+          {% with summary=post.summary %}{% if summary %}<p>{{ summary|truncatechars:180 }}</p>{% endif %}{% endwith %}
+          {% endif %}
+        </article>
+        {% endwith %}
+        {% endfor %}
+      </div>
+      {% if timeline_show %}{% include "core/_pager.html" with page_obj=timeline query="show="|add:timeline_show hash="#timeline" %}{% else %}{% include "core/_pager.html" with page_obj=timeline hash="#timeline" %}{% endif %}
+      {% else %}
+      <p class="empty">{% if timeline_show %}None of those yet.{% else %}Nothing yet. Releases, write-ups and weekly digests land here as they happen.{% endif %}</p>
+      {% endif %}
+    </section>
+
+    {% if write_ups or unwritten or changelog or related_projects %}
+    <div class="w4 stack-v side-col">
+      {% if write_ups %}
+      <section class="card" aria-labelledby="writeups-title">
+        <div class="label"><h2 id="writeups-title">Write-ups</h2>{% if card.write_ups > write_ups|length %}<a href="{{ theme_pages.writing }}?project={{ project.slug }}">all {{ card.write_ups }} →</a>{% else %}<span>{{ card.write_ups }}</span>{% endif %}</div>
+        {% for post in write_ups %}{% include "blog/_link_row.html" %}{% endfor %}
+      </section>
+      {% endif %}
+      {% if unwritten %}
+      <section class="card" aria-labelledby="unwritten-title">
+        <div class="label"><h2 id="unwritten-title">Unwritten</h2><span>visible to me only</span></div>
+        <p class="lead-in">{{ unwritten.commit_count }} commits the week of {{ unwritten.week|date:"M j" }} and nothing written about them. Want a draft?</p>
+        <a class="btn ghost" href="{{ unwritten.draft_url }}">Draft a write-up</a>
+      </section>
+      {% endif %}
+      {% if changelog %}
+      <section class="card" aria-labelledby="versions-title">
+        <h2 class="label" id="versions-title">Versions</h2>
+        <ul class="versions plain">
+          {% for entry in changelog|slice:":6" %}{% include "projects/_version.html" %}{% endfor %}
+        </ul>
+        {% if changelog|length > 6 %}<details class="rest"><summary>+ {{ changelog|length|add:"-6" }} more</summary><ul class="versions plain">{% for entry in changelog|slice:"6:" %}{% include "projects/_version.html" %}{% endfor %}</ul></details>{% endif %}
+      </section>
+      {% endif %}
+      {% if related_projects %}
+      <section class="card" aria-labelledby="related-title">
+        <h2 class="label" id="related-title">Related projects</h2>
+        {% for project in related_projects %}
+        <div class="post-row"><span class="dotmark" aria-hidden="true"{% if project.color %} style="background:{{ project.color }}"{% endif %}></span><div><h3><a class="stretch" href="{{ project.get_absolute_url }}">{{ project.name }}</a></h3><small>{% if project.status == "retired" %}retired · {% endif %}{{ project.summary|truncatechars:80 }}</small></div></div>
+        {% endfor %}
+      </section>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

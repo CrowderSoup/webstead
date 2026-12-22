@@ -2,7 +2,7 @@ from pathlib import Path
 import sys
 
 import environ
-from core.themes import get_theme_static_dirs
+from celery.schedules import crontab
 
 # ---------------------------------------------------------------------------
 # Paths and environment
@@ -27,25 +27,9 @@ if not FIELD_ENCRYPTION_KEY:
         "Generate one with: python -c \"from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())\""
     )
 
-# Themes
-THEMES_ROOT = env("THEMES_ROOT", default=str(BASE_DIR / "themes"))
-THEME_STORAGE_PREFIX = env("THEME_STORAGE_PREFIX", default="themes")
-THEME_STARTUP_SYNC_ENABLED = env.bool("THEME_STARTUP_SYNC_ENABLED", default=True)
-THEMES_STARTUP_RECONCILE = env.bool("THEMES_STARTUP_RECONCILE", default=True)
-THEMES_STARTUP_UPLOAD_MISSING = env.bool("THEMES_STARTUP_UPLOAD_MISSING", default=False)
-
-# Plugins
-PLUGINS_ROOT = env("PLUGINS_ROOT", default=str(BASE_DIR / "plugins"))
-
-# Add plugins directory to sys.path so plugin packages are importable
-if PLUGINS_ROOT not in sys.path:
-    sys.path.insert(0, PLUGINS_ROOT)
-
-# Load third-party plugin apps
-try:
-    from config.installed_plugins import INSTALLED_PLUGIN_APPS
-except ImportError:
-    INSTALLED_PLUGIN_APPS = []
+# Where themes from before core.theme_store are. Only theme_import reads them.
+THEMES_ROOT = env("THEMES_ROOT", default="") or str(BASE_DIR / "themes")
+THEME_STORAGE_PREFIX = env("THEME_STORAGE_PREFIX", default="") or "themes"
 
 # ---------------------------------------------------------------------------
 # Hosts and security
@@ -61,7 +45,7 @@ if not DEBUG:
     CSRF_TRUSTED_ORIGINS = env.list("CSRF_TRUSTED_ORIGINS", default=[])
 
 WEBMENTION_TRUSTED_DOMAINS = env.list("WEBMENTION_TRUSTED_DOMAINS", default=[])
-MICROSUB_BASE_URL = env("MICROSUB_BASE_URL", default="")
+SITE_BASE_URL = env("SITE_BASE_URL", default="")
 
 # Comments + spam protection
 AKISMET_API_KEY = env("AKISMET_API_KEY", default="")
@@ -72,6 +56,22 @@ TURNSTILE_SECRET_KEY = env("TURNSTILE_SECRET_KEY", default="")
 # https://www.strava.com/settings/api (per-athlete tokens live in the DB).
 STRAVA_CLIENT_ID = env("STRAVA_CLIENT_ID", default="")
 STRAVA_CLIENT_SECRET = env("STRAVA_CLIENT_SECRET", default="")
+
+# Forge collector (collectors/forge). Each webhook secret turns that forge's
+# webhooks on. The tokens are optional: public repos can be read without one.
+GITHUB_WEBHOOK_SECRET = env("GITHUB_WEBHOOK_SECRET", default="")
+GITHUB_TOKEN = env("GITHUB_TOKEN", default="")
+FORGEJO_WEBHOOK_SECRET = env("FORGEJO_WEBHOOK_SECRET", default="")
+FORGEJO_URL = env("FORGEJO_URL", default="").rstrip("/")
+FORGEJO_TOKEN = env("FORGEJO_TOKEN", default="")
+
+# vTodo, for the tasks tagged "bench" (collectors/bench.py).
+VTODO_API_URL = env("VTODO_API_URL", default="").rstrip("/")
+VTODO_API_TOKEN = env("VTODO_API_TOKEN", default="")
+
+# Bluesky account whose public posts are collected (collectors/social). A handle
+# or a DID; empty turns it off.
+BLUESKY_HANDLE = "" if RUNNING_TESTS else env("BLUESKY_HANDLE", default="")
 
 # MCP server at /mcp (see mcp_server). Off unless enabled per site.
 MCP_ENABLED = env.bool("MCP_ENABLED", default=False)
@@ -120,6 +120,8 @@ INSTALLED_APPS = [
     # Local apps
     "core.apps.CoreConfig",
     "blog.apps.BlogConfig",
+    "projects.apps.ProjectsConfig",
+    "collectors.apps.CollectorsConfig",
     "files.apps.FilesConfig",
     "micropub.apps.MicropubConfig",
     "indieauth.apps.IndieauthConfig",
@@ -130,9 +132,7 @@ INSTALLED_APPS = [
     "microsub.apps.MicrosubConfig",
     "mastodon_integration.apps.MastodonIntegrationConfig",
     "strava_integration.apps.StravaIntegrationConfig",
-
-    # Third-party plugins from config/installed_plugins.py
-    *INSTALLED_PLUGIN_APPS,
+    "goals.apps.GoalsConfig",
 
     # Django apps
     "django.contrib.auth",
@@ -160,7 +160,7 @@ MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "analytics.middleware.AnalyticsMiddleware",
-    "core.middleware.ThemePreviewMiddleware",
+    "core.middleware.ThemeMiddleware",
     "django.middleware.common.CommonMiddleware",
     "core.middleware.RedirectMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -180,6 +180,19 @@ WSGI_APPLICATION = "config.wsgi.application"
 # Templates
 # ---------------------------------------------------------------------------
 
+# Where a template comes from when the active theme doesn't have it. The
+# built-in theme is last: it has the only copy of some pages, such as the
+# IndieAuth consent screen, and a theme that leaves one out must not break it.
+FALLBACK_TEMPLATE_LOADERS = [
+    "django.template.loaders.filesystem.Loader",
+    "django.template.loaders.app_directories.Loader",
+    (
+        "django.template.loaders.filesystem.Loader",
+        [BASE_DIR / "themes" / "webstead-default-2026" / "templates"],
+    ),
+]
+_TEMPLATE_LOADERS = ["core.template_loaders.ThemeTemplateLoader", *FALLBACK_TEMPLATE_LOADERS]
+
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
@@ -187,22 +200,9 @@ TEMPLATES = [
         "APP_DIRS": False,
         "OPTIONS": {
             "loaders": (
-                [
-                    "core.template_loaders.ThemeTemplateLoader",
-                    "django.template.loaders.filesystem.Loader",
-                    "django.template.loaders.app_directories.Loader",
-                ]
+                _TEMPLATE_LOADERS
                 if DEBUG or RUNNING_TESTS
-                else [
-                    (
-                        "core.template_loaders.ThemeAwareCachedLoader",
-                        [
-                            "core.template_loaders.ThemeTemplateLoader",
-                            "django.template.loaders.filesystem.Loader",
-                            "django.template.loaders.app_directories.Loader",
-                        ],
-                    )
-                ]
+                else [("core.template_loaders.ThemeAwareCachedLoader", _TEMPLATE_LOADERS)]
             ),
             "builtins": [
                 "core.templatetags.theme",
@@ -224,16 +224,22 @@ TEMPLATES = [
 # Database
 # ---------------------------------------------------------------------------
 
+# Tests use in-memory SQLite unless TEST_DB_ENGINE names another engine. It is
+# separate from DB_ENGINE so that a developer's .env never points the test
+# runner at a real server by accident.
 if RUNNING_TESTS:
+    _DB_ENGINE = env("TEST_DB_ENGINE", default="django.db.backends.sqlite3")
+else:
+    _DB_ENGINE = env("DB_ENGINE", default="django.db.backends.postgresql")
+
+if RUNNING_TESTS and _DB_ENGINE == "django.db.backends.sqlite3":
     DATABASES = {
         "default": {
-            "ENGINE": "django.db.backends.sqlite3",
+            "ENGINE": _DB_ENGINE,
             "NAME": ":memory:",
         }
     }
 else:
-    _DB_ENGINE = env("DB_ENGINE", default="django.db.backends.postgresql")
-
     if _DB_ENGINE == "django.db.backends.sqlite3":
         DATABASES = {
             "default": {
@@ -250,8 +256,13 @@ else:
                 "PASSWORD": env("DB_PASS"),
                 "HOST": env("DB_HOST"),
                 "PORT": env("DB_PORT"),
+                # Production connects through PgBouncer in transaction mode, where a
+                # server-side cursor (.iterator()) can outlive its connection.
+                "DISABLE_SERVER_SIDE_CURSORS": True,
             }
         }
+
+TEST_RUNNER = "config.test_runner.WebsteadTestRunner"
 
 # ---------------------------------------------------------------------------
 # Password validation
@@ -277,7 +288,8 @@ AUTH_PASSWORD_VALIDATORS = [
 # ---------------------------------------------------------------------------
 
 LANGUAGE_CODE = "en-us"
-TIME_ZONE = "UTC"
+# Decides which day, week or year something falls in, and how dates are shown.
+TIME_ZONE = "UTC" if RUNNING_TESTS else env("TIME_ZONE", default="UTC")
 USE_I18N = True
 USE_TZ = True
 
@@ -327,18 +339,6 @@ if RUNNING_TESTS:
     CELERY_TASK_EAGER_PROPAGATES = True
 
 CELERY_BEAT_SCHEDULE = {
-    "poll-microsub-feeds": {
-        "task": "microsub.tasks.poll_microsub_feeds",
-        "schedule": 900,  # every 15 min (matches REFETCH_INTERVAL_SECONDS)
-    },
-    "poll-mastodon-timeline": {
-        "task": "mastodon_integration.tasks.poll_mastodon_timeline",
-        "schedule": 900,  # every 15 min
-    },
-    "poll-mastodon-notifications": {
-        "task": "mastodon_integration.tasks.poll_mastodon_notifications",
-        "schedule": 900,  # every 15 min
-    },
     "publish-due-posts": {
         "task": "micropub.tasks.publish_due_posts",
         "schedule": 60,  # every minute, so scheduled posts go out on time
@@ -347,13 +347,33 @@ CELERY_BEAT_SCHEDULE = {
         "task": "mcp_server.tasks.prune_mcp_request_logs",
         "schedule": 86400,  # daily; keeps the agent activity log to 90 days
     },
+    "delete-expired-theme-uploads": {
+        "task": "mcp_server.tasks.delete_expired_theme_uploads",
+        "schedule": 600,
+    },
     "purge-old-visits": {
         "task": "analytics.tasks.purge_old_visits",
         "schedule": 86400,  # daily; honors SiteConfiguration.analytics_retention_days
     },
+    "purge-expired-sessions": {
+        "task": "core.tasks.purge_expired_sessions",
+        "schedule": 86400,  # daily; bounded per run, see core/tasks.py
+    },
     "reconcile-strava-activities": {
         "task": "strava_integration.tasks.reconcile_strava_activities",
         "schedule": 3600,  # hourly safety net; the webhook does the real-time work
+    },
+    "write-weekly-digests": {
+        "task": "collectors.tasks.write_weekly_digests",
+        "schedule": crontab(hour=7, minute=0),  # daily, so late commits get in; see collectors/forge/digests.py
+    },
+    "sync-vtodo-bench": {
+        "task": "collectors.tasks.sync_vtodo_bench",
+        "schedule": 600,  # does nothing unless vTodo is set up
+    },
+    "collect-social": {
+        "task": "collectors.social.tasks.collect_social",
+        "schedule": 600,  # does nothing unless Mastodon or Bluesky is connected
     },
 }
 
@@ -366,6 +386,10 @@ if RUNNING_TESTS:
     MEDIA_ROOT = BASE_DIR / "test_media"
     STORAGES = {
         "default": {
+            "BACKEND": "django.core.files.storage.FileSystemStorage",
+            "OPTIONS": {"location": MEDIA_ROOT},
+        },
+        "themes": {
             "BACKEND": "django.core.files.storage.FileSystemStorage",
             "OPTIONS": {"location": MEDIA_ROOT},
         },
@@ -403,6 +427,11 @@ else:
             "BACKEND": "storages.backends.s3.S3Storage",
             "OPTIONS": _S3_OPTIONS,
         },
+        # Theme revisions: same bucket, but templates are private.
+        "themes": {
+            "BACKEND": "core.theme_storage.ThemeS3Storage",
+            "OPTIONS": _S3_OPTIONS,
+        },
     }
 
     if not DEBUG:
@@ -416,7 +445,14 @@ else:
 
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
-STATICFILES_DIRS = [BASE_DIR / "static", *get_theme_static_dirs(BASE_DIR)]
+STATICFILES_DIRS = [
+    BASE_DIR / "static",
+    # The built-in theme. Other themes' static files are part of their revisions.
+    (
+        "themes/webstead-default-2026/static",
+        BASE_DIR / "themes" / "webstead-default-2026" / "static",
+    ),
+]
 
 WHITENOISE_MAX_AGE = 31536000
 
@@ -454,11 +490,7 @@ LOGGING = {
 if RUNNING_TESTS:
     LOGGING["loggers"].update(
         {
-            "core.themes": {"handlers": [], "level": "ERROR", "propagate": False},
-            "core.theme_sync": {"handlers": [], "level": "ERROR", "propagate": False},
             # Suppress 5xx request logs (e.g. intentional 502 in preview tests)
             "django.request": {"handlers": [], "level": "CRITICAL", "propagate": False},
-            # Suppress expected warning logs from websub/subscribe tests
-            "microsub.views": {"handlers": [], "level": "CRITICAL", "propagate": False},
         }
     )

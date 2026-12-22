@@ -8,12 +8,11 @@ app.config_from_object("django.conf:settings", namespace="CELERY")
 app.autodiscover_tasks(
     [
         "analytics",
+        "collectors",
         "core",
         "micropub",
-        "microsub",
-        "mastodon_integration",
         "strava_integration",
+        "collectors.social",
         "mcp_server",
     ],
-    force=True,
 )

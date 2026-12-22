@@ -1,0 +1,4 @@
+{% comment %}A menu link, marked when it is this page (page) or the section this page is in (true).{% endcomment %}
+{% with path=request.path section=url|add:"/" %}
+<li><a href="{{ url }}"{% if url == path or section == path %} aria-current="page"{% elif url == theme_pages.projects and path|slice:":10" == "/projects/" %} aria-current="true"{% elif url == theme_pages.writing and post.kind == "article" %} aria-current="true"{% elif url == theme_pages.stream and post.kind and post.kind != "article" %} aria-current="true"{% endif %}>{{ text }}</a></li>
+{% endwith %}

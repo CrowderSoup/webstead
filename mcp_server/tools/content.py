@@ -19,16 +19,21 @@ from blog import services
 from blog.models import Post, PostRevision
 
 from . import DESTRUCTIVE, READ_ONLY, WRITE, ToolError, check_confirm_token, make_confirm_token, tool
+from .projects import find_project, project_ref
 
 # Kinds an agent can create. Activities come from the Strava importer, and
 # events/RSVPs have no structured fields yet.
-CREATABLE_KINDS = ["note", "article", "photo", "reply", "like", "repost", "bookmark", "checkin"]
+CREATABLE_KINDS = ["note", "article", "photo", "reply", "like", "repost", "bookmark", "checkin", "release", "digest"]
 STATUSES = [services.DRAFT, services.SCHEDULED, services.PUBLISHED, services.DELETED]
 UPDATABLE_PROPERTIES = ["content", "name", "category", "location", "photo", "post-status"]
 
 POST_REF = {
     "id": {"type": "integer", "description": "Post id (from search_posts or get_post)."},
     "url": {"type": "string", "description": "The post's URL on this site. Use instead of id."},
+}
+PROJECT = {
+    "type": ["string", "null"],
+    "description": "Slug of the project the post is about. A private project is never shown with the post.",
 }
 PHOTOS = {
     "type": "array",
@@ -65,7 +70,12 @@ def _row(ctx, post) -> dict:
         "status": status,
         "published": _iso(post.published_on),
         "tags": sorted(post.tags.values_list("tag", flat=True)),
+        "project": project_ref(post.project),
+        "source": post.source,
     }
+    if post.source_id:
+        row["source_id"] = post.source_id
+        row["source_url"] = post.source_url
     preview = services.preview_url(ctx.actor, post)
     if preview:
         row["preview_url"] = preview
@@ -118,16 +128,10 @@ def _latest_revision_id(post):
 
 
 def _go_live_effects(post) -> dict:
-    """What going live sends: webmentions, Mastodon, Bridgy."""
-    from core.models import SiteConfiguration
-    from mastodon_integration.tasks import _should_syndicate
-    from micropub.webmention import _bridgy_publish_targets, _extract_targets
+    """What going live sends: webmentions."""
+    from micropub.webmention import _extract_targets
 
-    return {
-        "webmention_targets": sorted(set(_extract_targets(post))),
-        "mastodon": _should_syndicate(post),
-        "bridgy": _bridgy_publish_targets(SiteConfiguration.get_solo()),
-    }
+    return {"webmention_targets": sorted(set(_extract_targets(post)))}
 
 
 def _content_error(exc: services.ContentError):
@@ -141,7 +145,7 @@ def _content_error(exc: services.ContentError):
     name="search_posts",
     title="Search posts",
     description=(
-        "Find posts by text, kind, status, tag, or date. Returns compact rows, newest first "
+        "Find posts by text, kind, status, tag, project, or date. Returns compact rows, newest first "
         "(drafts first). Deleted posts only appear with status=deleted. "
         "Drafts and scheduled posts include a preview_url that works logged out."
     ),
@@ -152,6 +156,7 @@ def _content_error(exc: services.ContentError):
             "kind": {"type": "string", "description": "Post kind, e.g. note or article."},
             "status": {"type": "string", "enum": STATUSES},
             "tag": {"type": "string"},
+            "project": {"type": "string", "description": "Project slug, from list_projects."},
             "since": {"type": "string", "description": "Published on or after (ISO 8601)."},
             "until": {"type": "string", "description": "Published before (ISO 8601)."},
             "limit": {"type": "integer", "minimum": 1, "maximum": 50, "description": "Default 20."},
@@ -163,7 +168,7 @@ def _content_error(exc: services.ContentError):
     annotations=READ_ONLY,
 )
 def search_posts(ctx, arguments):
-    posts = Post.objects.prefetch_related("tags")
+    posts = Post.objects.select_related("project").prefetch_related("tags")
     status = arguments.get("status")
     now = timezone.now()
     if status == services.DELETED:
@@ -183,6 +188,8 @@ def search_posts(ctx, arguments):
         posts = posts.filter(kind=arguments["kind"])
     if arguments.get("tag"):
         posts = posts.filter(tags__tag=slugify(arguments["tag"]))
+    if arguments.get("project"):
+        posts = posts.filter(project=find_project(arguments["project"]))
     if arguments.get("since"):
         posts = posts.filter(published_on__gte=_parse_when(arguments["since"], "since"))
     if arguments.get("until"):
@@ -207,7 +214,7 @@ def search_posts(ctx, arguments):
     title="Get a post",
     description=(
         "Full source of one post: its Micropub properties, status, URLs, author, photos with "
-        "alt text, and Mastodon syndication state. Optionally its revision history."
+        "alt text, and the URL of its old toot, if it has one. Optionally its revision history."
     ),
     input_schema={
         "type": "object",
@@ -236,11 +243,7 @@ def get_post(ctx, arguments):
         mastodon_post = post.mastodon_post
     except ObjectDoesNotExist:
         mastodon_post = None
-    data["mastodon"] = {
-        "override": post.mastodon_syndicate,
-        "will_syndicate": _go_live_effects(post)["mastodon"],
-        "tooted": mastodon_post.mastodon_url if mastodon_post else None,
-    }
+    data["mastodon"] = {"tooted": mastodon_post.mastodon_url if mastodon_post else None}
     if arguments.get("include_revisions"):
         data["revisions"] = _revision_rows(post, 20)
     data["message"] = f"{post.kind} {post.pk} ({data['status']})."
@@ -272,6 +275,7 @@ def get_post(ctx, arguments):
             },
             "tags": {"type": "array", "items": {"type": "string"}},
             "photos": PHOTOS,
+            "project": PROJECT,
             "in_reply_to": {"type": "string"},
             "like_of": {"type": "string"},
             "repost_of": {"type": "string"},
@@ -281,10 +285,6 @@ def get_post(ctx, arguments):
             "published_at": {
                 "type": "string",
                 "description": "With status=published: when to go live (ISO 8601). Future = scheduled.",
-            },
-            "mastodon": {
-                "type": ["boolean", "null"],
-                "description": "Toot it when it goes live? null = the site's default for this kind.",
             },
         },
         "required": ["kind"],
@@ -318,7 +318,7 @@ def create_post(ctx, arguments):
     for field, needed_by in (("in_reply_to", "reply"), ("like_of", "like"), ("repost_of", "repost"), ("bookmark_of", "bookmark")):
         if kind == needed_by and not arguments.get(field):
             raise ToolError(f"A {kind} needs {field}.")
-    if kind in ("note", "article") and not (arguments.get("content") or "").strip():
+    if kind in ("note", "article", "release", "digest") and not (arguments.get("content") or "").strip():
         raise ToolError(f"A {kind} needs content.")
 
     try:
@@ -337,7 +337,7 @@ def create_post(ctx, arguments):
             in_reply_to=arguments.get("in_reply_to", ""),
             bookmark_of=arguments.get("bookmark_of", ""),
             mf2=mf2,
-            mastodon_syndicate=arguments.get("mastodon"),
+            project=find_project(arguments["project"]) if arguments.get("project") else None,
         )
     except services.ContentError as exc:
         _content_error(exc)
@@ -363,6 +363,7 @@ def create_post(ctx, arguments):
         f"properties ({', '.join(UPDATABLE_PROPERTIES)}) to lists of values; `delete` can also "
         "be a list of property names to clear. Example: "
         '{"id": 12, "replace": {"content": ["New text"]}, "add": {"category": ["travel"]}}. '
+        "`project` sets the post's project by slug, or clears it with null. "
         "Every change is saved as a revision and can be reverted. Editing a live post "
         "re-sends its webmentions."
     ),
@@ -373,6 +374,7 @@ def create_post(ctx, arguments):
             "replace": {"type": "object"},
             "add": {"type": "object"},
             "delete": {"type": ["object", "array"]},
+            "project": PROJECT,
         },
         "additionalProperties": False,
     },
@@ -388,8 +390,8 @@ def update_post(ctx, arguments):
     delete = arguments.get("delete") or {}
     if isinstance(delete, list):
         delete = {name: [] for name in delete}
-    if not (replace or add or delete):
-        raise ToolError("Nothing to change: pass replace, add, or delete.")
+    if not (replace or add or delete or "project" in arguments):
+        raise ToolError("Nothing to change: pass replace, add, delete, or project.")
 
     for op_name, op in (("replace", replace), ("add", add), ("delete", delete)):
         for prop, values in op.items():
@@ -405,15 +407,19 @@ def update_post(ctx, arguments):
     if new_status and new_status != services.post_status(post):
         ctx.require("create", action=f"change a post's status to {new_status}")
 
+    project = services.UNCHANGED
+    if "project" in arguments:
+        project = find_project(arguments["project"]) if arguments["project"] else None
+
     try:
-        services.update_post(ctx.actor, post, replace=replace, add=add, delete=delete)
+        services.update_post(ctx.actor, post, replace=replace, add=add, delete=delete, project=project)
     except services.ContentError as exc:
         _content_error(exc)
 
     post.refresh_from_db()
     data = _row(ctx, post)
     data["revision_id"] = _latest_revision_id(post)
-    changed = ", ".join(sorted({*replace, *add, *delete}))
+    changed = ", ".join(sorted({*replace, *add, *delete, *arguments.keys() & {"project"}}))
     data["message"] = f"Updated {changed}. Revert with revert_post(revision_id={data['revision_id']}) to undo."
     return data
 
@@ -423,8 +429,7 @@ def update_post(ctx, arguments):
     title="Publish a post",
     description=(
         "Publish a draft now, or schedule it with `at` (ISO 8601, in the future). Going live "
-        "sends webmentions and, per the site's settings, Mastodon and Bridgy; the result lists "
-        "what will be sent. Needs the `create` scope. Only publish when the user asked to."
+        "sends webmentions; the result lists what will be sent. Needs the `create` scope. Only publish when the user asked to."
     ),
     input_schema={
         "type": "object",
@@ -453,10 +458,7 @@ def publish_post(ctx, arguments):
     elif was_live:
         data["message"] = "It was already live. Its webmentions were re-sent; nothing else changed."
     elif already_sent:
-        data["message"] = (
-            "Published again. It went live before, so webmentions are re-sent but Mastodon and "
-            "Bridgy won't post it a second time."
-        )
+        data["message"] = "Published again. It went live before, so its webmentions are re-sent."
     else:
         data["message"] = "Published."
         data["sent"] = effects
@@ -542,7 +544,7 @@ def undelete_post(ctx, arguments):
     if data["status"] == services.PUBLISHED and post.went_live_at is None:
         data["message"] += (
             " Its scheduled time has passed, so it goes live within a minute and sends its "
-            "webmentions and syndication then."
+            "webmentions then."
         )
     return data
 
@@ -618,7 +620,8 @@ def revert_post(ctx, arguments):
 
     if not check_confirm_token(ctx, "revert_post", arguments):
         current = services._snapshot(post)
-        changes = sorted(k for k, v in revision.snapshot.items() if current.get(k) != v)
+        # Old snapshots can hold fields that have since been removed.
+        changes = sorted(k for k, v in revision.snapshot.items() if k in current and current[k] != v)
         return {
             "message": (
                 "Nothing changed yet. "

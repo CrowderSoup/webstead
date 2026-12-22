@@ -1,0 +1,48 @@
+{% if activity.track_url %}
+<div class="activity-map map js-only" data-gpx-url="{{ activity.track_url }}" data-units="{{ settings.activity_units }}" role="region" aria-label="Map of the route"></div>
+{% endif %}
+<div class="p-activity h-activity">
+  {% if activity.name %}<data class="p-name" value="{{ activity.name }}"></data>{% endif %}
+  {% if activity.activity_type %}<data class="p-activity-type" value="{{ activity.activity_type }}"></data>{% endif %}
+  {% with x=activity.properties %}
+  {# Strava's own numbers, for readers that parse this page. #}
+  {% if x.distance %}<data class="p-x-distance" value="{{ x.distance }}"></data>{% endif %}
+  {% if x.moving_time %}<data class="p-x-moving-time" value="{{ x.moving_time }}"></data>{% endif %}
+  {% if x.elapsed_time %}<data class="p-x-elapsed-time" value="{{ x.elapsed_time }}"></data>{% endif %}
+  {% if x.average_speed %}<data class="p-x-average-speed" value="{{ x.average_speed }}"></data>{% endif %}
+  {% if x.max_speed %}<data class="p-x-max-speed" value="{{ x.max_speed }}"></data>{% endif %}
+  {% if x.total_elevation_gain %}<data class="p-x-total-elevation-gain" value="{{ x.total_elevation_gain }}"></data>{% endif %}
+  {% if x.average_heartrate %}<data class="p-x-average-heartrate" value="{{ x.average_heartrate }}"></data>{% endif %}
+  {% if x.max_heartrate %}<data class="p-x-max-heartrate" value="{{ x.max_heartrate }}"></data>{% endif %}
+  {% if x.kudos_count %}<data class="p-x-kudos-count" value="{{ x.kudos_count }}"></data>{% endif %}
+  {% if x.start_latlng %}<data class="p-x-start-latlng" value="{{ x.start_latlng }}"></data>{% endif %}
+  {% if x.end_latlng %}<data class="p-x-end-latlng" value="{{ x.end_latlng }}"></data>{% endif %}
+  {% endwith %}
+  {% if activity.track_url %}
+  <section class="card activity-elevation js-only" data-activity-elevation aria-labelledby="elevation-title">
+    <header class="activity-elevation__header">
+      <h2 class="label" id="elevation-title">Elevation</h2>
+      <p>{% if not activity_metrics.elevation %}up <strong data-stat="elevation-gain">--</strong> · {% endif %}down <strong data-stat="elevation-loss">--</strong></p>
+    </header>
+    <svg class="activity-elevation__chart" role="img" aria-label="Elevation over time"></svg>
+    <p class="activity-elevation__empty" hidden>This track has no elevation.</p>
+  </section>
+  {% endif %}
+  {% if activity_metrics or activity.track_url %}
+  {# Stored numbers where there are any. The script works the others out from the track. #}
+  <dl class="card activity-stats{% if not activity_metrics %} js-only{% endif %}" data-activity-stats>
+    {% with stored=activity_metrics track=activity.track_url %}
+    {% if stored.distance %}<div><dt>Distance</dt><dd>{{ stored.distance }}</dd></div>
+    {% elif track %}<div class="js-only"><dt>Distance</dt><dd data-stat="distance">--</dd></div>{% endif %}
+    {% if stored.moving_time %}<div><dt>Moving time, h:mm</dt><dd>{{ stored.moving_time }}</dd></div>
+    {% elif track %}<div class="js-only"><dt>Moving time</dt><dd data-stat="moving-time">--</dd></div>{% endif %}
+    {% if stored.pace and "run" in stored.type %}<div><dt>Pace</dt><dd>{{ stored.pace }}</dd></div>
+    {% elif track %}<div class="js-only"><dt>Avg speed</dt><dd data-stat="avg-moving-speed">--</dd></div>{% endif %}
+    {% if stored.elevation %}<div><dt>Elevation gain</dt><dd>{{ stored.elevation }}</dd></div>{% endif %}
+    {% if track %}<div class="js-only"><dt>Max speed</dt><dd data-stat="max-speed">--</dd></div>{% endif %}
+    {% endwith %}
+  </dl>
+  {% endif %}
+</div>
+<div class="prose e-content">{{ post.html }}</div>
+{% include "blog/_photos.html" with photos=activity_photos %}

@@ -1,5 +1,4 @@
 from django import forms
-import re
 from django.core.exceptions import ValidationError
 from django.core.validators import EmailValidator, URLValidator
 from django.utils import timezone
@@ -7,6 +6,7 @@ from django.utils.text import slugify
 
 from analytics.bot_detection import validate_bot_pattern
 from analytics.models import UserAgentBotRule
+from blog import placement
 from blog.models import Comment, Post, Tag
 from indieauth.models import IndieAuthClient
 from indieauth.tokens import PERSONAL_TOKEN_SCOPES
@@ -22,7 +22,7 @@ from core.models import (
 )
 from files.models import File
 from micropub.models import Webmention
-from core.themes import discover_themes
+from projects.models import Project
 from core.widgets import EasyMDETextarea
 
 
@@ -177,7 +177,7 @@ class PostForm(forms.ModelForm):
             "repost_of",
             "in_reply_to",
             "bookmark_of",
-            "mastodon_syndicate",
+            "project",
         ]
         widgets = {
             "content": EasyMDETextarea(),
@@ -185,21 +185,26 @@ class PostForm(forms.ModelForm):
             "repost_of": forms.URLInput(attrs={"placeholder": "https://"}),
             "in_reply_to": forms.URLInput(attrs={"placeholder": "https://"}),
             "bookmark_of": forms.URLInput(attrs={"placeholder": "https://"}),
-            "mastodon_syndicate": forms.Select(
-                choices=[
-                    ("", "Default (use per-kind setting)"),
-                    ("true", "Publish to Mastodon"),
-                    ("false", "Don't publish to Mastodon"),
-                ]
-            ),
         }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.primary_kind_choices = self.PRIMARY_KIND_CHOICES
         self.more_kind_groups = self.MORE_KIND_GROUPS
+        project_kinds = [(Post.RELEASE, "Release"), (Post.DIGEST, "Digest")]
+        # Sites without projects see none of this.
+        has_projects = Project.objects.exists()
+        if has_projects:
+            self.fields["project"].empty_label = "No project"
+            self.fields["project"].label_from_instance = lambda project: (
+                project.name if project.is_public else f"{project.name} (private)"
+            )
+        else:
+            del self.fields["project"]
+        if has_projects or self.instance.kind in dict(project_kinds):
+            self.more_kind_groups = [*self.MORE_KIND_GROUPS, ("Projects", project_kinds)]
         if not self.instance.pk and not self.is_bound:
-            self.initial["kind"] = Post.NOTE
+            self.initial.setdefault("kind", Post.NOTE)
         self.fields["title"].required = False
         self.fields["slug"].required = False
         self.fields["content"].required = False
@@ -253,27 +258,9 @@ class PostForm(forms.ModelForm):
                 self.fields["checkin_name"].initial = checkin_data.get("name", "")
                 self.fields["checkin_latitude"].initial = checkin_data.get("latitude")
                 self.fields["checkin_longitude"].initial = checkin_data.get("longitude")
-        # Mastodon syndicate select: map bool/None model value to string choice
-        if self.instance.pk:
-            ms = self.instance.mastodon_syndicate
-            if ms is True:
-                self.fields["mastodon_syndicate"].initial = "true"
-            elif ms is False:
-                self.fields["mastodon_syndicate"].initial = "false"
-            else:
-                self.fields["mastodon_syndicate"].initial = ""
         if self.instance.pk and self.instance.published_on:
             local_time = timezone.localtime(self.instance.published_on)
             self.fields["published_on"].initial = local_time.strftime("%Y-%m-%dT%H:%M")
-
-    def clean_mastodon_syndicate(self):
-        """Convert the Select string value back to True / False / None."""
-        value = self.cleaned_data.get("mastodon_syndicate")
-        if value == "true":
-            return True
-        if value == "false":
-            return False
-        return None
 
     def clean_published_on(self):
         value = self.cleaned_data.get("published_on")
@@ -422,10 +409,7 @@ class TaskLogFilterForm(forms.Form):
         choices=[
             ("", "All tasks"),
             ("analytics.tasks.lookup_user_agent", "analytics.tasks.lookup_user_agent"),
-            ("core.tasks.reconcile_themes", "core.tasks.reconcile_themes"),
-            ("core.tasks.sync_themes", "core.tasks.sync_themes"),
             ("micropub.tasks.dispatch_webmentions", "micropub.tasks.dispatch_webmentions"),
-            ("microsub.tasks.poll_microsub_feeds", "microsub.tasks.poll_microsub_feeds"),
         ],
         label="Task",
     )
@@ -631,7 +615,6 @@ class FileForm(forms.ModelForm):
 
 
 class SiteConfigurationForm(forms.ModelForm):
-    active_theme = forms.ChoiceField(required=False, label="Active theme")
     favicon = forms.ModelChoiceField(
         queryset=File.objects.none(),
         required=False,
@@ -646,20 +629,16 @@ class SiteConfigurationForm(forms.ModelForm):
             "tagline",
             "site_url",
             "home_page",
+            "home_feed_mode",
+            "home_feed_redirect",
             "favicon",
             "site_author",
-            "active_theme",
             "main_menu",
             "footer_menu",
-            "default_feed_kinds",
-            "microsub_unfollow_removes_entries",
             "activity_units",
             "comments_enabled",
             "developer_tools_enabled",
             "analytics_retention_days",
-            "bridgy_publish_bluesky",
-            "bridgy_publish_flickr",
-            "bridgy_publish_github",
             "robots_txt",
         ]
         widgets = {
@@ -668,18 +647,15 @@ class SiteConfigurationForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        available_themes = discover_themes()
-        choices = [("", "Default theme (built-in templates)")]
-        for theme in available_themes:
-            label = theme.label
-            if theme.version:
-                label = f"{label} ({theme.version})"
-            choices.append((theme.slug, label))
-        self.fields["active_theme"].choices = choices
         self.fields["favicon"].queryset = File.objects.filter(kind=File.IMAGE).order_by(
             "-created_at"
         )
         self.fields["home_page"].queryset = Page.objects.order_by("title")
+        placements = placement.resolve(self.instance.feed_placement)
+        for kind, label in Post.KIND_CHOICES:
+            self.fields[f"placement_{kind}"] = forms.ChoiceField(
+                choices=placement.PLACEMENT_CHOICES, initial=placements[kind], required=False, label=label
+            )
         for field in self.fields.values():
             if isinstance(field.widget, forms.CheckboxInput):
                 field.widget.attrs.setdefault(
@@ -691,6 +667,23 @@ class SiteConfigurationForm(forms.ModelForm):
                     "class",
                     "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)",
                 )
+
+    @property
+    def placement_fields(self):
+        return [self[f"placement_{kind}"] for kind, _label in Post.KIND_CHOICES]
+
+    @property
+    def placement_help(self):
+        return SiteConfiguration._meta.get_field("feed_placement").help_text
+
+    def clean(self):
+        cleaned_data = super().clean()
+        # A kind the request leaves out keeps its placement.
+        chosen = {kind: cleaned_data.get(f"placement_{kind}") for kind, _label in Post.KIND_CHOICES}
+        self.instance.feed_placement = placement.merge(
+            self.instance.feed_placement, {kind: value for kind, value in chosen.items() if value}
+        )
+        return cleaned_data
 
 
 class ThemeUploadForm(forms.Form):
@@ -710,321 +703,6 @@ class ThemeUploadForm(forms.Form):
         if not file.name.lower().endswith(".zip"):
             raise ValidationError("Only .zip theme archives are supported.")
         return file
-
-
-class ThemeGitInstallForm(forms.Form):
-    git_url = forms.URLField(
-        label="Git URL",
-        help_text="Provide a public git URL (https) for the theme repository.",
-    )
-    slug = forms.SlugField(label="Theme slug")
-    ref = forms.CharField(
-        label="Git ref",
-        required=False,
-        help_text="Optional branch, tag, or commit to checkout.",
-    )
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        for name in ("git_url", "slug", "ref"):
-            self.fields[name].widget.attrs.setdefault(
-                "class",
-                "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)",
-            )
-        self.fields["slug"].widget.attrs.setdefault(
-            "data-slug-source", "input[name='git_url']"
-        )
-        self.fields["slug"].widget.attrs.setdefault("data-slug-source-kind", "url")
-        self.fields["git_url"].widget.attrs.setdefault("data-git-url-input", "true")
-        self.fields["ref"].widget.attrs.setdefault("data-git-ref-input", "true")
-        self.fields["ref"].widget.attrs.setdefault("list", "theme-git-ref-options")
-
-
-class ThemeFileForm(forms.Form):
-    theme = forms.ChoiceField(label="Theme")
-    path = forms.ChoiceField(label="File")
-    content = forms.CharField(
-        widget=forms.Textarea(
-            attrs={
-                "rows": 25,
-                "class": "w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 font-mono text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)",
-            }
-        )
-    )
-
-    def __init__(self, theme_choices, path_choices, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.fields["theme"].choices = theme_choices
-        self.fields["path"].choices = [(path, path) for path in path_choices]
-        if not path_choices:
-            self.fields["path"].required = False
-        self.fields["theme"].widget.attrs.setdefault(
-            "class",
-            "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)",
-        )
-        self.fields["path"].widget.attrs.setdefault(
-            "class",
-            "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)",
-        )
-
-
-class ThemeSettingsForm(forms.Form):
-    def __init__(self, schema: dict, *args, **kwargs):
-        self.schema = schema or {}
-        initial = kwargs.get("initial")
-        if isinstance(initial, dict):
-            initial = dict(initial)
-            fields = self.schema.get("fields")
-            if isinstance(fields, dict):
-                for name, definition in fields.items():
-                    if not isinstance(definition, dict):
-                        continue
-                    if definition.get("type") != "color_alpha":
-                        continue
-                    value = initial.get(name)
-                    if isinstance(value, str):
-                        hex_value, alpha = _rgba_to_hex_alpha(value)
-                        initial[name] = [hex_value, alpha]
-                    elif value is None:
-                        initial[name] = ["#000000", 1.0]
-            kwargs["initial"] = initial
-        super().__init__(*args, **kwargs)
-        fields = self.schema.get("fields")
-        if not isinstance(fields, dict):
-            return
-        for name, definition in fields.items():
-            if not isinstance(definition, dict):
-                continue
-            field_type = definition.get("type", "string")
-            label = definition.get("label") or name.replace("_", " ").title()
-            required = bool(definition.get("required"))
-            help_text = definition.get("help") or ""
-            form_field = _theme_settings_field(
-                field_type,
-                label=label,
-                required=required,
-                help_text=help_text,
-                definition=definition,
-            )
-            if form_field is not None:
-                self.fields[name] = form_field
-
-
-def _theme_settings_field(field_type, *, label, required, help_text, definition):
-    if field_type == "text":
-        field = forms.CharField(
-            required=required,
-            label=label,
-            help_text=help_text,
-            widget=forms.Textarea(attrs={"rows": 4}),
-        )
-    elif field_type == "boolean":
-        field = forms.BooleanField(
-            required=False,
-            label=label,
-            help_text=help_text,
-        )
-    elif field_type == "number":
-        field = forms.FloatField(
-            required=required,
-            label=label,
-            help_text=help_text,
-        )
-        _apply_theme_settings_number_attrs(field, definition)
-    elif field_type == "color":
-        field = forms.CharField(
-            required=required,
-            label=label,
-            help_text=help_text,
-            widget=forms.TextInput(attrs={"type": "color"}),
-        )
-    elif field_type == "color_alpha":
-        field = ColorAlphaField(
-            required=required,
-            label=label,
-            help_text=help_text,
-        )
-    elif field_type == "select":
-        choices = _theme_settings_choices(definition.get("choices"))
-        if not choices:
-            return None
-        field = forms.ChoiceField(
-            required=required,
-            label=label,
-            help_text=help_text,
-            choices=choices,
-        )
-    else:
-        field = forms.CharField(
-            required=required,
-            label=label,
-            help_text=help_text,
-        )
-
-    if isinstance(field.widget, forms.CheckboxInput):
-        field.widget.attrs.setdefault(
-            "class",
-            "h-4 w-4 rounded border-(--admin-border) text-(--admin-accent) focus:ring-(--admin-accent)",
-        )
-    elif isinstance(field.widget, forms.MultiWidget):
-        for subwidget in field.widget.widgets:
-            subwidget.attrs.setdefault(
-                "class",
-                "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)",
-            )
-    else:
-        field.widget.attrs.setdefault(
-            "class",
-            "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)",
-        )
-    return field
-
-
-_RGBA_RE = re.compile(
-    r"rgba?\(\s*(?P<r>\d{1,3})\s*,\s*(?P<g>\d{1,3})\s*,\s*(?P<b>\d{1,3})(?:\s*,\s*(?P<a>[\d.]+))?\s*\)"
-)
-
-
-def _clamp(value, min_value, max_value):
-    return max(min_value, min(max_value, value))
-
-
-def _rgba_to_hex_alpha(value):
-    if not isinstance(value, str):
-        return "#000000", 1.0
-    match = _RGBA_RE.fullmatch(value.strip())
-    if not match:
-        return value.strip(), 1.0
-    r = _clamp(int(match.group("r")), 0, 255)
-    g = _clamp(int(match.group("g")), 0, 255)
-    b = _clamp(int(match.group("b")), 0, 255)
-    alpha = match.group("a")
-    a = float(alpha) if alpha is not None else 1.0
-    a = _clamp(a, 0.0, 1.0)
-    return f"#{r:02x}{g:02x}{b:02x}", a
-
-
-def _hex_to_rgb(value):
-    if not isinstance(value, str):
-        return 0, 0, 0
-    raw = value.strip().lstrip("#")
-    if len(raw) == 3:
-        raw = "".join(ch * 2 for ch in raw)
-    if len(raw) != 6:
-        return 0, 0, 0
-    try:
-        return int(raw[0:2], 16), int(raw[2:4], 16), int(raw[4:6], 16)
-    except ValueError:
-        return 0, 0, 0
-
-
-class ColorHexInput(forms.TextInput):
-    input_type = "color"
-
-    def format_value(self, value):
-        if value is None:
-            return None
-        hex_value, _alpha = _rgba_to_hex_alpha(value)
-        return hex_value
-
-
-class ColorAlphaWidget(forms.MultiWidget):
-    def __init__(self, attrs=None):
-        widgets = [
-            ColorHexInput(),
-            forms.NumberInput(attrs={"min": "0", "max": "1", "step": "0.01"}),
-        ]
-        super().__init__(widgets, attrs)
-
-    def decompress(self, value):
-        if value is None:
-            return ["#000000", 1.0]
-        if isinstance(value, (list, tuple)) and len(value) == 2:
-            hex_value, alpha = _rgba_to_hex_alpha(value[0])
-            try:
-                alpha = float(value[1])
-            except (TypeError, ValueError):
-                alpha = alpha
-            return [hex_value, _clamp(alpha, 0.0, 1.0)]
-        hex_value, alpha = _rgba_to_hex_alpha(value)
-        return [hex_value, alpha]
-
-    def format_value(self, value):
-        if value is None:
-            return [None, None]
-        if isinstance(value, (list, tuple)) and len(value) == 2:
-            return list(value)
-        return self.decompress(value)
-
-    def get_context(self, name, value, attrs):
-        decompressed = self.decompress(value)
-        context = super().get_context(name, decompressed, attrs)
-        subwidgets = context.get("widget", {}).get("subwidgets", [])
-        if len(subwidgets) >= 2:
-            subwidgets[0]["value"] = decompressed[0]
-            subwidgets[1]["value"] = f"{float(decompressed[1]):.2f}" if decompressed[1] is not None else "1.00"
-        return context
-
-
-class ColorAlphaField(forms.Field):
-    widget = ColorAlphaWidget
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.widget = ColorAlphaWidget()
-
-    def prepare_value(self, value):
-        if isinstance(value, (list, tuple)) and len(value) >= 2:
-            hex_value, alpha = _rgba_to_hex_alpha(value[0])
-            try:
-                alpha = float(value[1])
-            except (TypeError, ValueError):
-                pass
-            return [hex_value, f"{_clamp(alpha, 0.0, 1.0):.2f}"]
-        hex_value, alpha = _rgba_to_hex_alpha(value)
-        return [hex_value, f"{_clamp(alpha, 0.0, 1.0):.2f}"]
-
-    def to_python(self, value):
-        if isinstance(value, (list, tuple)) and len(value) >= 2:
-            hex_value = value[0] or "#000000"
-            alpha = value[1]
-        else:
-            hex_value, alpha = _rgba_to_hex_alpha(value)
-        try:
-            alpha = float(alpha)
-        except (TypeError, ValueError):
-            alpha = 1.0
-        alpha = _clamp(alpha, 0.0, 1.0)
-        r, g, b = _hex_to_rgb(hex_value)
-        return f"rgba({r}, {g}, {b}, {alpha:.2f})"
-
-
-def _theme_settings_choices(raw_choices):
-    if not isinstance(raw_choices, list):
-        return []
-    choices = []
-    for item in raw_choices:
-        if isinstance(item, dict):
-            value = item.get("value")
-            label = item.get("label", value)
-        else:
-            value = item
-            label = item
-        if value is None:
-            continue
-        choices.append((value, label))
-    return choices
-
-
-def _apply_theme_settings_number_attrs(field, definition):
-    attrs = field.widget.attrs
-    attrs.setdefault("type", "number")
-    if isinstance(definition.get("min"), (int, float)):
-        attrs.setdefault("min", str(definition["min"]))
-    if isinstance(definition.get("max"), (int, float)):
-        attrs.setdefault("max", str(definition["max"]))
-    if isinstance(definition.get("step"), (int, float)):
-        attrs.setdefault("step", str(definition["step"]))
 
 
 class MenuForm(forms.ModelForm):
@@ -1255,176 +933,3 @@ class IndieAuthClientForm(forms.ModelForm):
     def save(self, commit=True):
         self.instance.redirect_uris = self.cleaned_data.get("redirect_uris_text", [])
         return super().save(commit=commit)
-
-
-class PluginGitInstallForm(forms.Form):
-    FIELD_CLASS = "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)"
-
-    git_url = forms.URLField(
-        label="Git URL",
-        help_text="Public git repository URL containing a plugin.json file.",
-    )
-    slug = forms.SlugField(
-        label="Plugin slug",
-        help_text="Unique identifier for this plugin (used as directory name).",
-    )
-    ref = forms.CharField(
-        required=False,
-        label="Branch / tag / commit",
-        help_text="Leave blank to use the default branch.",
-    )
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        for field in self.fields.values():
-            field.widget.attrs.setdefault("class", self.FIELD_CLASS)
-
-
-class WidgetInstanceForm(forms.Form):
-    FIELD_CLASS = "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)"
-
-    widget_type = forms.ChoiceField(label="Widget type", choices=[])
-    area = forms.ChoiceField(label="Area", choices=[])
-    order = forms.IntegerField(label="Order", initial=0, min_value=0)
-    is_active = forms.BooleanField(label="Active", required=False, initial=True)
-
-    def __init__(self, *args, instance=None, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.instance = instance
-
-        # Populate widget type choices from registry
-        from core.plugins import registry
-        self.fields["widget_type"].choices = registry.widget_choices()
-
-        # Populate area choices from active theme
-        from core.themes import get_active_theme_widget_areas
-        areas = get_active_theme_widget_areas()
-        self.fields["area"].choices = [(a["slug"], a["label"]) for a in areas]
-
-        # Build config fields based on selected widget type (or first available)
-        selected_type = None
-        if self.data:
-            selected_type = self.data.get("widget_type")
-        elif instance and instance.widget_type:
-            selected_type = instance.widget_type
-
-        if not selected_type and self.fields["widget_type"].choices:
-            selected_type = self.fields["widget_type"].choices[0][0]
-
-        self._config_field_keys = []
-        if selected_type:
-            cls = registry.get_widget_type(selected_type)
-            if cls:
-                schema_fields = (cls.config_schema or {}).get("fields", {})
-                for key, field_def in schema_fields.items():
-                    form_key = f"config_{key}"
-                    self._config_field_keys.append(key)
-                    field_type = field_def.get("type", "string")
-                    label = field_def.get("label", key)
-                    default = field_def.get("default", "")
-                    initial = ""
-                    if instance and isinstance(instance.config, dict):
-                        initial = instance.config.get(key, default)
-                    elif default:
-                        initial = default
-
-                    if field_type in ("text",):
-                        self.fields[form_key] = forms.CharField(
-                            label=label,
-                            required=False,
-                            initial=initial,
-                            widget=forms.Textarea(attrs={"rows": 5}),
-                        )
-                    elif field_type == "boolean":
-                        self.fields[form_key] = forms.BooleanField(
-                            label=label,
-                            required=False,
-                            initial=bool(initial),
-                        )
-                    elif field_type == "number":
-                        self.fields[form_key] = forms.IntegerField(
-                            label=label,
-                            required=False,
-                            initial=int(initial) if initial else None,
-                            min_value=0,
-                        )
-                    else:
-                        self.fields[form_key] = forms.CharField(
-                            label=label,
-                            required=False,
-                            initial=initial,
-                        )
-
-        # If editing an existing instance, populate initial values
-        if instance:
-            self.fields["widget_type"].initial = instance.widget_type
-            self.fields["area"].initial = instance.area
-            self.fields["order"].initial = instance.order
-            self.fields["is_active"].initial = instance.is_active
-
-        for name, field in self.fields.items():
-            if name == "is_active":
-                continue
-            field.widget.attrs.setdefault("class", self.FIELD_CLASS)
-
-    def clean_area(self):
-        area = self.cleaned_data.get("area")
-        from core.themes import get_active_theme_widget_areas
-        areas = get_active_theme_widget_areas()
-        valid_slugs = {a["slug"] for a in areas}
-        if area not in valid_slugs:
-            raise ValidationError(f"'{area}' is not a valid widget area for the active theme.")
-        return area
-
-    def save_instance(self):
-        """Save to a WidgetInstance, creating or updating as needed."""
-        from widgets.models import WidgetInstance
-
-        config = {}
-        for key in self._config_field_keys:
-            config[key] = self.cleaned_data.get(f"config_{key}")
-
-        if self.instance and self.instance.pk:
-            obj = self.instance
-        else:
-            obj = WidgetInstance()
-
-        obj.widget_type = self.cleaned_data["widget_type"]
-        obj.area = self.cleaned_data["area"]
-        obj.order = self.cleaned_data["order"]
-        obj.is_active = self.cleaned_data.get("is_active", True)
-        obj.config = config
-        obj.save()
-        return obj
-
-
-_ADMIN_INPUT_CLASS = (
-    "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white "
-    "px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) "
-    "focus:ring-(--admin-accent)"
-)
-
-
-class ChannelForm(forms.Form):
-    name = forms.CharField(
-        max_length=255,
-        label="Channel name",
-        widget=forms.TextInput(attrs={"class": _ADMIN_INPUT_CLASS, "placeholder": "e.g. Blogs"}),
-    )
-
-
-class SubscriptionForm(forms.Form):
-    url = forms.URLField(
-        max_length=2000,
-        label="Feed URL",
-        widget=forms.URLInput(attrs={"class": _ADMIN_INPUT_CLASS, "placeholder": "https://example.com/feed.xml"}),
-    )
-    channel = forms.CharField(widget=forms.HiddenInput())
-
-
-class OPMLImportForm(forms.Form):
-    opml_file = forms.FileField(
-        label="OPML file",
-        help_text="Upload an OPML file exported from your feed reader.",
-        widget=forms.FileInput(attrs={"accept": ".opml,.xml", "class": _ADMIN_INPUT_CLASS}),
-    )

@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+
+{% block title %}Couldn't connect · {% endblock %}
+
+{% block content %}
+<section class="card panel">
+  <h1>That didn't connect.</h1>
+  <p>{{ message }}</p>
+  <p class="actions"><a class="btn" href="/">Go home</a></p>
+</section>
+{% endblock %}

@@ -1,0 +1,4 @@
+{% comment %}
+Pictures of people on Mastodon and Bluesky are kept on this site. Those of
+webmentions are not, so they get a letter instead of a request to another site.
+{% endcomment %}{% if response.author_photo and response.source != "webmention" %}<img class="av u-photo" src="{{ response.author_photo }}" alt="{{ alt }}" width="40" height="40" loading="lazy">{% else %}<span class="av" aria-hidden="true">{{ response.author_name|first }}</span>{% if alt %}<span class="sr-only">{{ alt }}</span>{% endif %}{% endif %}

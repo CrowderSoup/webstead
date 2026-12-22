@@ -2,11 +2,9 @@ import json
 import re
 import tempfile
 from datetime import datetime, timedelta
-from pathlib import Path
 from unittest import mock
 
 from django.contrib.auth import get_user_model
-from django.contrib.messages import get_messages
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, TransactionTestCase
 from django.test.utils import override_settings
@@ -30,10 +28,8 @@ from core.models import (
     Page,
     RequestErrorLog,
     SiteConfiguration,
-    ThemeInstall,
 )
-from core.themes import ThemeDefinition, ThemeUpdateResult
-from core.test_utils import build_test_theme
+from core.test_utils import install_test_theme
 from files.models import Attachment, File
 from indieauth.models import (
     IndieAuthAccessToken,
@@ -42,8 +38,6 @@ from indieauth.models import (
     IndieAuthConsent,
 )
 from micropub.models import Webmention
-from microsub.models import Channel, Entry
-from widgets.models import WidgetInstance
 
 
 class SiteAdminAccessTests(TestCase):
@@ -445,71 +439,43 @@ class SiteAdminPageTests(TestCase):
         self.assertTrue(page.is_gallery)
 
     def test_gallery_page_shows_slider_in_template(self):
-        with (
-            tempfile.TemporaryDirectory() as themes_root,
-            tempfile.TemporaryDirectory() as media_root,
-        ):
-            with override_settings(THEMES_ROOT=themes_root, MEDIA_ROOT=media_root):
-                from core.themes import clear_template_caches
+        page_template = (
+            "{% load author %}"
+            "{% if page.is_gallery %}"
+            "{% with photos=page.attachments.all %}"
+            '{% include "blog/_photo_gallery.html" %}'
+            "{% endwith %}"
+            "{% endif %}"
+        )
+        gallery_template = (
+            "{% for photo in photos %}"
+            '<section class="photo-slider">{{ photo.asset.alt_text }}</section>'
+            "{% endfor %}"
+        )
+        install_test_theme(
+            "gallery-theme",
+            activate=True,
+            extra_files=[
+                ("templates/core/page.html", page_template),
+                ("templates/blog/_photo_gallery.html", gallery_template),
+            ],
+        )
+        with tempfile.TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
+            upload = SimpleUploadedFile("photo.jpg", b"fake-image-data", content_type="image/jpeg")
+            asset = File.objects.create(kind=File.IMAGE, file=upload, owner=self.staff)
+            page = Page.objects.create(
+                title="Slider Page",
+                slug="slider-page",
+                content="",
+                published_on=timezone.now(),
+                author=self.staff,
+                is_gallery=True,
+            )
+            Attachment.objects.create(content_object=page, asset=asset, role="photo", sort_order=0)
 
-                page_template = (
-                    "{% load author %}"
-                    "{% if page.is_gallery %}"
-                    "{% with photos=page.attachments.all %}"
-                    '{% include "blog/_photo_gallery.html" %}'
-                    "{% endwith %}"
-                    "{% endif %}"
-                )
-                gallery_template = (
-                    "{% for photo in photos %}"
-                    '<section class="photo-slider">{{ photo.asset.alt_text }}</section>'
-                    "{% endfor %}"
-                )
-                build_test_theme(
-                    "gallery-theme",
-                    themes_root,
-                    extra_files=[
-                        ("templates/core/page.html", page_template),
-                        ("templates/blog/_photo_gallery.html", gallery_template),
-                    ],
-                )
-                config = SiteConfiguration.get_solo()
-                config.active_theme = "gallery-theme"
-                config.save()
-                clear_template_caches()
+            response = self.client.get(reverse("page", kwargs={"slug": page.slug}))
 
-                try:
-                    upload = SimpleUploadedFile(
-                        "photo.jpg", b"fake-image-data", content_type="image/jpeg"
-                    )
-                    asset = File.objects.create(
-                        kind=File.IMAGE, file=upload, owner=self.staff
-                    )
-                    page = Page.objects.create(
-                        title="Slider Page",
-                        slug="slider-page",
-                        content="",
-                        published_on=timezone.now(),
-                        author=self.staff,
-                        is_gallery=True,
-                    )
-                    Attachment.objects.create(
-                        content_object=page,
-                        asset=asset,
-                        role="photo",
-                        sort_order=0,
-                    )
-
-                    response = self.client.get(
-                        reverse("page", kwargs={"slug": page.slug})
-                    )
-
-                    self.assertEqual(response.status_code, 200)
-                    self.assertContains(response, "photo-slider")
-                finally:
-                    config.active_theme = ""
-                    config.save()
-                    clear_template_caches()
+        self.assertContains(response, '<section class="photo-slider">')
 
 
 class SiteAdminAnalyticsTests(TestCase):
@@ -794,48 +760,6 @@ class SiteAdminAnalyticsTests(TestCase):
         self.assertContains(follow_response, "Provide a user agent to unignore.")
 
 
-class SiteAdminWidgetTests(TestCase):
-    def setUp(self):
-        super().setUp()
-        self.staff = get_user_model().objects.create_user(
-            username="widget-editor",
-            email="widgets@example.com",
-            password="password",
-            is_staff=True,
-        )
-
-    def test_widget_list_prefers_configured_title(self):
-        self.client.force_login(self.staff)
-        WidgetInstance.objects.create(
-            widget_type="text",
-            area="footer",
-            order=1,
-            config={"title": "IndieWeb WebRing"},
-        )
-
-        response = self.client.get(reverse("site_admin:widget_list"))
-
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "IndieWeb WebRing")
-        self.assertContains(response, "Text / HTML Block")
-        self.assertNotContains(response, ">text<", html=False)
-
-    def test_widget_list_falls_back_to_widget_label_without_title(self):
-        self.client.force_login(self.staff)
-        WidgetInstance.objects.create(
-            widget_type="recent_posts",
-            area="footer",
-            order=2,
-            config={},
-        )
-
-        response = self.client.get(reverse("site_admin:widget_list"))
-
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Recent Posts")
-        self.assertNotContains(response, ">recent_posts<", html=False)
-
-
 class SiteAdminPostTests(TestCase):
     def setUp(self):
         super().setUp()
@@ -937,11 +861,9 @@ class SiteAdminPostTests(TestCase):
             callback()
             queue_mock.assert_called_once()
 
-            args, kwargs = queue_mock.call_args
+            args = queue_mock.call_args.args
             self.assertIsInstance(args[0], Post)
             self.assertTrue(args[1].endswith(args[0].get_absolute_url()))
-            self.assertTrue(kwargs.get("include_bridgy"))
-            self.assertIn("settings_obj", kwargs)
 
     def test_post_form_renders_single_in_reply_to_field(self):
         self.client.force_login(self.staff)
@@ -1255,7 +1177,9 @@ class SiteAdminProfileEditTests(TestCase):
                 "title": "Updated title",
                 "main_menu": str(main_menu.id),
                 "footer_menu": str(footer_menu.id),
-                "default_feed_kinds": "article,note",
+                "placement_photo": "hidden",
+                "placement_article": "main_feed",
+                "home_feed_mode": "blog",
                 "activity_units": "imperial",
                 "analytics_retention_days": 90,
             },
@@ -1264,6 +1188,7 @@ class SiteAdminProfileEditTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Settings saved.")
+        self.assertEqual(SiteConfiguration.get_solo().feed_placement, {"photo": "hidden"})
 
     def test_site_settings_groups_primary_and_advanced_controls(self):
         self.client.force_login(self.staff)
@@ -1276,7 +1201,6 @@ class SiteAdminProfileEditTests(TestCase):
         self.assertContains(response, "Identity")
         self.assertContains(response, "Homepage and appearance")
         self.assertContains(response, "Publishing defaults")
-        self.assertContains(response, "Syndication")
         self.assertContains(response, "Crawler and developer controls")
         self.assertContains(response, "Unsaved changes")
         self.assertContains(
@@ -1299,12 +1223,12 @@ class SiteAdminProfileEditTests(TestCase):
                 "site_url": "https://advanced.example.com",
                 "main_menu": main_menu.id,
                 "footer_menu": footer_menu.id,
+                "home_feed_mode": "home",
+                "home_feed_redirect": "on",
                 "activity_units": "metric",
                 "analytics_retention_days": 30,
                 "comments_enabled": "on",
                 "developer_tools_enabled": "on",
-                "microsub_unfollow_removes_entries": "on",
-                "bridgy_publish_bluesky": "on",
                 "robots_txt": "User-agent: *\nDisallow: /private/",
             },
         )
@@ -1313,7 +1237,8 @@ class SiteAdminProfileEditTests(TestCase):
         settings_obj = SiteConfiguration.get_solo()
         self.assertTrue(settings_obj.comments_enabled)
         self.assertTrue(settings_obj.developer_tools_enabled)
-        self.assertTrue(settings_obj.microsub_unfollow_removes_entries)
+        self.assertEqual(settings_obj.home_feed_mode, "home")
+        self.assertTrue(settings_obj.home_feed_redirect)
         self.assertEqual(settings_obj.activity_units, "metric")
         self.assertEqual(settings_obj.analytics_retention_days, 30)
         self.assertIn("Disallow", settings_obj.robots_txt)
@@ -1681,153 +1606,6 @@ class SiteAdminMenuBuilderTests(TestCase):
 
         self.assertRedirects(response, reverse("site_admin:menu_list"))
         self.assertFalse(Menu.objects.filter(id=menu.id).exists())
-
-
-class SiteAdminThemeFileTests(TestCase):
-    def setUp(self):
-        super().setUp()
-        self.staff = get_user_model().objects.create_user(
-            username="editor",
-            email="editor@example.com",
-            password="password",
-            is_staff=True,
-        )
-
-    def test_theme_file_edit_rejects_disallowed_extension(self):
-        self.client.force_login(self.staff)
-        with tempfile.TemporaryDirectory() as themes_root:
-            with override_settings(THEMES_ROOT=themes_root):
-                build_test_theme("demo", themes_root)
-                response = self.client.post(
-                    reverse("site_admin:theme_file_edit", kwargs={"slug": "demo"}),
-                    {
-                        "theme": "demo",
-                        "path": "templates/base.html",
-                        "content": "test",
-                        "new_entry_name": "bad.exe",
-                        "new_file": "1",
-                    },
-                )
-
-                self.assertEqual(response.status_code, 302)
-                self.assertFalse(
-                    (Path(themes_root) / "demo" / "templates" / "bad.exe").exists()
-                )
-
-
-class SiteAdminThemeInstallTests(TestCase):
-    def setUp(self):
-        super().setUp()
-        self.staff = get_user_model().objects.create_user(
-            username="theme-admin",
-            email="theme-admin@example.com",
-            password="password",
-            is_staff=True,
-        )
-
-    def test_theme_install_from_git_validates_form(self):
-        self.client.force_login(self.staff)
-        response = self.client.post(
-            reverse("site_admin:theme_settings"),
-            {
-                "action": "install_git",
-                "git_url": "not-a-url",
-                "slug": "demo",
-            },
-        )
-
-        self.assertEqual(response.status_code, 200)
-        self.assertTrue(response.context["git_form"].errors)
-
-    def test_theme_install_from_git_invokes_helper(self):
-        self.client.force_login(self.staff)
-        theme = ThemeDefinition(slug="demo", path=Path("/tmp/demo"), label="Demo")
-        with mock.patch("site_admin.views.install_theme_from_git", return_value=theme) as install:
-            response = self.client.post(
-                reverse("site_admin:theme_settings"),
-                {
-                    "action": "install_git",
-                    "git_url": "https://example.com/demo.git",
-                    "ref": "main",
-                    "slug": "demo",
-                },
-            )
-
-        install.assert_called_once_with("https://example.com/demo.git", "demo", ref="main")
-        self.assertEqual(response.status_code, 302)
-
-    def test_theme_update_from_git_invokes_helper(self):
-        self.client.force_login(self.staff)
-        install = ThemeInstall.objects.create(
-            slug="demo",
-            source_type=ThemeInstall.SOURCE_GIT,
-            source_url="https://example.com/demo.git",
-            source_ref="main",
-        )
-        result = ThemeUpdateResult(slug="demo", ref="main", commit="abc123", updated=True)
-        with mock.patch("site_admin.views.update_theme_from_git", return_value=result) as update:
-            response = self.client.post(
-                reverse("site_admin:theme_install_detail", kwargs={"slug": install.slug}),
-                {"ref": "main"},
-            )
-
-        update.assert_called_once_with(install, ref="main")
-        self.assertEqual(response.status_code, 302)
-
-    def test_theme_settings_save_persists_values(self):
-        self.client.force_login(self.staff)
-        with tempfile.TemporaryDirectory() as themes_root:
-            with override_settings(THEMES_ROOT=themes_root):
-                metadata = {
-                    "label": "Demo",
-                    "slug": "demo",
-                    "settings": {
-                        "fields": {
-                            "accent_color": {"type": "color", "default": "#111111"},
-                            "show_banner": {"type": "boolean", "default": True},
-                        }
-                    },
-                }
-                build_test_theme("demo", themes_root, metadata=metadata)
-                settings_obj = SiteConfiguration.get_solo()
-                settings_obj.active_theme = "demo"
-                settings_obj.save()
-
-                response = self.client.post(
-                    reverse("site_admin:theme_settings"),
-                    {
-                        "action": "save_theme_settings",
-                        "accent_color": "#222222",
-                        "show_banner": "on",
-                    },
-                )
-
-        self.assertEqual(response.status_code, 302)
-        settings_obj.refresh_from_db()
-        self.assertEqual(
-            settings_obj.theme_settings.get("demo"),
-            {"accent_color": "#222222", "show_banner": True},
-        )
-
-    def test_theme_storage_healthcheck_defaults_read_only(self):
-        self.client.force_login(self.staff)
-        result = {
-            "ok": True,
-            "read_ok": True,
-            "write_ok": False,
-            "write_test": False,
-            "errors": [],
-        }
-        with mock.patch("site_admin.views.theme_storage_healthcheck", return_value=result) as healthcheck:
-            response = self.client.post(
-                reverse("site_admin:theme_settings"),
-                {"action": "theme_storage_healthcheck"},
-            )
-
-        healthcheck.assert_called_once_with(write_test=False)
-        self.assertEqual(response.status_code, 302)
-        messages = [message.message for message in get_messages(response.wsgi_request)]
-        self.assertTrue(any("healthcheck" in message.lower() for message in messages))
 
 
 class SiteAdminInteractionInboxTests(TestCase):
@@ -2314,72 +2092,6 @@ class SiteAdminIndieAuthSettingsTests(TestCase):
         self.assertEqual(response.status_code, 200)
         redacted = f"{token_hash[:6]}...{token_hash[-4:]}"
         self.assertContains(response, redacted)
-
-
-class MicrosubChannelTimelineTests(TestCase):
-    def setUp(self):
-        self.staff = get_user_model().objects.create_user(
-            username="editor",
-            email="editor@example.com",
-            password="password",
-            is_staff=True,
-        )
-        self.channel = Channel.objects.create(uid="news", name="News")
-        now = timezone.now()
-        self.photo_entry = Entry.objects.create(
-            channel=self.channel,
-            uid="photo-1",
-            data={"name": "A photo post", "photo": ["https://example.com/p.jpg"]},
-            published=now,
-            author_url="https://alice.example/",
-        )
-        self.note_entry = Entry.objects.create(
-            channel=self.channel,
-            uid="note-1",
-            data={"content": {"text": "hello world"}},
-            published=now,
-            author_url="https://bob.example/",
-        )
-
-    def test_requires_staff(self):
-        response = self.client.get(
-            reverse("site_admin:microsub_channel_timeline", kwargs={"uid": self.channel.uid})
-        )
-        self.assertNotEqual(response.status_code, 200)
-
-    def test_lists_entries_unfiltered(self):
-        self.client.force_login(self.staff)
-        response = self.client.get(
-            reverse("site_admin:microsub_channel_timeline", kwargs={"uid": self.channel.uid})
-        )
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.context["entries"]), 2)
-
-    def test_filters_by_kind(self):
-        self.client.force_login(self.staff)
-        response = self.client.get(
-            reverse("site_admin:microsub_channel_timeline", kwargs={"uid": self.channel.uid}),
-            {"kind": "photo"},
-        )
-        self.assertEqual(response.status_code, 200)
-        entries = response.context["entries"]
-        self.assertEqual(entries, [self.photo_entry])
-
-    def test_filters_by_author(self):
-        self.client.force_login(self.staff)
-        response = self.client.get(
-            reverse("site_admin:microsub_channel_timeline", kwargs={"uid": self.channel.uid}),
-            {"author": "https://bob.example/"},
-        )
-        entries = response.context["entries"]
-        self.assertEqual(entries, [self.note_entry])
-
-    def test_unknown_channel_404s(self):
-        self.client.force_login(self.staff)
-        response = self.client.get(
-            reverse("site_admin:microsub_channel_timeline", kwargs={"uid": "does-not-exist"})
-        )
-        self.assertEqual(response.status_code, 404)
 
 
 @mock.patch("micropub.webmention.queue_webmentions_for_post")

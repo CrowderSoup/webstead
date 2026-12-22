@@ -1,18 +1,23 @@
+from datetime import timedelta
 from typing import Optional
 
 from celery import shared_task
+from django.db import close_old_connections
+from django.utils import timezone
+
+from core.models import SiteConfiguration
+
+from .bot_detection import should_flag_user_agent
+from .models import UserAgentIgnore, Visit
+from .user_agents import fetch_user_agent_details
+from .utils import geolocate_ip
 
 
 @shared_task
 def lookup_user_agent(visit_id: int, user_agent: str) -> None:
-    from django.db import close_old_connections
-
-    from analytics.models import Visit
-    from analytics.user_agents import _fetch_user_agent_details
-
     close_old_connections()
     try:
-        details = _fetch_user_agent_details(user_agent)
+        details = fetch_user_agent_details(user_agent)
         if details:
             Visit.objects.filter(id=visit_id).update(user_agent_details=details)
     finally:
@@ -23,16 +28,8 @@ def lookup_user_agent(visit_id: int, user_agent: str) -> None:
 def purge_old_visits() -> int:
     """Delete visits older than SiteConfiguration.analytics_retention_days.
 
-    Scheduled daily by Celery Beat. A retention of 0 keeps visits forever.
-    Returns the number of rows deleted.
+    A retention of 0 keeps visits forever. Returns the number of rows deleted.
     """
-    from datetime import timedelta
-
-    from django.utils import timezone
-
-    from analytics.models import Visit
-    from core.models import SiteConfiguration
-
     days = SiteConfiguration.get_solo().analytics_retention_days
     if days == 0:
         return 0
@@ -53,22 +50,7 @@ def record_visit(
     duration: int,
     response_status_code: int,
 ) -> None:
-    """
-    Does the slow part of AnalyticsMiddleware (geolocation HTTP call + DB
-    writes) off the request/response cycle, so a page response never waits
-    on a third-party API. See analytics/middleware.py.
-
-    Imports are deferred: celery's autodiscover_tasks() imports this module
-    before the Django app registry is ready, so a module-level model import
-    would raise AppRegistryNotReady.
-    """
-    from django.db import close_old_connections
-
-    from analytics.bot_detection import should_flag_user_agent
-    from analytics.models import UserAgentIgnore, Visit
-    from analytics.user_agents import enqueue_user_agent_lookup
-    from analytics.utils import geolocate_ip
-
+    """The slow part of AnalyticsMiddleware: geolocation HTTP call and DB writes."""
     close_old_connections()
     try:
         if UserAgentIgnore.objects.filter(user_agent=user_agent).exists():
@@ -93,6 +75,7 @@ def record_visit(
             suspected_bot_pattern_version=pattern_version,
         )
 
-        enqueue_user_agent_lookup(visit.id, visit.user_agent)
+        if user_agent:
+            lookup_user_agent.delay(visit.id, user_agent)
     finally:
         close_old_connections()

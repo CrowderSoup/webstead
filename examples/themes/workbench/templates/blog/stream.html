@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% load author %}
+
+{% block title %}Stream · {% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <p class="kicker">Stream</p>
+  <h1>Everything, as it happens.</h1>
+  <p>The one chronological view of the site. <strong>Main feed</strong> is what I wrote plus releases, the same posts as the RSS feed. <strong>Everything</strong> adds the rest: commit digests, runs, likes and bookmarks.</p>
+</div>
+
+<div class="layout">
+  <div class="h-feed">
+    <a class="p-name u-url" href="{{ theme_pages.stream }}" hidden>{{ settings.title }} stream</a>
+    <a class="p-author h-card" href="/" hidden>{% author_hcard_name %}</a>
+    <nav aria-label="Which posts">
+      <div class="feed-switch">
+        <a href="{{ theme_pages.stream }}"{% if feed == "main" %} aria-current="true"{% endif %}>Main feed</a>
+        <a href="{{ theme_pages.stream }}?all=1"{% if feed == "all" %} aria-current="true"{% endif %}>Everything</a>
+      </div>
+      {% if kind_filters|length > 1 %}
+      <div class="fams">
+        <a class="chip" href="{{ theme_pages.stream }}{% if feed == 'all' %}?all=1{% endif %}"{% if not selected_kinds and not selected_tags %} aria-current="true"{% endif %}>all kinds</a>
+        {% for kind in kind_filters %}{% if kind.in_main_feed or feed == "all" %}
+        <a class="chip" href="{{ theme_pages.stream }}?kind={{ kind.value }}{% if feed == 'all' %}&amp;all=1{% endif %}"{% if kind.selected %} aria-current="true"{% endif %}>{{ kind.label|lower }} · {{ kind.count }}</a>
+        {% endif %}{% endfor %}
+      </div>
+      {% endif %}
+    </nav>
+    {% if selected_tags %}<p class="feed-hint">Tagged {% for tag in selected_tags %}#{{ tag }}{% if not forloop.last %} and {% endif %}{% endfor %} · <a class="more" href="{{ theme_pages.stream }}">show everything</a></p>{% endif %}
+
+    {% for group in groups %}
+    <h2 class="day">{{ group.label }}</h2>
+    {% for entry in group.entries %}
+      {% if entry.week %}{% include "blog/_week.html" with week=entry.week %}{% else %}{% include "blog/_entry.html" with post=entry.post %}{% endif %}
+    {% endfor %}
+    {% empty %}
+    <section class="card"><p class="empty">{% if selected_kinds or selected_tags %}Nothing here matches that.{% else %}Quiet so far. The first post is on its way.{% endif %}</p></section>
+    {% endfor %}
+
+    {% include "core/_pager.html" with page_obj=entries query=filter_query %}
+  </div>
+
+  <aside class="side" aria-label="About the stream">
+    {% if kind_filters %}
+    <section class="card" aria-labelledby="where-title">
+      <h2 class="label" id="where-title">What goes where</h2>
+      <dl class="facts">
+        <dt>main feed</dt><dd>{% for kind in kind_filters %}{% if kind.in_main_feed %}<span class="listed">{{ kind.label|lower }}</span>{% endif %}{% endfor %}</dd>
+        <dt>stream only</dt><dd>{% for kind in kind_filters %}{% if not kind.in_main_feed %}<span class="listed">{{ kind.label|lower }}</span>{% endif %}{% endfor %}</dd>
+      </dl>
+    </section>
+    {% endif %}
+    <section class="card" aria-labelledby="slice-title">
+      <h2 class="label" id="slice-title">Subscribe to a slice</h2>
+      <ul class="tags plain">
+        <li><a href="{{ feed_url }}">main feed</a></li>
+        <li><a href="{{ feed_url }}?all=1">everything</a></li>
+        {% for kind in kind_filters %}{% if kind.value == "article" or kind.value == "release" or kind.value == "activity" %}<li><a href="{{ feed_url }}?kind={{ kind.value }}">{{ kind.label|lower }}</a></li>{% endif %}{% endfor %}
+        {% if filter_query and entries %}<li><a href="{{ feed_url }}?{{ feed_filter_query }}">what's on this page</a></li>{% endif %}
+      </ul>
+    </section>
+  </aside>
+</div>
+{% endblock %}

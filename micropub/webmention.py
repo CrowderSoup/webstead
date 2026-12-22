@@ -17,12 +17,6 @@ from .models import Webmention
 
 logger = logging.getLogger(__name__)
 
-BRIDGY_PUBLISH_TARGETS = (
-    ("bridgy_publish_bluesky", "https://brid.gy/publish/bluesky"),
-    ("bridgy_publish_flickr", "https://brid.gy/publish/flickr"),
-    ("bridgy_publish_github", "https://brid.gy/publish/github"),
-)
-
 
 class _WebmentionDiscoveryParser(HTMLParser):
     def __init__(self):
@@ -173,14 +167,6 @@ def _post_from_url(url: str) -> Optional[Post]:
         return None
 
 
-def _is_globally_blocked_target(target_url: str) -> bool:
-    from microsub.models import BlockedUser
-    from microsub.utils import url_matches_profile_prefix
-
-    blocked_urls = BlockedUser.objects.filter(channel__isnull=True).values_list("url", flat=True)
-    return any(url_matches_profile_prefix(blocked_url, target_url) for blocked_url in blocked_urls)
-
-
 def _send_webmention_request(
     source_url: str,
     target_url: str,
@@ -254,20 +240,6 @@ def send_webmention(
     mention_type: str = Webmention.MENTION,
     local_post: Optional[Post] = None,
 ) -> Webmention:
-    if _is_globally_blocked_target(target_url):
-        if not local_post:
-            local_post = _post_from_url(source_url)
-        mention_type = mention_type if mention_type in dict(Webmention.MENTION_CHOICES) else Webmention.MENTION
-        return Webmention.objects.create(
-            source=source_url,
-            target=target_url,
-            mention_type=mention_type,
-            status=Webmention.REJECTED,
-            target_post=local_post,
-            error="Target blocked by Microsub global block",
-            is_incoming=False,
-        )
-
     status, error = _send_webmention_request(source_url, target_url, mention_type)
     if status == Webmention.REJECTED and "No webmention endpoint" not in error:
         retry_status, retry_error = _send_webmention_request(
@@ -291,10 +263,6 @@ def send_webmention(
 
 
 def resend_webmention(webmention: Webmention) -> Webmention:
-    if _is_globally_blocked_target(webmention.target):
-        webmention.record_send_result(Webmention.REJECTED, "Target blocked by Microsub global block")
-        return webmention
-
     status, error = _send_webmention_request(webmention.source, webmention.target, webmention.mention_type)
     if status == Webmention.REJECTED and "No webmention endpoint" not in error:
         retry_status, retry_error = _send_webmention_request(
@@ -323,7 +291,7 @@ def send_webmentions_for_post(post: Post, source_url: str) -> None:
     targets = [
         url
         for url in _extract_targets(post)
-        if urllib.parse.urlparse(url).netloc != source_host and not _is_globally_blocked_target(url)
+        if urllib.parse.urlparse(url).netloc != source_host
     ]
     existing_targets = set()
     if targets:
@@ -354,41 +322,7 @@ def send_webmentions_for_post(post: Post, source_url: str) -> None:
         )
 
 
-def _bridgy_publish_targets(settings_obj) -> list[str]:
-    if not settings_obj:
-        return []
-    targets = []
-    for field_name, target_url in BRIDGY_PUBLISH_TARGETS:
-        if getattr(settings_obj, field_name, False):
-            targets.append(target_url)
-    return targets
-
-
-def send_bridgy_publish_webmentions(post: Post, source_url: str, settings_obj) -> None:
-    targets = [target for target in _bridgy_publish_targets(settings_obj) if not _is_globally_blocked_target(target)]
-    if not targets:
-        return
-    existing_targets = set(
-        Webmention.objects.filter(source=source_url, target__in=targets).values_list("target", flat=True)
-    )
-    for target in targets:
-        if target in existing_targets:
-            continue
-        send_webmention(
-            source_url,
-            target,
-            mention_type=Webmention.MENTION,
-            local_post=post,
-        )
-
-
-def queue_webmentions_for_post(
-    post: Post,
-    source_url: str,
-    *,
-    include_bridgy: bool = False,
-    settings_obj=None,
-) -> None:
+def queue_webmentions_for_post(post: Post, source_url: str) -> None:
     from micropub.tasks import dispatch_webmentions
 
     # Drafts and scheduled posts send nothing yet; publish_due_posts queues
@@ -396,24 +330,11 @@ def queue_webmentions_for_post(
     if not post.is_live():
         return
     if post.went_live_at is None:
-        claimed = Post.objects.filter(pk=post.pk, went_live_at__isnull=True).update(
-            went_live_at=timezone.now()
-        )
-        post.went_live_at = timezone.now()
-        # the first time a post goes live it always goes to Bridgy, even when
-        # the caller thought it was already published (e.g. a scheduled post)
-        if claimed:
-            include_bridgy = True
+        now = timezone.now()
+        Post.objects.filter(pk=post.pk, went_live_at__isnull=True).update(went_live_at=now)
+        post.went_live_at = now
 
-    dispatch_webmentions.delay(post.id, source_url, include_bridgy=include_bridgy)
-
-    # Dispatch Mastodon syndication unconditionally — the task itself checks
-    # _should_syndicate() and idempotency, so it is safe to call on every save.
-    try:
-        from mastodon_integration.tasks import publish_post_to_mastodon
-        publish_post_to_mastodon.delay(post.id)
-    except Exception:
-        import logging
-        logging.getLogger(__name__).exception(
-            "queue_webmentions_for_post: failed to dispatch publish_post_to_mastodon"
-        )
+    # Collected posts repeat something published elsewhere; they notify nobody.
+    if post.source != Post.MANUAL:
+        return
+    dispatch_webmentions.delay(post.id, source_url)

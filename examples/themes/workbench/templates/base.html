@@ -1,0 +1,106 @@
+{% load static author %}<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}{% endblock %}{{ settings.title|default:"Home" }}{% block title_end %}{% endblock %}</title>
+    <meta name="color-scheme" content="light dark">
+    {# Before anything is painted, so that a remembered choice doesn't flash. #}
+    <script>
+      document.documentElement.classList.add("js");
+      try {
+        const saved = localStorage.getItem("wb-theme");
+        if (saved === "light" || saved === "dark") document.documentElement.dataset.theme = saved;
+      } catch { /* storage is off: follow the system */ }
+    </script>
+    <link rel="icon" href="{% if settings.favicon_id %}{{ settings.favicon.file.url }}{% else %}{% static 'favicon.svg' %}{% endif %}">
+    <link rel="preload" href="{% theme_static 'fonts/space-grotesk-latin.woff2' %}" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="{% theme_static 'fonts/inter-latin.woff2' %}" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="{% theme_static 'css/fonts.css' %}">
+    <link rel="stylesheet" href="{% theme_static 'css/workbench.css' %}">
+
+    {% if feed_url %}
+    <link rel="alternate" type="application/rss+xml" href="{{ feed_url }}" title="{{ settings.title }} RSS">
+    {% endif %}
+    <link rel="indieauth-metadata" href="{% url 'indieauth-metadata' %}">
+    <link rel="authorization_endpoint" href="{% url 'indieauth-authorize' %}">
+    <link rel="token_endpoint" href="{% url 'indieauth-token' %}">
+    <link rel="micropub" href="{% url 'micropub-endpoint' %}">
+    <link rel="webmention" href="{% url 'webmention-endpoint' %}">
+
+    {% firstof og_title settings.title as share_title %}
+    {% firstof og_description settings.tagline as share_text %}
+    {% firstof og_image og_default_image as share_image %}
+    <meta name="description" content="{{ share_text }}">
+    <meta property="og:site_name" content="{{ settings.title }}">
+    <meta property="og:title" content="{{ share_title }}">
+    <meta property="og:description" content="{{ share_text }}">
+    <meta property="og:type" content="{% firstof og_type 'website' %}">
+    <meta property="og:url" content="{% firstof og_url request_url %}">
+    {% if share_image %}
+    <meta property="og:image" content="{{ share_image }}">
+    <meta property="og:image:alt" content="{% firstof og_image_alt settings.title %}">
+    <meta name="twitter:image" content="{{ share_image }}">
+    {% endif %}
+    <meta name="twitter:card" content="summary{% if share_image %}_large_image{% endif %}">
+    <meta name="twitter:title" content="{{ share_title }}">
+    <meta name="twitter:description" content="{{ share_text }}">
+
+    <script src="{% static 'js/webstead.js' %}" defer></script>{# the admin bar #}
+    {% block head %}{% endblock %}
+    <script src="{% theme_static 'js/workbench.js' %}" defer></script>
+  </head>
+  <body data-site-admin-bar-url="{% url 'site_admin:admin_bar' %}">
+    <a class="skip-link" href="#content">Skip to content</a>
+    <div class="wrap">
+      <header class="site-header">
+        <a class="logo" href="/" rel="home"><i aria-hidden="true">{{ theme.settings.logo_initials }}</i>{{ settings.title|default:"Home" }}</a>
+        {% with commit=live_commit %}{% if commit %}
+        <a class="live" href="{{ commit.project.get_absolute_url }}"><span class="dot" aria-hidden="true"></span>{{ commit.project.slug }} · pushed {% include "core/_day.html" with day=commit.authored_at %}</a>
+        {% endif %}{% endwith %}
+        <nav class="site-nav" aria-label="Main">
+          <ul class="plain">
+            {% if menu_items %}
+              {% for item in menu_items %}{% include "core/_menu_item.html" with url=item.url text=item.text %}{% endfor %}
+            {% else %}
+              {% include "core/_menu_item.html" with url="/" text="Home" %}
+              {% include "core/_menu_item.html" with url=theme_pages.projects text="Projects" %}
+              {% include "core/_menu_item.html" with url=theme_pages.writing text="Writing" %}
+              {% include "core/_menu_item.html" with url=theme_pages.stream text="Stream" %}
+              {% include "core/_menu_item.html" with url=theme_pages.now text="Now" %}
+              {% include "core/_menu_item.html" with url=theme_pages.about text="About" %}
+            {% endif %}
+          </ul>
+          <button type="button" class="theme-toggle js-only" title="Switch between light and dark" aria-label="Switch between light and dark"><span aria-hidden="true">◐</span></button>
+        </nav>
+      </header>
+
+      {% block messages %}{% include "core/_messages.html" %}{% endblock %}
+
+      <main id="content" tabindex="-1">
+        {% block content %}{% endblock %}
+      </main>
+
+      <footer class="site-footer">
+        <div class="foot-row">
+          <span>© {% now "Y" %} <a href="{% static 'pubkey.txt' %}" rel="me pgpkey">{% firstof site_author_display_name settings.title %}</a></span>
+          <ul class="plain">
+            {% if feed_url %}<li><a href="{{ feed_url }}">RSS</a></li>{% endif %}
+            <li><a href="{{ posts_index_url }}">h-feed</a></li>
+            {% for profile in site_author_hcard.urls.all %}
+            <li><a href="{{ profile.href }}" rel="me{% if profile.kind == 'bsky' %} atproto{% endif %}">{% include "core/_profile_name.html" %}</a></li>
+            {% endfor %}
+            {% for item in footer_menu_items %}
+            <li><a href="{{ item.url }}">{{ item.text }}</a></li>
+            {% endfor %}
+          </ul>
+          <span class="right">built on <a href="https://github.com/CrowderSoup/webstead">Webstead</a> · theme: {{ theme.label }}</span>
+        </div>
+        <div class="foot-row">
+          <span><a href="https://xn--sr8hvo.ws/previous" aria-label="Previous site in the webring">←</a> An <a href="https://xn--sr8hvo.ws">IndieWeb Webring</a> <span aria-hidden="true">🕸💍</span> <a href="https://xn--sr8hvo.ws/next" aria-label="Next site in the webring">→</a></span>
+          <a class="right" href="https://www.digitalocean.com/?refcode=e8a35322f3f0&amp;utm_campaign=Referral_Invite&amp;utm_medium=Referral_Program&amp;utm_source=badge"><img src="https://web-platforms.sfo2.cdn.digitaloceanspaces.com/WWW/Badge%203.svg" alt="DigitalOcean Referral Badge" width="200" height="65" loading="lazy"></a>
+        </div>
+      </footer>
+    </div>
+  </body>
+</html>

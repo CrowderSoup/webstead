@@ -130,6 +130,7 @@ On container startup, Webstead will:
 - run migrations
 - create the S3/MinIO bucket (if missing)
 - apply a public-read bucket policy (optional)
+- import themes from before revisions
 - run `collectstatic`
 
 You can tune this behavior via environment variables:
@@ -144,7 +145,10 @@ STORAGE_BOOTSTRAP=true
 STORAGE_BOOTSTRAP_BUCKET=true
 STORAGE_BOOTSTRAP_POLICY=true
 STORAGE_BUCKET_PUBLIC_READ=true
+THEME_IMPORT=true
 ```
+
+The bucket policy leaves theme templates private. If you manage the policy yourself, don't grant public read on `theme-revisions/*/templates/*` or `theme-revisions/*/theme.json`: a policy grant overrides an object's private ACL.
 
 ---
 
@@ -214,6 +218,7 @@ Optional:
 - `AKISMET_API_KEY`
 - `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`
 - `STRAVA_CLIENT_ID`, `STRAVA_CLIENT_SECRET` — register an app at [strava.com/settings/api](https://www.strava.com/settings/api). The webhook (used for auto-posting) requires the site to be publicly reachable over HTTPS.
+- `GITHUB_WEBHOOK_SECRET`, `GITHUB_TOKEN`, `FORGEJO_WEBHOOK_SECRET`, `FORGEJO_URL`, `FORGEJO_TOKEN`, `BLUESKY_HANDLE`, `VTODO_API_URL`, `VTODO_API_TOKEN` — see Collectors in the README.
 
 ---
 

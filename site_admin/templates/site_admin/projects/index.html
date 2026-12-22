@@ -1,0 +1,45 @@
+{% extends "site_admin/base.html" %}
+
+{% block title %}Projects{% endblock %}
+
+{% block content %}
+  <div class="flex flex-col gap-6">
+    <section class="flex flex-wrap items-center justify-between gap-4">
+      <div>
+        <p class="text-xs font-semibold uppercase tracking-[0.24em] text-(--admin-muted)">Content</p>
+        <h1 class="mt-2 text-2xl font-semibold">Projects</h1>
+        <p class="mt-1 text-sm text-(--admin-muted)">Things you build. Private projects never appear on the public site.</p>
+      </div>
+      <a href="{% url 'site_admin:project_create' %}" class="rounded-xl bg-(--admin-accent) px-4 py-2 text-sm font-semibold text-white transition hover:bg-(--admin-accent-strong)">+ New project</a>
+    </section>
+
+    <section class="rounded-3xl border border-(--admin-border) bg-(--admin-surface) p-6 shadow-xs">
+      {% if projects %}
+        <div class="divide-y divide-(--admin-border)">
+          {% for project in projects %}
+            <article class="flex flex-wrap items-center justify-between gap-3 py-4 first:pt-0 last:pb-0">
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                  <a href="{% url 'site_admin:project_edit' slug=project.slug %}" class="font-semibold text-(--admin-ink)">{{ project.name }}</a>
+                  {% include "site_admin/projects/_visibility.html" %}
+                  {% if project.is_on_bench %}<span class="rounded-full bg-(--admin-accent) px-3 py-1 text-xs font-semibold text-white">On the bench</span>{% endif %}
+                </div>
+                <div class="mt-2 text-xs text-(--admin-muted)">{{ project.get_status_display }}{% if project.family %} · {{ project.get_family_display }}{% endif %}{% if project.repo_name %} · {{ project.repo_name }}{% endif %} · {{ project.post_count }} post{{ project.post_count|pluralize }}</div>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <form method="post" action="{% url 'site_admin:project_bench' slug=project.slug %}">
+                  {% csrf_token %}
+                  {% if project.is_on_bench %}<input type="hidden" name="action" value="remove">{% endif %}
+                  <button type="submit" class="rounded-full border border-(--admin-border) px-3 py-1 text-xs font-semibold text-(--admin-ink) transition hover:bg-(--admin-bg)">{% if project.is_on_bench %}Take off the bench{% else %}Put on the bench{% endif %}</button>
+                </form>
+                <a href="{% url 'site_admin:project_edit' slug=project.slug %}" class="rounded-full border border-(--admin-border) px-3 py-1 text-xs font-semibold text-(--admin-ink) transition hover:bg-(--admin-bg)">Edit</a>
+              </div>
+            </article>
+          {% endfor %}
+        </div>
+      {% else %}
+        <div class="rounded-2xl border border-dashed border-(--admin-border) px-6 py-10 text-center"><h2 class="font-semibold">No projects yet</h2><p class="mt-1 text-sm text-(--admin-muted)">Add one to link posts and commits to it.</p></div>
+      {% endif %}
+    </section>
+  </div>
+{% endblock %}

@@ -75,7 +75,7 @@ def download_post_photo(self, post_id: int, url: str, alt_text: str = "") -> Non
             url,
         )
         post.content = (post.content or "") + f"\n![{alt_text or 'Photo'}]({url})\n"
-        post.save(update_fields=["content", "updated_at"])
+        post.save(update_fields=["content"])
 
 
 @shared_task(bind=True, max_retries=3, default_retry_delay=60)
@@ -101,16 +101,11 @@ def send_single_webmention(self, post_id: int, source_url: str, target_url: str,
 
 
 @shared_task
-def dispatch_webmentions(post_id: int, source_url: str, *, include_bridgy: bool = False) -> None:
+def dispatch_webmentions(post_id: int, source_url: str) -> None:
     import urllib.parse
     from blog.models import Post
     from micropub.models import Webmention
-    from micropub.webmention import (
-        _bridgy_publish_targets,
-        _extract_targets,
-        _is_globally_blocked_target,
-        _resolve_mention_type,
-    )
+    from micropub.webmention import _extract_targets, _resolve_mention_type
 
     try:
         post = Post.objects.get(id=post_id)
@@ -123,7 +118,7 @@ def dispatch_webmentions(post_id: int, source_url: str, *, include_bridgy: bool 
     targets = [
         u
         for u in _extract_targets(post)
-        if urllib.parse.urlparse(u).netloc != source_host and not _is_globally_blocked_target(u)
+        if urllib.parse.urlparse(u).netloc != source_host
     ]
     existing = set(
         Webmention.objects.filter(source=source_url, target__in=targets)
@@ -136,22 +131,6 @@ def dispatch_webmentions(post_id: int, source_url: str, *, include_bridgy: bool 
         mention_type = _resolve_mention_type(post, target)
         send_single_webmention.delay(post_id, source_url, target, mention_type)
 
-    if include_bridgy:
-        from core.models import SiteConfiguration
-        settings_obj = SiteConfiguration.get_solo()
-        bridgy_targets = [
-            target
-            for target in _bridgy_publish_targets(settings_obj)
-            if not _is_globally_blocked_target(target)
-        ]
-        bridgy_existing = set(
-            Webmention.objects.filter(source=source_url, target__in=bridgy_targets)
-            .values_list("target", flat=True)
-        )
-        for target in bridgy_targets:
-            if target not in bridgy_existing and post.kind not in (Post.LIKE, Post.REPLY, Post.REPOST):
-                send_single_webmention.delay(post_id, source_url, target, Webmention.MENTION)
-
 
 @shared_task
 def publish_due_posts() -> None:
@@ -162,14 +141,14 @@ def publish_due_posts() -> None:
     live. Scheduled every minute by Celery Beat.
     """
     from blog.models import Post
-    from mastodon_integration.tasks import _build_canonical_url
+    from core.canonical import build_canonical_url
     from micropub.webmention import queue_webmentions_for_post
 
     for post in Post.objects.live().filter(went_live_at__isnull=True):
-        source_url = _build_canonical_url(post)
+        source_url = build_canonical_url(post)
         if not source_url.startswith(("http://", "https://")):
             logger.warning(
                 "publish_due_posts: no site URL configured; post %s goes live without webmentions",
                 post.id,
             )
-        queue_webmentions_for_post(post, source_url, include_bridgy=True)
+        queue_webmentions_for_post(post, source_url)

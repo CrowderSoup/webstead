@@ -1,11 +1,8 @@
 import json
 import logging
-import subprocess
 from urllib.parse import urlencode, urlparse
-from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Optional
 
 from django.conf import settings
 from django.contrib import messages
@@ -18,7 +15,6 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.db import transaction
 from django.db.models import Avg, Count, Max, Q
-from django.db.models.functions import TruncDate
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.forms import inlineformset_factory
@@ -29,20 +25,23 @@ from blog import services as content_service
 from indieauth.tokens import mint_personal_token
 from blog.models import Comment, InvalidTransition, Post
 from blog.previews import preview_path
-from analytics.bot_detection import evaluate_user_agent_against_pattern, validate_bot_pattern
+from analytics.bot_detection import (
+    evaluate_user_agent_against_pattern,
+    mark_false_positive,
+    unmark_false_positive,
+)
 from analytics.models import (
     UserAgentBotRule,
     UserAgentFalsePositive,
     UserAgentIgnore,
     Visit,
 )
+from analytics.reports import InvalidDateRange, daily_counts, date_range
 
 from files.models import Attachment, File
 from files.gpx import GpxAnonymizeError, GpxAnonymizeOptions, anonymize_gpx
 from mcp_server.models import McpRequestLog
-from mcp_server.tasks import RETENTION_DAYS
-from mastodon_integration.models import MastodonAccount, MastodonSyndicationDefault
-from mastodon_integration.tasks import poll_mastodon_timeline, poll_mastodon_notifications
+from mastodon_integration.models import MastodonAccount
 from strava_integration.models import StravaAccount, StravaActivity
 from strava_integration.tasks import import_activity_task
 
@@ -54,31 +53,15 @@ from core.models import (
     Menu,
     MenuItem,
     Page,
-    PluginInstall,
     Redirect,
     RequestErrorLog,
     SiteConfiguration,
-    ThemeInstall,
 )
-from core.theme_sync import reconcile_installed_themes
-from core.themes import (
-    ThemeUploadError,
-    create_theme_file,
-    delete_theme_path,
-    discover_themes,
-    get_theme,
-    ingest_theme_archive,
-    install_theme_from_git,
-    update_theme_from_git,
-    list_theme_directories,
-    list_theme_files,
-    read_theme_file,
-    clear_template_caches,
-    resolve_theme_settings,
-    save_theme_file,
-    sync_themes_from_storage,
-    theme_storage_healthcheck,
-)
+from core.theme_pages import page_urls, url_for_page
+from collectors.models import SocialResponse
+from collectors.social.moderation import moderate as moderate_social_response
+from collectors.unwritten import unwritten_weeks, week_as_markdown
+from projects.models import Project
 from micropub.models import MicropubRequestLog, Webmention
 from indieauth.models import (
     IndieAuthAccessToken,
@@ -103,17 +86,11 @@ from .forms import (
     MenuItemForm,
     PageFilterForm,
     PageForm,
-    PluginGitInstallForm,
     PostFilterForm,
     PostForm,
     RedirectForm,
     SiteConfigurationForm,
     CommentFilterForm,
-    ThemeGitInstallForm,
-    ThemeFileForm,
-    ThemeSettingsForm,
-    WidgetInstanceForm,
-    ThemeUploadForm,
     UserAgentBotRuleForm,
     WebmentionCreateForm,
     WebmentionFilterForm,
@@ -201,16 +178,6 @@ HCardEmailFormSet = inlineformset_factory(
     extra=0,
     can_delete=True,
 )
-
-ALLOWED_SUFFIXES = (".html", ".htm", ".txt", ".xml", ".md", ".css", ".js", ".json")
-
-
-@dataclass
-class ThemeFileSelection:
-    slug: str
-    path: Optional[str]
-    content: str = ""
-
 
 def _parse_positioned_ids(ids, positions):
     meta = {}
@@ -379,42 +346,6 @@ class SiteAdminLogoutView(LogoutView):
     next_page = "site_admin:login"
 
 
-def _theme_choices():
-    return [(theme.slug, theme.label) for theme in discover_themes()]
-
-
-def _is_git_path(path):
-    if not path:
-        return False
-    return ".git" in path.split("/")
-
-
-def _build_theme_selection(request, slug_param):
-    themes = discover_themes()
-    default_slug = slug_param or request.GET.get("theme") or (themes[0].slug if themes else "")
-    selected_slug = request.POST.get("theme", default_slug)
-
-    files = list_theme_files(selected_slug, suffixes=ALLOWED_SUFFIXES) if selected_slug else []
-    files = [path for path in files if not _is_git_path(path)]
-    default_path = request.GET.get("path") or (files[0] if files else None)
-    if _is_git_path(default_path):
-        default_path = None
-    selected_path = request.POST.get("path") or default_path
-    if _is_git_path(selected_path):
-        selected_path = None
-
-    content = ""
-    if selected_slug and selected_path:
-        try:
-            content = read_theme_file(selected_slug, selected_path)
-        except ThemeUploadError as exc:
-            messages.error(request, str(exc))
-        except UnicodeDecodeError:
-            messages.error(request, "That file cannot be edited as text.")
-
-    return ThemeFileSelection(slug=selected_slug or "", path=selected_path, content=content)
-
-
 @require_http_methods(["GET"])
 def admin_bar(request):
     if not request.user.is_authenticated:
@@ -478,40 +409,6 @@ def _redact_token_hash(token_hash):
     return f"{prefix}...{suffix}"
 
 
-def _build_daily_counts(qs, start_date, end_date):
-    day_rows = (
-        qs.annotate(day=TruncDate("started_at"))
-        .values("day")
-        .annotate(count=Count("id"))
-    )
-    day_map = {row["day"]: row["count"] for row in day_rows}
-    labels = []
-    counts = []
-    current = start_date
-    while current <= end_date:
-        labels.append(current.strftime("%b %d"))
-        counts.append(day_map.get(current, 0))
-        current += timedelta(days=1)
-    return labels, counts
-
-
-def _build_daily_unique_sessions(qs, start_date, end_date):
-    day_rows = (
-        qs.annotate(day=TruncDate("started_at"))
-        .values("day")
-        .annotate(count=Count("session_key", distinct=True))
-    )
-    day_map = {row["day"]: row["count"] for row in day_rows}
-    labels = []
-    counts = []
-    current = start_date
-    while current <= end_date:
-        labels.append(current.strftime("%b %d"))
-        counts.append(day_map.get(current, 0))
-        current += timedelta(days=1)
-    return labels, counts
-
-
 def _redirect_path_suggestions():
     pages = Page.objects.values_list("slug", flat=True)
     posts = Post.objects.filter(deleted=False, published_on__isnull=False).values_list(
@@ -520,7 +417,8 @@ def _redirect_path_suggestions():
     menu_paths = MenuItem.objects.values_list("url", flat=True)
     suggestions = {
         "/",
-        *[reverse("page", kwargs={"slug": slug}) for slug in pages],
+        *[url_for_page(slug) for slug in pages],
+        *page_urls().values(),
         *[reverse("post", kwargs={"slug": slug}) for slug in posts],
     }
     suggestions.update(path for path in menu_paths if path and path.startswith("/"))
@@ -550,6 +448,7 @@ def dashboard(request):
             "draft_count": visible_posts.filter(published_on__isnull=True).count(),
             "scheduled_posts": scheduled_posts,
             "scheduled_count": visible_posts.filter(published_on__gt=now).count(),
+            "unwritten": unwritten_weeks(Project.objects.public()),
         },
     )
 
@@ -563,22 +462,34 @@ def interactions(request):
     if current_status not in {"pending", "approved", "rejected", "spam", "all"}:
         current_status = "pending"
     interaction_type = request.GET.get("type", "")
-    if interaction_type not in {"", "comment", "webmention"}:
+    if interaction_type not in {"", "comment", "webmention", "social", "reaction"}:
         interaction_type = ""
     query = request.GET.get("q", "").strip()
 
     comments = Comment.objects.select_related("post").exclude(status=Comment.DELETED)
     webmentions = Webmention.objects.select_related("target_post").filter(is_incoming=True)
+    # Likes and reposts need no review and would bury the rest, so they are
+    # only listed when asked for.
+    social = SocialResponse.objects.select_related("post", "author").exclude(status=Comment.DELETED)
+    if interaction_type == "reaction":
+        social = social.exclude(kind=SocialResponse.REPLY)
+    else:
+        social = social.replies()
     status_counts = {
         "pending": comments.filter(status=Comment.PENDING).count()
-        + webmentions.filter(status=Webmention.PENDING).count(),
+        + webmentions.filter(status=Webmention.PENDING).count()
+        + social.filter(status=Comment.PENDING).count(),
         "approved": comments.filter(status=Comment.APPROVED).count()
-        + webmentions.filter(status=Webmention.ACCEPTED).count(),
+        + webmentions.filter(status=Webmention.ACCEPTED).count()
+        + social.filter(status=Comment.APPROVED).count(),
         "rejected": comments.filter(status=Comment.REJECTED).count()
-        + webmentions.filter(status=Webmention.REJECTED).count(),
-        "spam": comments.filter(status=Comment.SPAM).count(),
-        "all": comments.count() + webmentions.count(),
+        + webmentions.filter(status=Webmention.REJECTED).count()
+        + social.filter(status=Comment.REJECTED).count(),
+        "spam": comments.filter(status=Comment.SPAM).count() + social.filter(status=Comment.SPAM).count(),
+        "all": comments.count() + webmentions.count() + social.count(),
     }
+    if current_status != "all":
+        social = social.filter(status=current_status)
 
     if current_status == "pending":
         comments = comments.filter(status=Comment.PENDING)
@@ -607,14 +518,26 @@ def interactions(request):
             | Q(target_post__title__icontains=query)
             | Q(target_post__slug__icontains=query)
         )
+        social = social.filter(
+            Q(author__name__icontains=query)
+            | Q(author__handle__icontains=query)
+            | Q(content__icontains=query)
+            | Q(post__title__icontains=query)
+            | Q(post__slug__icontains=query)
+        )
 
     items = []
-    if interaction_type != "webmention":
+    if interaction_type in {"", "comment"}:
         for comment in comments:
             comment.interaction_kind = "comment"
             comment.moderation_status = comment.status
             items.append(comment)
-    if interaction_type != "comment":
+    if interaction_type in {"", "social", "reaction"}:
+        for response in social:
+            response.interaction_kind = "social"
+            response.moderation_status = response.status
+            items.append(response)
+    if interaction_type in {"", "webmention"}:
         for mention in webmentions:
             mention.interaction_kind = "webmention"
             mention.moderation_status = (
@@ -654,6 +577,7 @@ def interaction_bulk_action(request):
     selected = request.POST.getlist("interaction_ids")
     comment_ids = set()
     mention_ids = set()
+    social_ids = set()
     for value in selected:
         kind, separator, raw_id = value.partition(":")
         if not separator or not raw_id.isdigit():
@@ -662,11 +586,13 @@ def interaction_bulk_action(request):
             comment_ids.add(int(raw_id))
         elif kind == "webmention":
             mention_ids.add(int(raw_id))
+        elif kind == "social":
+            social_ids.add(int(raw_id))
 
     action = request.POST.get("action", "")
     changed = 0
     akismet_failures = 0
-    if not comment_ids and not mention_ids:
+    if not comment_ids and not mention_ids and not social_ids:
         messages.warning(request, "Select at least one interaction.")
     elif action not in {"approve", "reject", "spam"}:
         messages.error(request, "Choose a valid moderation action.")
@@ -690,6 +616,14 @@ def interaction_bulk_action(request):
                     submit(_akismet_payload_for_comment(comment, request))
                 except AkismetError:
                     akismet_failures += 1
+        for response in (
+            SocialResponse.objects.select_related("post", "author")
+            .filter(id__in=social_ids)
+            .exclude(status=Comment.DELETED)
+        ):
+            moved, akismet = moderate_social_response(response, action)
+            changed += moved
+            akismet_failures += akismet == "failed"
         if action != "spam":
             for mention in mentions:
                 if action == "approve":
@@ -703,7 +637,7 @@ def interaction_bulk_action(request):
         if akismet_failures:
             messages.warning(
                 request,
-                f"Akismet could not be notified about {akismet_failures} comment(s).",
+                f"Akismet could not be notified about {akismet_failures} response(s).",
             )
 
     return_url = request.POST.get("next", "")
@@ -716,25 +650,25 @@ def interaction_bulk_action(request):
     return redirect(return_url)
 
 
-def _parse_analytics_date_range(request, default_days=30):
-    end_date = timezone.localdate()
-    start_date = end_date - timedelta(days=default_days - 1)
-    start_param = request.GET.get("start") or request.POST.get("start")
-    end_param = request.GET.get("end") or request.POST.get("end")
-    if start_param:
-        try:
-            start_date = date.fromisoformat(start_param)
-        except ValueError:
-            start_date = start_date
-    if end_param:
-        try:
-            end_date = date.fromisoformat(end_param)
-        except ValueError:
-            end_date = end_date
-    if end_date < start_date:
-        start_date, end_date = end_date, start_date
-    window_days = (end_date - start_date).days + 1
+def _parse_analytics_day(request, name):
+    value = request.GET.get(name) or request.POST.get(name)
+    if not value:
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def _parse_analytics_date_range(request):
+    start_date = _parse_analytics_day(request, "start")
+    end_date = _parse_analytics_day(request, "end")
     today = timezone.localdate()
+    try:
+        days = date_range(start_date, end_date)
+    except InvalidDateRange:
+        days = date_range(end_date or today, start_date)
+    start_date, end_date, window_days = days.since, days.until, days.days
     month_start = today.replace(day=1)
     presets = {
         "last_7": {
@@ -767,13 +701,7 @@ def analytics_dashboard(request):
         return guard
 
     start_date, end_date, window_days, presets = _parse_analytics_date_range(request)
-    qs = (
-        Visit.objects.filter(
-            started_at__date__gte=start_date, started_at__date__lte=end_date
-        )
-        .exclude(path__startswith="/admin")
-        .exclude(path__startswith="/analytics")
-    )
+    qs = Visit.objects.tracked().between(start_date, end_date)
     stats = qs.aggregate(
         total_page_views=Count("id"),
         unique_sessions=Count("session_key", distinct=True),
@@ -781,8 +709,12 @@ def analytics_dashboard(request):
         unique_ips=Count("ip_address", distinct=True),
         avg_duration=Avg("duration_seconds"),
     )
-    daily_labels, daily_views = _build_daily_counts(qs, start_date, end_date)
-    _, daily_sessions = _build_daily_unique_sessions(qs, start_date, end_date)
+    views_by_day = daily_counts(qs, start_date, end_date)
+    daily_labels = [day.strftime("%b %d") for day, _ in views_by_day]
+    daily_views = [count for _, count in views_by_day]
+    daily_sessions = [
+        count for _, count in daily_counts(qs, start_date, end_date, distinct="session_key")
+    ]
 
     top_paths = list(
         qs.values("path")
@@ -801,11 +733,7 @@ def analytics_dashboard(request):
         .annotate(count=Count("id"))
         .order_by("-count")[:10]
     )
-    ignored_user_agents = set(
-        UserAgentIgnore.objects.filter(
-            user_agent__in=[row["user_agent"] for row in top_user_agents]
-        ).values_list("user_agent", flat=True)
-    )
+    ignored_user_agents = UserAgentIgnore.ignored_among(row["user_agent"] for row in top_user_agents)
     countries = list(
         qs.exclude(country="")
         .values("country")
@@ -848,14 +776,7 @@ def analytics_user_agents(request):
 
     start_date, end_date, window_days, presets = _parse_analytics_date_range(request)
     query = (request.GET.get("q") or "").strip()
-    qs = (
-        Visit.objects.filter(
-            started_at__date__gte=start_date, started_at__date__lte=end_date
-        )
-        .exclude(path__startswith="/admin")
-        .exclude(path__startswith="/analytics")
-        .exclude(user_agent="")
-    )
+    qs = Visit.objects.tracked().between(start_date, end_date).exclude(user_agent="")
     if query:
         qs = qs.filter(user_agent__icontains=query)
 
@@ -864,11 +785,7 @@ def analytics_user_agents(request):
         .annotate(count=Count("id"), last_seen=Max("started_at"))
         .order_by("-count", "-last_seen")[:100]
     )
-    ignored_user_agents = set(
-        UserAgentIgnore.objects.filter(
-            user_agent__in=[row["user_agent"] for row in user_agents]
-        ).values_list("user_agent", flat=True)
-    )
+    ignored_user_agents = UserAgentIgnore.ignored_among(row["user_agent"] for row in user_agents)
 
     return render(
         request,
@@ -937,43 +854,30 @@ def analytics_bot_detection(request):
         elif action == "test_rule":
             form = UserAgentBotRuleForm(request.POST, instance=rule)
             test_user_agent = (request.POST.get("test_user_agent") or "").strip()
-            pattern = (request.POST.get("pattern") or "")
-            if not pattern.strip():
+            if not (request.POST.get("pattern") or "").strip():
                 messages.error(request, "Provide a regex pattern to test.")
             elif not test_user_agent:
                 messages.error(request, "Provide a user agent string to test.")
-            else:
-                try:
-                    validate_bot_pattern(pattern)
-                    test_result = evaluate_user_agent_against_pattern(
-                        pattern, test_user_agent
-                    )
-                except ValueError as exc:
-                    messages.error(request, f"Invalid regex: {exc}")
+            elif form.is_valid():
+                test_result = evaluate_user_agent_against_pattern(
+                    form.cleaned_data["pattern"], test_user_agent
+                )
         else:
             form = UserAgentBotRuleForm(instance=rule)
     else:
         form = UserAgentBotRuleForm(instance=rule)
 
     flagged_user_agents = list(
-        Visit.objects.filter(
-            started_at__date__gte=start_date,
-            started_at__date__lte=end_date,
-            is_suspected_bot=True,
-        )
-        .exclude(path__startswith="/admin")
-        .exclude(path__startswith="/analytics")
+        Visit.objects.tracked()
+        .between(start_date, end_date)
+        .filter(is_suspected_bot=True)
         .exclude(user_agent="")
         .values("user_agent")
         .annotate(count=Count("id"), last_seen=Max("started_at"))
         .order_by("-count", "-last_seen")[:100]
     )
     flagged_values = [row["user_agent"] for row in flagged_user_agents]
-    ignored_user_agents = set(
-        UserAgentIgnore.objects.filter(user_agent__in=flagged_values).values_list(
-            "user_agent", flat=True
-        )
-    )
+    ignored_user_agents = UserAgentIgnore.ignored_among(flagged_values)
     false_positive_user_agents = set(
         UserAgentFalsePositive.objects.filter(user_agent__in=flagged_values).values_list(
             "user_agent", flat=True
@@ -1011,12 +915,7 @@ def analytics_mark_false_positive_user_agent(request):
     if not user_agent:
         messages.error(request, "Provide a user agent to mark as false positive.")
     else:
-        _, created = UserAgentFalsePositive.objects.get_or_create(user_agent=user_agent)
-        Visit.objects.filter(user_agent=user_agent).update(
-            is_suspected_bot=False,
-            suspected_bot_pattern_version=None,
-        )
-        if created:
+        if mark_false_positive(user_agent):
             messages.success(request, "User agent marked as false positive.")
         else:
             messages.info(request, "User agent is already marked as false positive.")
@@ -1035,25 +934,10 @@ def analytics_unmark_false_positive_user_agent(request):
         messages.error(request, "Provide a user agent to remove from false positives.")
         return redirect("site_admin:analytics_bot_detection")
 
-    deleted, _ = UserAgentFalsePositive.objects.filter(user_agent=user_agent).delete()
-    if not deleted:
+    if not unmark_false_positive(user_agent):
         messages.info(request, "User agent was not marked as false positive.")
         return redirect("site_admin:analytics_bot_detection")
 
-    rule = UserAgentBotRule.get_current()
-    if (
-        rule.enabled
-        and rule.pattern
-        and not UserAgentIgnore.objects.filter(user_agent=user_agent).exists()
-    ):
-        try:
-            if evaluate_user_agent_against_pattern(rule.pattern, user_agent):
-                Visit.objects.filter(user_agent=user_agent).update(
-                    is_suspected_bot=True,
-                    suspected_bot_pattern_version=rule.version,
-                )
-        except Exception:
-            pass
     messages.success(request, "User agent removed from false positives.")
     return redirect("site_admin:analytics_bot_detection")
 
@@ -1068,11 +952,8 @@ def analytics_errors_by_user_agent(request):
     if status_class not in {"all", "4xx", "5xx"}:
         status_class = "all"
     qs = (
-        Visit.objects.filter(
-            started_at__date__gte=start_date, started_at__date__lte=end_date
-        )
-        .exclude(path__startswith="/admin")
-        .exclude(path__startswith="/analytics")
+        Visit.objects.tracked()
+        .between(start_date, end_date)
         .exclude(user_agent="")
         .filter(response_status_code__gte=400)
     )
@@ -1098,11 +979,7 @@ def analytics_errors_by_user_agent(request):
     for ua, rows in status_map.items():
         rows.sort(key=lambda item: item["count"], reverse=True)
 
-    ignored_user_agents = set(
-        UserAgentIgnore.objects.filter(
-            user_agent__in=[row["user_agent"] for row in user_agent_counts]
-        ).values_list("user_agent", flat=True)
-    )
+    ignored_user_agents = UserAgentIgnore.ignored_among(row["user_agent"] for row in user_agent_counts)
 
     for row in user_agent_counts:
         row["status_list"] = status_map.get(row["user_agent"], [])
@@ -1132,13 +1009,11 @@ def analytics_ignore_user_agent(request):
     if not user_agent:
         messages.error(request, "Provide a user agent to ignore.")
     else:
-        _, created = UserAgentIgnore.objects.get_or_create(user_agent=user_agent)
-        UserAgentFalsePositive.objects.filter(user_agent=user_agent).delete()
+        created, deleted = UserAgentIgnore.ignore(user_agent)
         if created:
             messages.success(request, "User agent added to ignore list.")
         else:
             messages.info(request, "User agent is already ignored.")
-        deleted, _ = Visit.objects.filter(user_agent=user_agent).delete()
         if deleted:
             messages.success(
                 request,
@@ -1181,14 +1056,7 @@ def analytics_ignore_user_agents_bulk(request):
 
     user_agents = selected
     if ignore_all:
-        qs = (
-            Visit.objects.filter(
-                started_at__date__gte=start_date, started_at__date__lte=end_date
-            )
-            .exclude(path__startswith="/admin")
-            .exclude(path__startswith="/analytics")
-            .exclude(user_agent="")
-        )
+        qs = Visit.objects.tracked().between(start_date, end_date).exclude(user_agent="")
         if query:
             qs = qs.filter(user_agent__icontains=query)
         user_agents = list(
@@ -1201,11 +1069,8 @@ def analytics_ignore_user_agents_bulk(request):
         created_count = 0
         deleted_total = 0
         for user_agent in user_agents:
-            _, created = UserAgentIgnore.objects.get_or_create(user_agent=user_agent)
-            UserAgentFalsePositive.objects.filter(user_agent=user_agent).delete()
-            if created:
-                created_count += 1
-            deleted, _ = Visit.objects.filter(user_agent=user_agent).delete()
+            created, deleted = UserAgentIgnore.ignore(user_agent)
+            created_count += created
             deleted_total += deleted
 
         if created_count:
@@ -1339,10 +1204,13 @@ def menu_edit(request, menu_id=None):
         formset = MenuItemFormSet(instance=menu, prefix="items")
 
     settings_obj = SiteConfiguration.get_solo()
-    path_suggestions = [
-        {"url": reverse("page", kwargs={"slug": page.slug}), "label": f"Page: {page.title}"}
+    theme_pages = page_urls()
+    path_suggestions = [{"url": url, "label": f"Page: {name.title()}"} for name, url in theme_pages.items()]
+    path_suggestions.extend(
+        {"url": url_for_page(page.slug), "label": f"Page: {page.title}"}
         for page in Page.objects.order_by("title")
-    ]
+        if page.slug not in theme_pages
+    )
     path_suggestions.extend(
         {
             "url": post.get_absolute_url(),
@@ -1668,7 +1536,7 @@ def page_delete(request, slug):
 
 def _filtered_posts(request):
     form = PostFilterForm(request.GET)
-    posts = Post.objects.order_by("-published_on", "-id")
+    posts = Post.objects.select_related("project").order_by("-published_on", "-id")
     if form.is_valid():
         query = form.cleaned_data.get("q")
         kind = form.cleaned_data.get("kind")
@@ -2081,7 +1949,7 @@ def mcp_activity_list(request):
         "status": status,
         "tool": tool,
         "statuses": McpRequestLog.STATUS_CHOICES,
-        "retention_days": RETENTION_DAYS,
+        "retention_days": McpRequestLog.RETENTION_DAYS,
     }
     if request.headers.get("HX-Request"):
         return render(request, "site_admin/settings/agent_activity/_list.html", context)
@@ -2101,7 +1969,7 @@ def mcp_activity_detail(request, log_id):
         {
             "log": log,
             "arguments_text": json.dumps(log.arguments or {}, indent=2, sort_keys=True),
-            "retention_days": RETENTION_DAYS,
+            "retention_days": McpRequestLog.RETENTION_DAYS,
         },
     )
 
@@ -3032,6 +2900,19 @@ def _post_mf2_from_form(post, form, selected_kind, activity_type, gpx_attachment
     return mf2_payload
 
 
+def _write_up_initial(request):
+    """An article about a project's week, for ?project=<slug>&week=<a day in it>."""
+    project = Project.objects.filter(slug=request.GET.get("project", "")).first()
+    if project is None:
+        return None
+    initial = {"kind": Post.ARTICLE, "project": project}
+    try:
+        initial["content"] = week_as_markdown(project, date.fromisoformat(request.GET.get("week", "")))
+    except (ValueError, OverflowError):
+        pass  # not a date, or one at the edge of the calendar
+    return initial
+
+
 @require_http_methods(["GET", "POST"])
 def post_edit(request, slug=None):
     guard = _staff_guard(request)
@@ -3042,7 +2923,6 @@ def post_edit(request, slug=None):
     if slug:
         post = get_object_or_404(Post, slug=slug)
     is_new = post is None
-    was_published = post.is_published() if post else False
 
     if request.method == "POST":
         form = PostForm(request.POST, instance=post)
@@ -3116,7 +2996,7 @@ def post_edit(request, slug=None):
                 errors.append("Provide a URL for the reply.")
             if selected_kind == Post.BOOKMARK and not bookmark_of_value:
                 errors.append("Provide a URL to bookmark.")
-            if selected_kind in (Post.ARTICLE, Post.NOTE) and not content_value:
+            if selected_kind in (Post.ARTICLE, Post.NOTE, Post.RELEASE, Post.DIGEST) and not content_value:
                 errors.append("Content is required for this post type.")
             if selected_kind == Post.EVENT:
                 if not form.cleaned_data.get("event_start"):
@@ -3214,13 +3094,11 @@ def post_edit(request, slug=None):
                 elif selected_kind == Post.EVENT:
                     content_value = saved_post.title or "Event"
             saved_post.content = content_value
-            include_bridgy = bool(saved_post.published_on) and (is_new or not was_published)
 
             with content_service.saving(
                 _admin_actor(request),
                 saved_post,
                 summary=_admin_save_summary(is_new, publishing_action),
-                include_bridgy=include_bridgy,
             ):
                 saved_post.save()
                 form.save_tags(saved_post)
@@ -3279,7 +3157,7 @@ def post_edit(request, slug=None):
         )
         return render(request, template_name, context)
     else:
-        form = PostForm(instance=post)
+        form = PostForm(instance=post, initial=None if post else _write_up_initial(request))
 
     template_name = (
         "site_admin/posts/_form.html"
@@ -3313,546 +3191,6 @@ def post_permanent_delete(request, slug):
     post = get_object_or_404(Post, slug=slug)
     post.delete()
     return redirect("site_admin:post_list")
-
-
-@require_http_methods(["GET", "POST"])
-def theme_settings(request):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    settings_obj = SiteConfiguration.get_solo()
-    active_theme_slug = settings_obj.active_theme or ""
-    active_theme = get_theme(active_theme_slug) if active_theme_slug else None
-    theme_settings_schema = active_theme.settings_schema if active_theme else {}
-    theme_settings_fields = (
-        theme_settings_schema.get("fields")
-        if isinstance(theme_settings_schema.get("fields"), dict)
-        else {}
-    )
-    stored_theme_settings = (
-        settings_obj.theme_settings if isinstance(settings_obj.theme_settings, dict) else {}
-    )
-    active_theme_settings = (
-        stored_theme_settings.get(active_theme_slug, {}) if active_theme_slug else {}
-    )
-    resolved_theme_settings = resolve_theme_settings(theme_settings_schema, active_theme_settings)
-    theme_settings_form = (
-        ThemeSettingsForm(theme_settings_schema, initial=resolved_theme_settings)
-        if theme_settings_fields
-        else None
-    )
-
-    action = request.POST.get("action") if request.method == "POST" else ""
-    install_source = request.POST.get("install_source") if request.method == "POST" else ""
-    if action == "install_git":
-        install_source = "git"
-    if install_source not in {"upload", "git"}:
-        install_source = "git"
-    is_install_action = request.method == "POST" and action in {"install_theme", "install_git"}
-
-    upload_form = ThemeUploadForm()
-    git_form = ThemeGitInstallForm()
-    if is_install_action and install_source == "upload":
-        upload_form = ThemeUploadForm(request.POST or None, request.FILES or None)
-    elif is_install_action and install_source == "git":
-        git_form = ThemeGitInstallForm(request.POST or None)
-    if request.method == "POST" and request.POST.get("action") == "save_theme_settings":
-        if not (active_theme and theme_settings_fields):
-            messages.error(request, "Active theme does not define any settings to edit.")
-            return redirect("site_admin:theme_settings")
-        theme_settings_form = ThemeSettingsForm(theme_settings_schema, request.POST)
-        if theme_settings_form.is_valid():
-            stored_theme_settings[active_theme_slug] = theme_settings_form.cleaned_data
-            settings_obj.theme_settings = stored_theme_settings
-            settings_obj.save(update_fields=["theme_settings"])
-            clear_template_caches()
-            messages.success(request, f"Saved settings for {active_theme.label}.")
-            return redirect("site_admin:theme_settings")
-    if request.method == "POST" and action == "theme_storage_healthcheck":
-        write_test = request.POST.get("write_test") == "on"
-        result = theme_storage_healthcheck(write_test=write_test)
-        errors = result.get("errors") or []
-        if result.get("ok"):
-            if write_test:
-                messages.success(request, "Theme storage healthcheck succeeded (read/write).")
-            else:
-                messages.success(request, "Theme storage healthcheck succeeded (read-only).")
-        elif not errors:
-            messages.error(request, "Theme storage healthcheck failed.")
-        else:
-            for error in errors:
-                operation = error.get("operation") or "check"
-                detail = error.get("message") or "Unknown error"
-                hint = error.get("hint")
-                hint_suffix = f" Hint: {hint}" if hint else ""
-                messages.error(
-                    request,
-                    f"Theme storage healthcheck failed during {operation}: {detail}.{hint_suffix}",
-                )
-        return redirect("site_admin:theme_settings")
-
-    if request.method == "POST" and action == "check_theme_storage":
-        restored = []
-        failures = []
-        storage_synced = []
-
-        try:
-            results = reconcile_installed_themes()
-            restored = [result.slug for result in results if result.restored]
-            failures = [result.slug for result in results if result.status == ThemeInstall.STATUS_FAILED]
-        except Exception as exc:  # pragma: no cover - defensive
-            messages.error(request, f"Unable to check theme installs: {exc}")
-
-        try:
-            storage_synced = sync_themes_from_storage()
-        except Exception as exc:  # pragma: no cover - defensive
-            messages.warning(request, f"Unable to check theme storage: {exc}")
-
-        if restored:
-            restored_slugs = sorted(set(restored))
-            restored_list = ", ".join(restored_slugs)
-            messages.success(
-                request, f"Restored {len(restored_slugs)} theme(s) from installs: {restored_list}."
-            )
-        if storage_synced:
-            storage_slugs = sorted(set(storage_synced))
-            storage_list = ", ".join(storage_slugs)
-            messages.success(
-                request, f"Synced {len(storage_slugs)} theme(s) from storage: {storage_list}."
-            )
-        if failures:
-            messages.warning(
-                request, f"Theme installs still failing for: {', '.join(sorted(set(failures)))}."
-            )
-        elif not any([restored, storage_synced]):
-            messages.info(request, "No themes found in installs or storage to sync.")
-
-        return redirect("site_admin:theme_settings")
-
-    if is_install_action and install_source == "git":
-        if git_form.is_valid():
-            try:
-                theme = install_theme_from_git(
-                    git_form.cleaned_data["git_url"],
-                    git_form.cleaned_data["slug"],
-                    ref=git_form.cleaned_data.get("ref") or "",
-                )
-                messages.success(
-                    request,
-                    f"Theme '{theme.label}' ({theme.slug}) installed from git and synced to storage.",
-                )
-                return redirect("site_admin:theme_settings")
-            except ThemeUploadError as exc:
-                git_form.add_error(None, exc)
-            except Exception as exc:  # pragma: no cover - defensive
-                git_form.add_error(None, f"Unexpected error: {exc}")
-
-    if is_install_action and install_source == "upload":
-        if upload_form.is_valid():
-            try:
-                theme = ingest_theme_archive(upload_form.cleaned_data["archive"])
-                messages.success(
-                    request,
-                    f"Theme '{theme.label}' ({theme.slug}) uploaded and synced to storage.",
-                )
-                return redirect("site_admin:theme_settings")
-            except ThemeUploadError as exc:
-                upload_form.add_error("archive", exc)
-            except Exception as exc:  # pragma: no cover - defensive
-                upload_form.add_error("archive", f"Unexpected error: {exc}")
-
-    install_map = {install.slug: install for install in ThemeInstall.objects.all()}
-    themes = discover_themes()
-    theme_by_slug = {theme.slug: theme for theme in themes}
-    file_counts = {
-        theme.slug: len(list_theme_files(theme.slug, suffixes=ALLOWED_SUFFIXES))
-        for theme in themes
-    }
-    all_slugs = sorted(set(theme_by_slug) | set(install_map))
-
-    source_type = (request.GET.get("source_type") or "").strip()
-    status = (request.GET.get("status") or "").strip()
-    query = (request.GET.get("q") or "").strip()
-    status_choices = list(ThemeInstall.STATUS_CHOICES) + [
-        ("missing_local", "Missing locally"),
-        ("untracked", "Untracked"),
-    ]
-    valid_statuses = {value for value, _ in status_choices}
-    valid_sources = dict(ThemeInstall.SOURCE_CHOICES)
-
-    inventory_rows = []
-    for slug in all_slugs:
-        theme = theme_by_slug.get(slug)
-        install = install_map.get(slug)
-        local_present = theme is not None
-        if install and not local_present:
-            effective_status = "missing_local"
-            install_status_label = "Missing locally"
-        elif install:
-            effective_status = install.last_sync_status or ""
-            install_status_label = (
-                install.get_last_sync_status_display()
-                if install.last_sync_status
-                else "-"
-            )
-        else:
-            effective_status = "untracked"
-            install_status_label = "Untracked"
-
-        row = {
-            "slug": slug,
-            "label": theme.label if theme else slug,
-            "theme": theme,
-            "install": install,
-            "file_count": file_counts.get(slug, 0) if local_present else 0,
-            "local_present": local_present,
-            "effective_status": effective_status,
-            "install_status_label": install_status_label,
-            "source_label": install.get_source_type_display() if install else "Local",
-            "source_ref": install.source_ref if install else "",
-            "source_url": install.safe_source_url() if install else "",
-            "version": (
-                theme.version
-                if theme and theme.version
-                else (install.version if install and install.version else "-")
-            ),
-            "author": theme.author if theme and theme.author else "-",
-            "last_synced_at": install.last_synced_at if install else None,
-            "is_active": slug == active_theme_slug,
-        }
-        inventory_rows.append(row)
-
-    filtered_rows = []
-    for row in inventory_rows:
-        if source_type in valid_sources:
-            if not row["install"] or row["install"].source_type != source_type:
-                continue
-        if status in valid_statuses:
-            if row["effective_status"] != status:
-                continue
-        if query:
-            haystack = " ".join(
-                filter(
-                    None,
-                    [
-                        row["slug"],
-                        row["label"],
-                        row.get("source_ref") or "",
-                        row.get("source_url") or "",
-                    ],
-                )
-            ).lower()
-            if query.lower() not in haystack:
-                continue
-        filtered_rows.append(row)
-    theme_settings_groups = []
-    theme_settings_ungrouped_fields = []
-    if theme_settings_form:
-        grouped_field_names = set()
-        raw_groups = (
-            theme_settings_schema.get("groups")
-            if isinstance(theme_settings_schema.get("groups"), list)
-            else []
-        )
-        for group in raw_groups:
-            if not isinstance(group, dict):
-                continue
-            field_names = group.get("fields")
-            if not isinstance(field_names, list):
-                continue
-            fields = []
-            for field_name in field_names:
-                if field_name in theme_settings_form.fields:
-                    fields.append(theme_settings_form[field_name])
-                    grouped_field_names.add(field_name)
-            if fields:
-                theme_settings_groups.append(
-                    {
-                        "label": group.get("label") or "Settings",
-                        "fields": fields,
-                    }
-                )
-        for field_name in theme_settings_form.fields:
-            if field_name not in grouped_field_names:
-                theme_settings_ungrouped_fields.append(theme_settings_form[field_name])
-
-    return render(
-        request,
-        "site_admin/settings/themes/index.html",
-        {
-            "upload_form": upload_form,
-            "git_form": git_form,
-            "theme_settings_form": theme_settings_form,
-            "theme_settings_schema": theme_settings_schema,
-            "theme_settings_groups": theme_settings_groups,
-            "theme_settings_ungrouped_fields": theme_settings_ungrouped_fields,
-            "active_theme": active_theme,
-            "themes": themes,
-            "inventory_rows": filtered_rows,
-            "active_theme_slug": active_theme_slug,
-            "filters": {
-                "source_type": source_type,
-                "status": status,
-                "q": query,
-            },
-            "source_choices": ThemeInstall.SOURCE_CHOICES,
-            "status_choices": status_choices,
-            "install_source": install_source,
-        },
-    )
-
-
-@require_GET
-def theme_git_refs(request):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    git_url = (request.GET.get("git_url") or "").strip()
-    if not git_url:
-        return JsonResponse({"refs": [], "default_ref": "", "error": "Missing git_url"}, status=400)
-
-    default_ref = ""
-    refs = []
-    try:
-        symref_result = subprocess.run(
-            ["git", "ls-remote", "--symref", git_url, "HEAD"],
-            capture_output=True,
-            text=True,
-            timeout=8,
-            check=False,
-        )
-        for line in symref_result.stdout.splitlines():
-            if line.startswith("ref:"):
-                ref_name = line.split("ref:", 1)[1].strip().split()[0]
-                if ref_name.startswith("refs/heads/"):
-                    default_ref = ref_name[len("refs/heads/") :]
-                elif ref_name.startswith("refs/tags/"):
-                    default_ref = ref_name[len("refs/tags/") :]
-                else:
-                    default_ref = ref_name
-                break
-
-        refs_result = subprocess.run(
-            ["git", "ls-remote", "--heads", "--tags", git_url],
-            capture_output=True,
-            text=True,
-            timeout=8,
-            check=False,
-        )
-        if refs_result.returncode != 0:
-            raise RuntimeError(refs_result.stderr.strip() or "Unable to read git refs.")
-
-        seen = set()
-        for line in refs_result.stdout.splitlines():
-            parts = line.split()
-            if len(parts) < 2:
-                continue
-            ref_name = parts[1]
-            if ref_name.endswith("^{}"):
-                continue
-            if ref_name.startswith("refs/heads/"):
-                ref_name = ref_name[len("refs/heads/") :]
-            elif ref_name.startswith("refs/tags/"):
-                ref_name = ref_name[len("refs/tags/") :]
-            if ref_name and ref_name not in seen:
-                seen.add(ref_name)
-                refs.append(ref_name)
-    except Exception as exc:
-        return JsonResponse({"refs": [], "default_ref": "", "error": str(exc)}, status=400)
-
-    if default_ref and default_ref not in refs:
-        refs.insert(0, default_ref)
-
-    return JsonResponse({"refs": refs, "default_ref": default_ref})
-
-
-@require_http_methods(["GET", "POST"])
-def theme_file_edit(request, slug):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    themes = discover_themes()
-    if not themes:
-        messages.warning(request, "Upload a theme first to enable editing.")
-        return redirect("site_admin:theme_settings")
-
-    theme_choices = _theme_choices()
-    selection = _build_theme_selection(request, slug)
-    file_choices = (
-        list_theme_files(selection.slug, suffixes=ALLOWED_SUFFIXES) if selection.slug else []
-    )
-    file_choices = [path for path in file_choices if not _is_git_path(path)]
-    directory_choices = list_theme_directories(selection.slug) if selection.slug else []
-    directory_choices = [path for path in directory_choices if not _is_git_path(path)]
-    path_choices = sorted(set(file_choices + directory_choices))
-
-    form_initial = {"theme": selection.slug, "path": selection.path, "content": selection.content}
-    form = ThemeFileForm(theme_choices, path_choices, request.POST or None, initial=form_initial)
-
-    if request.method == "POST" and form.is_valid():
-        chosen_theme = form.cleaned_data["theme"]
-        chosen_path = form.cleaned_data.get("path") or ""
-        requested_name = (request.POST.get("new_entry_name") or "").strip().rstrip("/")
-
-        if "load" in request.POST:
-            return redirect(
-                f"{reverse('site_admin:theme_file_edit', kwargs={'slug': chosen_theme})}?path={chosen_path}"
-            )
-
-        if "new_file" in request.POST:
-            if not requested_name:
-                messages.error(request, "Provide a name for the new file.")
-                return redirect("site_admin:theme_file_edit", slug=chosen_theme)
-            if requested_name.startswith("/") or "\\" in requested_name or ".." in requested_name:
-                messages.error(
-                    request, "Paths cannot start with '/' or contain backslashes or '..'."
-                )
-                return redirect("site_admin:theme_file_edit", slug=chosen_theme)
-
-            target_dir = Path(chosen_path).parent if chosen_path else Path("")
-            target_relative = (target_dir / requested_name).as_posix()
-
-            try:
-                if ALLOWED_SUFFIXES and Path(requested_name).suffix not in ALLOWED_SUFFIXES:
-                    allowed = ", ".join(ALLOWED_SUFFIXES)
-                    messages.error(
-                        request, f"Files must use one of the allowed extensions: {allowed}"
-                    )
-                    return redirect("site_admin:theme_file_edit", slug=chosen_theme)
-                create_theme_file(chosen_theme, target_relative)
-                messages.success(request, f"Created file {target_relative} in {chosen_theme}.")
-                next_path = target_relative
-                return redirect(
-                    f"{reverse('site_admin:theme_file_edit', kwargs={'slug': chosen_theme})}?path={next_path}"
-                    if next_path
-                    else reverse("site_admin:theme_file_edit", kwargs={"slug": chosen_theme})
-                )
-            except ThemeUploadError as exc:
-                messages.error(request, str(exc))
-            except Exception as exc:  # pragma: no cover - defensive
-                messages.error(request, f"Unable to create entry: {exc}")
-            return redirect("site_admin:theme_file_edit", slug=chosen_theme)
-
-        if "delete" in request.POST:
-            if not chosen_path:
-                messages.error(request, "Select a file to delete.")
-                return redirect("site_admin:theme_file_edit", slug=chosen_theme)
-            try:
-                delete_theme_path(chosen_theme, chosen_path)
-                messages.success(request, f"Deleted {chosen_path} from {chosen_theme}.")
-                next_path = next((p for p in file_choices if p != chosen_path), None)
-                redirect_url = (
-                    f"{reverse('site_admin:theme_file_edit', kwargs={'slug': chosen_theme})}?path={next_path}"
-                    if next_path
-                    else reverse("site_admin:theme_file_edit", kwargs={"slug": chosen_theme})
-                )
-                return redirect(redirect_url)
-            except ThemeUploadError as exc:
-                messages.error(request, str(exc))
-            except Exception as exc:  # pragma: no cover - defensive
-                messages.error(request, f"Unable to delete path: {exc}")
-            return redirect("site_admin:theme_file_edit", slug=chosen_theme)
-
-        if "save" not in request.POST:
-            messages.error(request, "Use the Save file button to persist changes.")
-            return redirect(
-                f"{reverse('site_admin:theme_file_edit', kwargs={'slug': chosen_theme})}?path={chosen_path}"
-            )
-
-        if not chosen_path:
-            messages.error(request, "Select a file to edit for this theme.")
-            return redirect("site_admin:theme_file_edit", slug=chosen_theme)
-
-        try:
-            save_theme_file(chosen_theme, chosen_path, form.cleaned_data["content"])
-            messages.success(request, f"Saved {chosen_path} in {chosen_theme}.")
-            return redirect(
-                f"{reverse('site_admin:theme_file_edit', kwargs={'slug': chosen_theme})}?path={chosen_path}"
-            )
-        except ThemeUploadError as exc:
-            messages.error(request, str(exc))
-        except Exception as exc:  # pragma: no cover - defensive
-            messages.error(request, f"Unable to save file: {exc}")
-
-    return render(
-        request,
-        "site_admin/settings/themes/edit.html",
-        {
-            "form": form,
-            "themes": themes,
-            "theme_choices": theme_choices,
-            "file_choices": file_choices,
-            "directory_choices": directory_choices,
-            "selection": selection,
-        },
-    )
-
-
-@require_http_methods(["GET", "POST"])
-def theme_install_detail(request, slug):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    install = get_object_or_404(ThemeInstall, slug=slug)
-    if request.method == "POST":
-        if request.POST.get("action") == "theme_storage_healthcheck":
-            write_test = request.POST.get("write_test") == "on"
-            result = theme_storage_healthcheck(write_test=write_test)
-            errors = result.get("errors") or []
-            if result.get("ok"):
-                if write_test:
-                    messages.success(request, "Theme storage healthcheck succeeded (read/write).")
-                else:
-                    messages.success(request, "Theme storage healthcheck succeeded (read-only).")
-            elif not errors:
-                messages.error(request, "Theme storage healthcheck failed.")
-            else:
-                for error in errors:
-                    operation = error.get("operation") or "check"
-                    detail = error.get("message") or "Unknown error"
-                    hint = error.get("hint")
-                    hint_suffix = f" Hint: {hint}" if hint else ""
-                    messages.error(
-                        request,
-                        f"Theme storage healthcheck failed during {operation}: {detail}.{hint_suffix}",
-                    )
-            return redirect("site_admin:theme_install_detail", slug=slug)
-
-        if install.source_type != ThemeInstall.SOURCE_GIT:
-            messages.error(request, "Only git-installed themes can be updated.")
-            return redirect("site_admin:theme_install_detail", slug=slug)
-
-        ref_value = (request.POST.get("ref") or "").strip()
-        ref = ref_value or None
-        try:
-            result = update_theme_from_git(install, ref=ref)
-            if result.updated:
-                messages.success(
-                    request,
-                    f"Updated {install.slug} to {result.commit or 'latest'} ({result.ref or 'default ref'}).",
-                )
-            else:
-                messages.info(
-                    request,
-                    f"{install.slug} already up to date at {result.commit or 'latest'} ({result.ref or 'default ref'}).",
-                )
-        except ThemeUploadError as exc:
-            messages.error(request, str(exc))
-        except Exception as exc:  # pragma: no cover - defensive
-            messages.error(request, f"Unable to update theme: {exc}")
-        return redirect("site_admin:theme_install_detail", slug=slug)
-    return render(
-        request,
-        "site_admin/settings/themes/install_detail.html",
-        {
-            "install": install,
-            "source_url": install.safe_source_url(),
-        },
-    )
 
 
 @require_http_methods(["GET", "POST"])
@@ -4190,7 +3528,6 @@ def _build_post_form_context(
         "gpx_trim_distance": gpx_defaults["gpx_trim_distance"],
         "gpx_blur_enabled": gpx_defaults["gpx_blur_enabled"],
         "gpx_remove_timestamps": gpx_defaults["gpx_remove_timestamps"],
-        "mastodon_connected": MastodonAccount.get_active() is not None,
         "post_list_url": post_list_url,
         "preview_url": (
             request.build_absolute_uri(preview_path(post))
@@ -4303,644 +3640,17 @@ def nearby_checkin_places(request):
 
 
 # ---------------------------------------------------------------------------
-# Plugin management views
-# ---------------------------------------------------------------------------
-
-
-@require_http_methods(["GET"])
-def plugin_list(request):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    from core.plugin_loader import discover_plugins
-    from core.plugins import registry
-
-    db_installs = {inst.name: inst for inst in PluginInstall.objects.all()}
-    fs_plugins = {p.name: p for p in discover_plugins()}
-
-    plugins = []
-    for name, install in db_installs.items():
-        fs = fs_plugins.get(name)
-        manage_url = None
-        plugin_instance = registry.get_plugin(name)
-        if plugin_instance:
-            nav_items = plugin_instance.get_admin_nav_items()
-            if nav_items:
-                try:
-                    manage_url = reverse(nav_items[0]["url_name"])
-                except Exception:
-                    pass
-        plugins.append({"install": install, "definition": fs, "manage_url": manage_url})
-
-    return render(request, "site_admin/plugins/index.html", {"plugins": plugins})
-
-
-@require_http_methods(["GET", "POST"])
-def plugin_install(request):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    form = PluginGitInstallForm(request.POST or None)
-    if request.method == "POST" and form.is_valid():
-        from core.plugin_loader import PluginInstallError, install_plugin_from_git
-
-        try:
-            plugin = install_plugin_from_git(
-                form.cleaned_data["git_url"],
-                form.cleaned_data["slug"],
-                ref=form.cleaned_data.get("ref", ""),
-            )
-            messages.success(
-                request,
-                f"Plugin '{plugin.label}' installed. The server is restarting to load it.",
-            )
-            return redirect("site_admin:plugin_list")
-        except PluginInstallError as exc:
-            messages.error(request, str(exc))
-        except Exception as exc:
-            logger.exception("Unexpected error installing plugin")
-            messages.error(request, f"Unexpected error: {exc}")
-
-    return render(request, "site_admin/plugins/install.html", {"form": form})
-
-
-@require_POST
-def plugin_update(request, slug):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    from core.plugin_loader import PluginInstallError, update_plugin_from_git
-
-    install = get_object_or_404(PluginInstall, name=slug)
-    try:
-        update_plugin_from_git(install)
-        messages.success(request, f"Plugin '{install.label or install.name}' updated successfully.")
-    except PluginInstallError as exc:
-        messages.error(request, str(exc))
-    except Exception as exc:
-        logger.exception("Unexpected error updating plugin %s", slug)
-        messages.error(request, f"Unexpected error: {exc}")
-
-    return redirect("site_admin:plugin_list")
-
-
-@require_POST
-def plugin_remove(request, slug):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    from core.plugin_loader import remove_plugin
-
-    try:
-        remove_plugin(slug)
-        messages.success(request, f"Plugin '{slug}' removed. Restart required for changes to take effect.")
-    except Exception as exc:
-        logger.exception("Unexpected error removing plugin %s", slug)
-        messages.error(request, f"Unexpected error: {exc}")
-
-    return redirect("site_admin:plugin_list")
-
-
-@require_GET
-def plugin_restart_status(request):
-    """Lightweight health check endpoint polled during server restart."""
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-    return JsonResponse({"status": "ok"})
-
-
-# ---------------------------------------------------------------------------
-# Widget management views
-# ---------------------------------------------------------------------------
-
-
-@require_http_methods(["GET"])
-def widget_list(request):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    from widgets.models import WidgetInstance
-    from core.themes import get_active_theme_widget_areas
-
-    widgets = WidgetInstance.objects.all()
-    areas = get_active_theme_widget_areas()
-
-    return render(request, "site_admin/widgets/index.html", {
-        "widgets": widgets,
-        "areas": areas,
-    })
-
-
-@require_http_methods(["GET", "POST"])
-def widget_add(request):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    form = WidgetInstanceForm(request.POST or None)
-    if request.method == "POST" and form.is_valid():
-        obj = form.save_instance()
-        messages.success(request, "Widget added successfully.")
-        return redirect("site_admin:widget_list")
-
-    return render(request, "site_admin/widgets/edit.html", {"form": form, "widget": None})
-
-
-@require_http_methods(["GET", "POST"])
-def widget_edit(request, pk):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    from widgets.models import WidgetInstance
-
-    widget = get_object_or_404(WidgetInstance, pk=pk)
-    form = WidgetInstanceForm(request.POST or None, instance=widget)
-    if request.method == "POST" and form.is_valid():
-        form.save_instance()
-        messages.success(request, "Widget updated successfully.")
-        return redirect("site_admin:widget_list")
-
-    return render(request, "site_admin/widgets/edit.html", {"form": form, "widget": widget})
-
-
-@require_POST
-def widget_delete(request, pk):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    from widgets.models import WidgetInstance
-
-    widget = get_object_or_404(WidgetInstance, pk=pk)
-    widget.delete()
-    messages.success(request, "Widget deleted.")
-    return redirect("site_admin:widget_list")
-
-
-@require_POST
-def widget_reorder(request):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    from widgets.models import WidgetInstance
-
-    try:
-        data = json.loads(request.body)
-        order_map = data.get("order", {})
-        for pk_str, order_val in order_map.items():
-            WidgetInstance.objects.filter(pk=int(pk_str)).update(order=int(order_val))
-    except Exception as exc:
-        return JsonResponse({"error": str(exc)}, status=400)
-
-    return JsonResponse({"status": "ok"})
-
-
-# ---------------------------------------------------------------------------
-# Microsub admin views
-# ---------------------------------------------------------------------------
-
-@require_http_methods(["GET"])
-def microsub_channel_list(request):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    from microsub.models import Channel
-    from django.db.models import Count, Q
-
-    channels = Channel.objects.annotate(
-        entry_count=Count("entries", distinct=True),
-        unread_count=Count("entries", filter=Q(entries__is_read=False, entries__is_removed=False), distinct=True),
-        feed_count=Count("subscriptions", filter=Q(subscriptions__is_active=True), distinct=True),
-    ).order_by("order", "id")
-
-    return render(request, "site_admin/microsub/channel_list.html", {"channels": channels})
-
-
-@require_http_methods(["GET", "POST"])
-def microsub_channel_create(request):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    from microsub.models import Channel
-    from microsub.views import CHANNEL_GLOBAL, CHANNEL_NOTIFICATIONS
-    from site_admin.forms import ChannelForm
-    from django.utils.text import slugify
-
-    if request.method == "POST":
-        form = ChannelForm(request.POST)
-        if form.is_valid():
-            name = form.cleaned_data["name"]
-            base_slug = slugify(name) or "channel"
-            if base_slug in {CHANNEL_NOTIFICATIONS, CHANNEL_GLOBAL}:
-                form.add_error("name", "That channel name is reserved.")
-                return render(request, "site_admin/microsub/channel_form.html", {"form": form, "channel": None})
-            uid = base_slug
-            suffix = 1
-            while Channel.objects.filter(uid=uid).exists():
-                uid = f"{base_slug}-{suffix}"
-                suffix += 1
-            max_order = Channel.objects.order_by("-order").values_list("order", flat=True).first() or 0
-            channel = Channel.objects.create(uid=uid, name=name, order=max_order + 1)
-            messages.success(request, f'Channel "{channel.name}" created.')
-            return redirect("site_admin:microsub_channel_detail", uid=channel.uid)
-    else:
-        form = ChannelForm()
-
-    return render(request, "site_admin/microsub/channel_form.html", {"form": form, "channel": None})
-
-
-@require_http_methods(["GET"])
-def microsub_channel_detail(request, uid):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    from microsub.models import Channel
-
-    channel = get_object_or_404(Channel, uid=uid)
-    subscriptions = channel.subscriptions.filter(is_active=True).order_by("name", "url")
-    entry_count = channel.entries.filter(is_removed=False).count()
-    unread_count = channel.entries.filter(is_read=False, is_removed=False).count()
-
-    return render(
-        request,
-        "site_admin/microsub/channel_detail.html",
-        {
-            "channel": channel,
-            "subscriptions": subscriptions,
-            "entry_count": entry_count,
-            "unread_count": unread_count,
-        },
-    )
-
-
-@require_http_methods(["GET"])
-def microsub_channel_timeline(request, uid):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    from microsub.models import Channel
-    from microsub.utils import KIND_FIELD_MAP, apply_timeline_filters, extract_content_text
-    from microsub.views import _visible_entries_qs
-
-    channel = get_object_or_404(Channel, uid=uid)
-
-    kinds = request.GET.getlist("kind")
-    category = request.GET.get("category", "").strip()
-    author = request.GET.get("author", "").strip()
-    is_read_param = request.GET.get("is_read", "")
-
-    qs = _visible_entries_qs(channel, base_qs=channel.entries.all())
-    if is_read_param == "false":
-        qs = qs.filter(is_read=False)
-    elif is_read_param == "true":
-        qs = qs.filter(is_read=True)
-
-    qs = apply_timeline_filters(
-        qs,
-        author=author,
-        categories=[category] if category else [],
-        kinds=kinds,
-    )
-
-    limit = min(int(request.GET.get("limit", 50) or 50), 200)
-    entries = list(qs.select_related("subscription").order_by("-published", "-id")[:limit])
-    for entry in entries:
-        name = entry.data.get("name") if isinstance(entry.data, dict) else ""
-        title = name if isinstance(name, str) and name.strip() else extract_content_text(entry.data)
-        entry.debug_title = title.strip() if title else "(untitled)"
-        entry.debug_url = entry.data.get("url", "") if isinstance(entry.data, dict) else ""
-
-    return render(
-        request,
-        "site_admin/microsub/channel_timeline.html",
-        {
-            "channel": channel,
-            "entries": entries,
-            "available_kinds": sorted(KIND_FIELD_MAP.keys()),
-            "selected_kinds": kinds,
-            "category": category,
-            "author": author,
-            "is_read_param": is_read_param,
-        },
-    )
-
-
-@require_http_methods(["GET", "POST"])
-def microsub_channel_edit(request, uid):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    from microsub.models import Channel
-    from site_admin.forms import ChannelForm
-
-    channel = get_object_or_404(Channel, uid=uid)
-
-    if request.method == "POST":
-        form = ChannelForm(request.POST)
-        if form.is_valid():
-            channel.name = form.cleaned_data["name"]
-            channel.save(update_fields=["name"])
-            messages.success(request, "Channel renamed.")
-            return redirect("site_admin:microsub_channel_detail", uid=channel.uid)
-    else:
-        form = ChannelForm(initial={"name": channel.name})
-
-    return render(
-        request,
-        "site_admin/microsub/channel_form.html",
-        {"form": form, "channel": channel},
-    )
-
-
-@require_http_methods(["GET", "POST"])
-def microsub_channel_delete(request, uid):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    from microsub.models import Channel
-
-    channel = get_object_or_404(Channel, uid=uid)
-
-    if channel.uid == "notifications":
-        messages.error(request, "The notifications channel cannot be deleted.")
-        return redirect("site_admin:microsub_channel_detail", uid=uid)
-    if Channel.objects.exclude(uid="notifications").count() <= 1:
-        messages.error(request, "At least one non-notifications channel is required.")
-        return redirect("site_admin:microsub_channel_detail", uid=uid)
-
-    if request.method == "POST":
-        channel.delete()
-        messages.success(request, "Channel deleted.")
-        return redirect("site_admin:microsub_channel_list")
-
-    return render(
-        request,
-        "site_admin/microsub/channel_confirm_delete.html",
-        {"channel": channel},
-    )
-
-
-@require_http_methods(["GET", "POST"])
-def microsub_feed_add(request, uid):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    from microsub.models import Channel, Subscription
-    from microsub.tasks import populate_subscription_metadata
-    from site_admin.forms import SubscriptionForm
-
-    channel = get_object_or_404(Channel, uid=uid)
-
-    if request.method == "POST":
-        form = SubscriptionForm(request.POST)
-        if form.is_valid():
-            feed_url = form.cleaned_data["url"]
-            sub, created = Subscription.objects.get_or_create(
-                channel=channel,
-                url=feed_url,
-                defaults={"is_active": True},
-            )
-            if not created:
-                sub.is_active = True
-                sub.save(update_fields=["is_active"])
-                messages.info(request, "Feed already subscribed (reactivated).")
-            else:
-                base_url = request.build_absolute_uri("/")
-                transaction.on_commit(lambda: populate_subscription_metadata.delay(sub.id, base_url))
-                messages.success(request, f"Subscribed to {feed_url}.")
-            return redirect("site_admin:microsub_channel_detail", uid=channel.uid)
-    else:
-        form = SubscriptionForm(initial={"channel": uid})
-
-    return render(
-        request,
-        "site_admin/microsub/feed_add.html",
-        {"form": form, "channel": channel},
-    )
-
-
-@require_POST
-def microsub_feed_remove(request, uid, feed_id):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    from django.conf import settings
-    from core.models import SiteConfiguration
-    from microsub.models import Channel, Subscription
-    from microsub.views import _unsubscribe_from_websub
-
-    channel = get_object_or_404(Channel, uid=uid)
-    sub = get_object_or_404(Subscription, pk=feed_id, channel=channel)
-    if sub.managed_by:
-        provider = sub.managed_by.capitalize()
-        messages.info(request, f"This feed is managed from the {provider} integration settings.")
-        return redirect("site_admin:microsub_channel_detail", uid=channel.uid)
-    sub.deactivate()
-    if sub.websub_hub:
-        base_url = getattr(settings, "MICROSUB_BASE_URL", "").rstrip("/") or request.build_absolute_uri("/").rstrip("/")
-        _unsubscribe_from_websub(sub, base_url)
-    if SiteConfiguration.get_solo().microsub_unfollow_removes_entries:
-        channel.entries.filter(subscription=sub).update(is_removed=True)
-    messages.success(request, "Feed unfollowed.")
-    return redirect("site_admin:microsub_channel_detail", uid=channel.uid)
-
-
-@require_POST
-def microsub_channel_mark_read(request, uid):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    from microsub.models import Channel, Entry
-
-    channel = get_object_or_404(Channel, uid=uid)
-    updated = Entry.objects.filter(channel=channel, is_read=False).update(is_read=True)
-    messages.success(request, f"Marked {updated} entr{'y' if updated == 1 else 'ies'} as read.")
-    return redirect("site_admin:microsub_channel_detail", uid=channel.uid)
-
-
-@require_POST
-def microsub_channel_reorder(request):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    from microsub.views import _apply_channel_order
-
-    try:
-        data = json.loads(request.body)
-        order_list = data.get("channels", [])
-        _apply_channel_order(order_list)
-    except Exception as exc:
-        return JsonResponse({"error": str(exc)}, status=400)
-
-    return JsonResponse({"status": "ok"})
-
-
-@require_http_methods(["GET", "POST"])
-def microsub_import_opml(request):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    from microsub.models import Channel, Subscription
-    from microsub.tasks import populate_subscription_metadata
-    from microsub.views import CHANNEL_GLOBAL, CHANNEL_NOTIFICATIONS
-    from microsub.opml import parse_opml
-    from site_admin.forms import OPMLImportForm
-    from django.utils.text import slugify
-
-    results = None
-    form = OPMLImportForm()
-
-    if request.method == "POST":
-        form = OPMLImportForm(request.POST, request.FILES)
-        if form.is_valid():
-            try:
-                content = request.FILES["opml_file"].read()
-                parsed = parse_opml(content)
-            except ValueError as exc:
-                form.add_error("opml_file", str(exc))
-                parsed = None
-
-            if parsed is not None:
-                max_order = (
-                    Channel.objects.order_by("-order").values_list("order", flat=True).first() or 0
-                )
-                results = {"channels": [], "total_feeds": 0, "new_feeds": 0}
-
-                for group in parsed:
-                    channel_name = group["name"]
-                    base_slug = slugify(channel_name) or "channel"
-                    if base_slug in {CHANNEL_NOTIFICATIONS, CHANNEL_GLOBAL}:
-                        base_slug = f"{base_slug}-channel"
-                    uid = base_slug
-                    suffix = 1
-                    while Channel.objects.filter(uid=uid).exists():
-                        # If a channel with this uid already has the same name, use it.
-                        if Channel.objects.filter(uid=uid, name=channel_name).exists():
-                            break
-                        uid = f"{base_slug}-{suffix}"
-                        suffix += 1
-
-                    channel, channel_created = Channel.objects.get_or_create(
-                        uid=uid,
-                        defaults={"name": channel_name, "order": max_order + 1},
-                    )
-                    if channel_created:
-                        max_order += 1
-
-                    channel_result = {
-                        "channel": channel,
-                        "created": channel_created,
-                        "feeds_total": len(group["feeds"]),
-                        "feeds_new": 0,
-                    }
-
-                    for feed in group["feeds"]:
-                        sub, created = Subscription.objects.get_or_create(
-                            channel=channel,
-                            url=feed["url"],
-                            defaults={"name": feed["name"], "is_active": True},
-                        )
-                        if not created and not sub.is_active:
-                            sub.is_active = True
-                            sub.save(update_fields=["is_active"])
-                        if created:
-                            base_url = request.build_absolute_uri("/")
-                            transaction.on_commit(lambda sub_id=sub.id, root=base_url: populate_subscription_metadata.delay(sub_id, root))
-                            channel_result["feeds_new"] += 1
-
-                    results["channels"].append(channel_result)
-                    results["total_feeds"] += channel_result["feeds_total"]
-                    results["new_feeds"] += channel_result["feeds_new"]
-
-                messages.success(
-                    request,
-                    f"Imported {results['new_feeds']} new feed(s) across "
-                    f"{len(results['channels'])} channel(s).",
-                )
-
-    return render(request, "site_admin/microsub/import_opml.html", {"form": form, "results": results})
-
-
-# ---------------------------------------------------------------------------
 # Mastodon
 # ---------------------------------------------------------------------------
 
-@require_http_methods(["GET", "POST"])
+@require_GET
 def mastodon_settings(request):
-    """
-    Mastodon settings page. Shows connection status, per-kind syndication
-    defaults, and channel selectors for timeline and notifications.
-    """
+    """Mastodon settings page. Shows connection status."""
     guard = _staff_guard(request)
     if guard:
         return guard
 
-    from microsub.models import Channel
-
-    account = MastodonAccount.get_active()
-    defaults = {d.post_kind: d for d in MastodonSyndicationDefault.objects.all()}
-    channels = Channel.objects.order_by("order", "name")
-
-    if request.method == "POST":
-        action = request.POST.get("action")
-
-        if action == "save_defaults":
-            for kind, obj in defaults.items():
-                obj.publish = request.POST.get(f"publish_{kind}") == "on"
-                obj.save(update_fields=["publish"])
-            if account:
-                tl_channel_id = request.POST.get("timeline_channel") or None
-                notif_channel_id = request.POST.get("notifications_channel") or None
-                timeline_reply_filter = request.POST.get("timeline_reply_filter") or MastodonAccount.TIMELINE_REPLIES_ALL
-                valid_reply_filters = {value for value, _label in MastodonAccount.TIMELINE_REPLY_FILTER_CHOICES}
-                if timeline_reply_filter not in valid_reply_filters:
-                    timeline_reply_filter = MastodonAccount.TIMELINE_REPLIES_ALL
-                account.timeline_channel_id = int(tl_channel_id) if tl_channel_id else None
-                account.notifications_channel_id = int(notif_channel_id) if notif_channel_id else None
-                account.timeline_reply_filter = timeline_reply_filter
-                account.timeline_include_reblogs = request.POST.get("timeline_include_reblogs") == "on"
-                account.save(update_fields=[
-                    "timeline_channel",
-                    "notifications_channel",
-                    "timeline_reply_filter",
-                    "timeline_include_reblogs",
-                ])
-                from mastodon_integration.subscriptions import sync_managed_subscriptions
-
-                sync_managed_subscriptions(account)
-            messages.success(request, "Mastodon settings saved.")
-            return redirect("site_admin:mastodon_settings")
-
-    return render(
-        request,
-        "site_admin/mastodon/settings.html",
-        {
-            "account": account,
-            "defaults": defaults,
-            "channels": channels,
-            "post_kind_choices": Post.KIND_CHOICES,
-            "timeline_reply_filter_choices": MastodonAccount.TIMELINE_REPLY_FILTER_CHOICES,
-        },
-    )
+    return render(request, "site_admin/mastodon/settings.html", {"account": MastodonAccount.get_active()})
 
 
 @require_POST
@@ -4950,8 +3660,6 @@ def mastodon_disconnect(request):
     if guard:
         return guard
 
-    from mastodon_integration.subscriptions import deactivate_managed_subscriptions
-
     account = MastodonAccount.get_active()
     if account:
         try:
@@ -4960,25 +3668,11 @@ def mastodon_disconnect(request):
             client.revoke_access_token()
         except Exception:
             pass  # Revocation is best-effort; always remove the local record
-        deactivate_managed_subscriptions()
         account.delete()
         messages.success(request, "Mastodon account disconnected.")
     else:
         messages.info(request, "No active Mastodon account to disconnect.")
 
-    return redirect("site_admin:mastodon_settings")
-
-
-@require_POST
-def mastodon_manual_sync(request):
-    """Manually trigger a timeline + notifications poll."""
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    poll_mastodon_timeline.delay()
-    poll_mastodon_notifications.delay()
-    messages.success(request, "Mastodon sync triggered.")
     return redirect("site_admin:mastodon_settings")
 
 

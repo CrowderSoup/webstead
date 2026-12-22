@@ -12,39 +12,49 @@ A theme controls **presentation only**. It defines:
 
 - HTML templates
 - CSS and other static assets
-- Optional, user-configurable theme settings
+- Optional constants, such as colors, in `theme.json`
 
 A theme **does not**:
 
 - Contain business logic
 - Define content models
 - Store data
-- Change application behavior (with two exceptions: `home_feed_mode` and `home_feed_redirect` — see System-Recognized Theme Settings in the Theme Spec)
+- Change application behavior
 
 If something affects how data is fetched, stored, or processed, it does not belong in a theme.
 
 ---
 
+## How a Change Goes Live
+
+A theme has a published revision, which visitors see when the theme is active, and at most one draft.
+
+1. Save changes to the draft, by asking Claude or by uploading a zip in **Settings → Themes**. The whole theme is checked first. When something is wrong nothing is saved, and the message names the file and line.
+2. Open the preview link. Each save makes a new link.
+3. Publish. If the theme is active, visitors see it on their next page.
+4. If it was a mistake, go back to an earlier revision, from the same page or with `revert_theme`.
+
+If you work through the MCP tools, call `get_theme_contract` first. It lists every page with its variables, the tags you may load, the URL names and the limits, as this version of the site has them.
+
+---
+
 ## Theme Directory Basics
 
-Every theme lives in its own directory under `themes/`:
+Every theme has this layout:
 
 ```
-themes/
-  └── my-theme/
-      ├── theme.json
-      ├── static/
-      └── templates/
+theme.json
+static/
+templates/
 ```
 
-- The directory name is the theme's **slug**
-- The theme is identified and discovered via `theme.json`
+- The theme's **slug** is set when it is created, and `theme.json` must not name another one
 - Templates and static assets are only used when the theme is active
 
 You can safely assume:
 
 - Only one theme is active at a time
-- Templates are never mixed between themes
+- A page your theme leaves out comes from the site's plain templates, then from the built-in theme. Otherwise templates are never mixed between themes
 
 ---
 
@@ -55,10 +65,8 @@ You can safely assume:
 Use it to:
 
 - Name and describe your theme
-- Declare configurable settings
+- Hold constants, such as colors and widths
 - Expose metadata to templates
-
-Keep it small and stable. Changing keys later can break existing sites.
 
 ### Minimal example
 
@@ -72,74 +80,34 @@ This is a valid theme.
 
 ---
 
-## Theme Settings: Designing for Flexibility
+## Constants in `theme.json`
 
-Theme settings let site owners customize presentation without editing code.
-
-Good candidates for settings:
-
-- Colors
-- Font stacks
-- Layout widths
-- Toggles for optional UI elements
-
-Bad candidates:
-
-- Content
-- Feature flags
-- Anything that changes application behavior
-
-### Defining settings
+Write a value that several templates or styles share once, in `settings.fields`:
 
 ```json
 {
+  "label": "My Theme",
   "settings": {
     "fields": {
-      "accent_color": {
-        "type": "color",
-        "label": "Accent color",
-        "default": "#cc3f2e"
-      },
-      "overlay_shadow": {
-        "type": "color_alpha",
-        "label": "Overlay shadow",
-        "default": "rgba(0, 0, 0, 0.08)"
-      }
+      "accent_color": { "type": "color", "default": "#cc3f2e" },
+      "overlay_shadow": { "type": "color_alpha", "default": "rgba(0, 0, 0, 0.08)" }
     }
   }
 }
 ```
 
-Supported field types: `string`, `text`, `boolean`, `number`, `color`, `color_alpha`, `select`.
-
-Use `color_alpha` when you need CSS colors with opacity (e.g. `rgba(...)` values). Use `color` for opaque hex colors.
-
-Guidelines:
-
-- Always provide sensible defaults
-- Prefer fewer settings over more
-- Settings should feel safe to change
-
----
-
-## Using Settings in Templates
-
-When your theme is active, settings are available as `theme.settings`.
+and read it as `theme.settings`:
 
 ```html
 <style>
   :root {
-    --accent: {{ theme.settings.accent_color|default:"#cc3f2e" }};
-    --shadow: {{ theme.settings.overlay_shadow|default:"rgba(0,0,0,0.08)" }};
+    --accent: {{ theme.settings.accent_color }};
+    --shadow: {{ theme.settings.overlay_shadow }};
   }
 </style>
 ```
 
-Best practices:
-
-- Treat settings as optional
-- Always guard with defaults
-- Centralize CSS variables instead of scattering settings throughout templates
+To change the value, edit its `default` and publish. There is no settings form. A static CSS file can't use `theme.settings`, so set CSS variables in `base.html` as above and use those.
 
 ---
 
@@ -166,7 +134,6 @@ Available on most views:
 - `request` — the current request object
 - `user` — the authenticated user, if any
 - `messages` — Django messages framework
-- `now` — current datetime (provided by Django's `django.template.context_processors.now`)
 
 ### Site configuration context
 
@@ -176,8 +143,10 @@ Provided by the `core.context_processors.site_configuration` context processor:
 - `menu_items` — queryset of `MenuItem` objects for the main menu, or `None`
 - `footer_menu_items` — queryset of `MenuItem` objects for the footer menu, or `None`
 - `feed_url` — absolute URL to the posts RSS feed, or `None`
-- `home_feed_mode` — `"home"` or `"blog"` (from active theme settings)
-- `posts_index_url` — absolute URL to the posts listing (may redirect to `/` if `home_feed_redirect` is active)
+- `home_feed_mode` — `"home"` or `"blog"` (from Site settings)
+- `posts_index_url` — absolute URL to the posts listing (`/stream/` when the theme has it, the homepage when `home_feed_mode` is `"home"`, otherwise `/blog/`)
+- `theme_pages` — URLs of the [pages your theme switches on](#pages-your-theme-switches-on), by name
+- `live_commit` — the newest commit of a public project (`project`, `subject`, `url`, `authored_at`), or `None`
 - `site_author_hcard` — the primary `HCard` object for the site author, or `None`
 - `site_author_display_name` — resolved display name string for the site author
 - `og_default_image` — absolute URL string for the default Open Graph image
@@ -186,14 +155,12 @@ Provided by the `core.context_processors.site_configuration` context processor:
 
 Provided by the `core.context_processors.theme` context processor:
 
-- `active_theme` — the active `ThemeDefinition` object, or `None`
+- `active_theme` — the active theme (`slug`, `label`, `metadata`, `static_prefix`)
 - `theme.slug` — the theme slug
 - `theme.label` — the human-friendly label
-- `theme.metadata` — all extra keys from `theme.json`
-- `theme.settings` — resolved settings dict with defaults applied
-- `theme.settings_schema` — raw settings schema from `theme.json`
-- `theme.template_prefix` — prefix for `{% include %}` paths
-- `theme.static_prefix` — prefix for static assets
+- `theme.metadata` — all of `theme.json`
+- `theme.settings` — the default of each field in `theme.json`'s `settings.fields`
+- `theme.static_prefix` — where the theme's static files are stored; use `{% theme_static %}` for URLs
 
 ### `SiteConfiguration` fields
 
@@ -205,8 +172,8 @@ The `settings` object in templates is the `SiteConfiguration` singleton. Fields 
 - `settings.favicon` — a `File` object if a favicon is configured, or `None`
 - `settings.site_author` — the designated author user, or `None`
 - `settings.comments_enabled` — boolean
+- `settings.activity_units` — `"imperial"` or `"metric"`
 - `settings.developer_tools_enabled` — boolean
-- `settings.bridgy_publish_bluesky`, `settings.bridgy_publish_mastodon`, etc. — Bridgy publish toggles (booleans)
 
 ### `MenuItem` fields
 
@@ -251,6 +218,10 @@ The single post template lives at `blog/post.html` and receives the following co
 ### Core post context
 
 - `post` — the `Post` model instance (see fields below)
+- `project` — the public project it is about, or `None`
+- `project_write_ups`, `project_write_up_count` — up to 3 other articles about that project, and how many there are in all
+- `previous_post`, `next_post` — the neighbours of the same kind, or `None`
+- `release` — for a collected release: `tag`, `version`, `prerelease`, `url`. Otherwise `None`
 - Standard context (site configuration, theme settings, etc.)
 
 ### `Post` fields and helpers
@@ -258,22 +229,31 @@ The single post template lives at `blog/post.html` and receives the following co
 Core fields:
 
 - `post.title`, `post.slug`, `post.content`
-- `post.kind` — one of `article`, `note`, `photo`, `activity`, `like`, `repost`, `reply`, `event`, `rsvp`, `checkin`, `bookmark`
+- `post.kind` — one of `article`, `note`, `photo`, `activity`, `like`, `repost`, `reply`, `event`, `rsvp`, `checkin`, `bookmark`, `release`, `digest`. End a switch on kind with an `{% else %}` that renders the title and body, so kinds added later still show
 - `post.published_on` — datetime, or `None` if draft
 - `post.deleted` — boolean
 - `post.like_of`, `post.repost_of`, `post.in_reply_to`, `post.bookmark_of` — URLs for interaction posts (empty string if not applicable)
 - `post.mf2` — microformats2 JSON payload dict (may be empty)
 
+- `post.source` — where the post came from: `manual`, `strava`, `forgejo`, `github`, `mastodon`, or `bluesky`
+- `post.source_url` — the original on that service (empty string for manual posts)
+
 Relations and helpers:
 
+- `post.public_project` — the project the post is about if that project is public, else `None`. Always use this one: `post.project` can be a private project, and a theme must never show it
 - `post.author` — user; may be `None`
 - `post.author.hcards` — prefetched; use for author display (access name via `{% author_hcard_name post.author %}`)
 - `post.tags` — many-to-many; use `post.tags.all` in templates
 - `post.attachments` — generic relation; use `post.attachments.all`
 - `post.photo_attachments` — property: attachments filtered to `role="photo"`
 - `post.gpx_attachment` — property: first attachment with `role="gpx"`, or `None`
-- `post.html()` — markdown rendered to safe HTML (fenced code blocks supported)
+- `post.html()` — markdown rendered to safe HTML (fenced code blocks supported). Headings get ids like `p12-getting-started`, where 12 is the post's id
+- `post.toc` — list of the headings in `post.html()`, in order, for an "On this page" list. Each has `level` (1–6), `id`, and `title` (plain text); empty when there are none:
+  `{% for entry in post.toc %}<a href="#{{ entry.id }}">{{ entry.title }}</a>{% endfor %}`
 - `post.summary()` — plain-text excerpt, max ~500 chars
+- `post.reading_minutes` — whole minutes, at least 1
+- `post.photos` — list of its photos in order; prefer it in listings
+- `post.via` — where a collected post came from (`source`, `label`, `url`), or `None` for one written here
 - `post.is_published()` — boolean; `True` when `published_on` is set
 - `post.get_absolute_url()` — URL to the post detail page
 
@@ -284,7 +264,10 @@ Set when `post.kind == "activity"`:
 - `activity` — dict with keys:
   - `activity.name` — activity type string (e.g. `"Run"`, `"Ride"`)
   - `activity.track_url` — URL to GPX track or external activity link
+- `activity_metrics` — the stored numbers of an imported activity as text in the site's units: `type`, `date`, `distance` (`"10.6 mi"`), `moving_time` (h:mm), `pace` (`"10:33/mi"`) and `elevation` (`"312 ft"`), each empty when unknown. `None` for an activity without any, such as one written by hand
 - `activity_photos` — list of `Attachment` objects with `role="photo"`
+
+`js/activity_map.js` draws `activity.track_url` in an `.activity-map` element and fills in `data-stat` elements with numbers worked out from the track. It uses the site's units if the map element says them, and kilometers otherwise: `<div class="activity-map" data-gpx-url="{{ activity.track_url }}" data-units="{{ settings.activity_units }}"></div>`.
 
 ### Checkin context
 
@@ -322,6 +305,8 @@ Set when `post.kind` is `like`, `repost`, `reply`, `bookmark`, or `rsvp`:
 - `webmention_likes` — list of `Webmention` model instances (accepted likes)
 - `webmention_reposts` — list of `Webmention` model instances (accepted reposts)
 - `webmention_total` — integer count of all webmentions
+- `social_responses` — likes, reposts and replies from Mastodon and Bluesky, and `copies` of the post there; `{% include "blog/social_responses.html" %}` shows them
+- `post_responses` — the same, with webmentions and comments included: `likes`, `reposts`, `replies` (each with its own `replies`), `reply_count`, `total`
 - `webmention_target` — absolute URL of the post (for the webmention form action)
 - `webmention_next` — relative URL of the post (for the webmention redirect)
 
@@ -355,7 +340,7 @@ All OG values default gracefully in `base.html` via the `{% with %}` tag if not 
 - `og_image` — absolute image URL
 - `og_image_alt` — image alt text
 - `og_url` — canonical URL
-- `og_type` — `"article"` for articles, `"website"` for other post kinds
+- `og_type` — `"article"` for articles, releases, and digests, `"website"` for other post kinds
 
 ---
 
@@ -364,12 +349,12 @@ All OG values default gracefully in `base.html` via the `{% with %}` tag if not 
 The posts listing template lives at `blog/posts.html`.
 
 - `posts` — Django `Page` object (paginator page) containing `Post` instances
-- `post_kinds` — list of `(value, label)` tuples for all post kind choices
+- `post_kinds` — list of `(value, label)` tuples for the post kinds to offer as filters. Hidden kinds are left out, and so are `release` and `digest` until the site has one
 - `selected_kinds` — list of currently filtered kind strings
 - `selected_tags` — list of currently filtered tag strings
-- `default_kinds` — list of kind strings active when no filter is applied (configurable via the site settings; defaults to `article`, `note`, `photo`, `activity`, `event`, `checkin`)
+- `default_kinds` — list of kind strings active when no filter is applied (the kinds placed in the main feed in Site settings; `article`, `note`, `photo`, and `release` on a new site)
 - `filter_query` — URL-encoded query string for pagination links
-- `feed_filter_query` — URL-encoded query string for the RSS feed link
+- `feed_filter_query` — URL-encoded query string for the RSS feed link. Without a query, the feed is the main feed kinds only; it accepts `kind`, `tag`, and `all=1` (every kind that isn't hidden), and always stops at 50 items
 - `has_active_filters` — boolean; `True` when any filter is applied
 - `has_activity` — boolean; `True` when any post in the current page is an activity post
 
@@ -412,8 +397,14 @@ Always available:
 
 - `recent_posts` — queryset of last 5 published articles
 - `home_page` — a `Page` object if a custom home page is set in settings, or `None`
+- `bench` — what is on the bench, or `None`. `bench.project` and `bench.snapshot` can each be `None`, so test both
+- `project_cards`, `project_totals` — public projects and totals over all of them
+- `release_radar`, `lately` — the latest releases, and the latest notes and photos
+- `goals`, `on_foot`, `articles_this_year` — active goals, this month's activities, and a count
 
-When `home_feed_mode` is `"home"` (set via theme settings), the full posts listing context is also merged into the index context. This means all variables from the Posts Listing context above are available in `core/index.html` as well. Use this to build a single-page feed layout.
+Each of these is looked up only when a template uses it. `get_theme_contract` (MCP) lists their fields.
+
+When `home_feed_mode` is `"home"` (set in Site settings), the full posts listing context is also merged into the index context. This means all variables from the Posts Listing context above are available in `core/index.html` as well. Use this to build a single-page feed layout. When it is `"blog"`, those variables are missing, so list `recent_posts` instead.
 
 ---
 
@@ -429,11 +420,35 @@ The page template lives at `core/page.html` and receives:
 
 - `page.title`, `page.slug`, `page.content`
 - `page.published_on` — datetime
+- `page.updated` — when it was last saved
 - `page.is_gallery` — boolean; `True` when the page is designated as a photo gallery
 - `page.author` — user; may be `None`
 - `page.author.hcards` — prefetched; use for author display
 - `page.attachments` — generic relation; use `page.attachments.all`
 - `page.html()` — markdown rendered to safe HTML
+
+---
+
+## Pages Your Theme Switches On
+
+These pages exist only while the active theme has a template for them. There is no built-in version: without the template, the address is a 404 (`/stream/` redirects to the posts listing instead).
+
+| Template | Address | What changes |
+| --- | --- | --- |
+| `projects/index.html` | `/projects/` | `/page/projects/` redirects here |
+| `projects/detail.html` | `/projects/<slug>/` | |
+| `blog/stream.html` | `/stream/` | `/blog/` redirects here, and the homepage no longer gets the posts listing |
+| `blog/archive.html` | `/writing/` | |
+| `core/now.html` | `/now/` | `/page/now/` redirects here |
+| `core/about.html` | `/about/` | `/page/about/` redirects here |
+
+Link to them through `theme_pages`, which has only the ones that are on:
+
+```html
+{% if theme_pages.now %}<a href="{{ theme_pages.now }}">Now</a>{% endif %}
+```
+
+`page` is `None` on `/now/` and `/about/` until the site has a page with that slug. Private projects never reach a template, so an index can show `private_count` but nothing else about them. The variables of each page are in the theme contract (`get_theme_contract` in MCP, or `core/theme_contract.py`).
 
 ---
 
@@ -523,7 +538,7 @@ You are not required to use this pattern, but it keeps templates readable.
 
 ### Error templates
 
-Error templates (`400.html`, `403.html`, `404.html`, `500.html`) receive only minimal context. Assume context processors may not run. Do not reference `settings`, `theme`, or `menu_items` in error templates without a fallback.
+Keep the error templates (`400.html`, `403.html`, `404.html`, `500.html`) simple. They normally get the usual context, but they are also what visitors see when the database is down, so don't rely on `settings`, `theme`, or `menu_items` without a fallback.
 
 ### Base template blocks
 
@@ -587,10 +602,9 @@ Aim for:
 
 - Using `settings.site_name` — the field is `settings.title`
 - Relying on undocumented context variables
-- Assuming a setting always exists — always guard with `|default`
 - Hard-coding static paths — always use `theme_static`
 - Using themes to implement features
-- Assuming error templates have full context
+- Needing the full context in an error template
 
 If you find yourself needing logic, stop and reconsider the design.
 
@@ -598,15 +612,12 @@ If you find yourself needing logic, stop and reconsider the design.
 
 ## Testing Your Theme
 
-Before sharing or publishing a theme:
+Before publishing, open the draft's preview link. It shows the whole site with the draft, and only to people who have the link. In the preview:
 
-- Test with no settings changed
-- Test with extreme setting values
 - Test missing content (no title, no author, no menu items)
-- Test all post kinds: article, note, photo, activity, like, reply, repost, event, rsvp, checkin, bookmark
+- Test all post kinds: article, note, photo, activity, like, reply, repost, event, rsvp, checkin, bookmark, release, digest
 - Test with comments enabled and disabled
 - Test with no site author configured
-- Switch between themes to confirm isolation
 
 A good theme fails quietly and predictably.
 

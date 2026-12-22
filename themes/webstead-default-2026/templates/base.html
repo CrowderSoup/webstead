@@ -1,4 +1,4 @@
-{% load static author widgets %}
+{% load static author %}
 <!doctype html>
 <html lang="en">
   <head>
@@ -65,12 +65,9 @@
     <link rel="indieauth-metadata" href="{% url 'indieauth-metadata' %}">
     <link rel="authorization_endpoint" href="{% url 'indieauth-authorize' %}">
     <link rel="token_endpoint" href="{% url 'indieauth-token' %}">
-    <link rel="microsub" href="{% url 'microsub-endpoint' %}">
     <link rel="micropub" href="{% url 'micropub-endpoint' %}">
     <link rel="webmention" href="{% url 'webmention-endpoint' %}">
 
-    {# Analytics beacon + admin bar script uses the visit-id meta tag #}
-    <meta name="visit-id" content="{{ request.visit_id }}">
     <script src="{% static 'js/webstead.js' %}"></script>
 
     {% with og_title=og_title|default:settings.title og_description=og_description|default:settings.tagline og_image=og_image|default:og_default_image og_url=og_url|default:request_url og_type=og_type|default:"website" og_image_alt=og_image_alt|default:settings.title %}
@@ -114,8 +111,6 @@
       {% endif %}
     </header>
 
-    {% render_widget_area "before_content" %}
-
     <main id="content" class="site-main">
       {% block content %}{% endblock %}
     </main>
@@ -133,8 +128,6 @@
         {% endfor %}
       </nav>
       {% endif %}
-
-      {% render_widget_area "footer" %}
 
       {% block footer_extra %}
       {% endblock %}

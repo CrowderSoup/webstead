@@ -41,8 +41,13 @@
     return 2 * radius * Math.asin(Math.sqrt(h));
   }
 
-  function formatDistance(meters) {
+  // The same factors as strava_integration/importer.py.
+  const METERS_PER_MILE = 1609.34;
+  const FEET_PER_METER = 3.28084;
+
+  function formatDistance(meters, imperial) {
     if (!Number.isFinite(meters)) return "--";
+    if (imperial) return `${(meters / METERS_PER_MILE).toFixed(2)} mi`;
     if (meters < 1000) return `${Math.round(meters)} m`;
     return `${(meters / 1000).toFixed(2)} km`;
   }
@@ -58,14 +63,16 @@
     return `${secs}s`;
   }
 
-  function formatSpeed(mps) {
+  function formatSpeed(mps, imperial) {
     if (!Number.isFinite(mps)) return "--";
+    if (imperial) return `${((mps * 3600) / METERS_PER_MILE).toFixed(1)} mph`;
     const kmh = mps * 3.6;
     return `${kmh.toFixed(1)} km/h`;
   }
 
-  function formatElevation(meters) {
+  function formatElevation(meters, imperial) {
     if (!Number.isFinite(meters)) return "--";
+    if (imperial) return `${Math.round(meters * FEET_PER_METER)} ft`;
     return `${Math.round(meters)} m`;
   }
 
@@ -141,17 +148,17 @@
     };
   }
 
-  function renderStats(container, stats) {
+  function renderStats(container, stats, imperial) {
     if (!container || !stats) return;
     const mapping = {
-      distance: formatDistance(stats.totalDistance),
+      distance: formatDistance(stats.totalDistance, imperial),
       "moving-time": formatDuration(stats.movingTime),
       "stopped-time": formatDuration(stats.stoppedTime),
       "total-time": formatDuration(stats.totalTime),
-      "avg-moving-speed": formatSpeed(stats.avgMovingSpeed),
-      "max-speed": formatSpeed(stats.maxSpeed),
-      "elevation-gain": formatElevation(stats.elevationGain),
-      "elevation-loss": formatElevation(stats.elevationLoss),
+      "avg-moving-speed": formatSpeed(stats.avgMovingSpeed, imperial),
+      "max-speed": formatSpeed(stats.maxSpeed, imperial),
+      "elevation-gain": formatElevation(stats.elevationGain, imperial),
+      "elevation-loss": formatElevation(stats.elevationLoss, imperial),
     };
     Object.entries(mapping).forEach(([key, value]) => {
       container.querySelectorAll(`[data-stat="${key}"]`).forEach((el) => {
@@ -378,8 +385,10 @@
       }).addTo(map);
 
       const stats = computeStats(points);
-      renderStats(statsEl, stats);
-      renderStats(elevationEl, stats);
+      // Themes from before data-units show kilometers.
+      const imperial = el.dataset.units === "imperial";
+      renderStats(statsEl, stats, imperial);
+      renderStats(elevationEl, stats, imperial);
       renderElevationChart(elevationEl, points, map, marker);
     });
   }

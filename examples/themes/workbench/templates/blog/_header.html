@@ -1,0 +1,23 @@
+{% comment %}
+Breadcrumbs, heading and byline. Notes, untitled photos and responses have no
+title to show, so their heading is for screen readers. A note has no p-name.
+{% endcomment %}
+<header class="article-head">
+  <p class="crumbs">
+    {% if post.kind == "article" %}<a href="{{ theme_pages.writing }}">Writing</a>{% else %}<a href="{{ theme_pages.stream }}">Stream</a>{% endif %}
+    <span aria-hidden="true">/</span>
+    {% if post.kind == "article" %}<span>article</span>{% else %}<a href="{{ theme_pages.stream }}?kind={{ post.kind }}">{{ post.get_kind_display|lower }}</a>{% endif %}
+    {% if project %}<span aria-hidden="true">·</span><a href="{{ project.get_absolute_url }}">{{ project.name }}</a>{% endif %}
+  </p>
+  {% if post.kind == "note" %}<h1 class="sr-only">{% include "blog/_name.html" %}</h1>
+  {% elif post.interaction %}<h1 class="sr-only p-name">{{ post.title }}</h1>
+  {% elif post.kind == "release" and project %}<h1 class="p-name">{{ project.name }} <span class="ptag">{% firstof release.tag "new" %}</span></h1>
+  {% else %}<h1 class="p-name">{% include "blog/_name.html" %}</h1>{% endif %}
+  <p class="byline">
+    {% include "blog/_author.html" %}
+    {% if post.published_on %}<span aria-hidden="true">·</span><a class="u-url u-uid" href="{{ post.get_absolute_url }}"><time class="dt-published" datetime="{{ post.published_on|date:'c' }}">{{ post.published_on|date:"M j, Y" }}</time></a>{% endif %}
+    {% if post.kind == "article" %}<span aria-hidden="true">·</span><span>{{ post.reading_minutes }} min read</span>{% endif %}
+    {% if release.prerelease %}<span aria-hidden="true">·</span><span>prerelease</span>{% endif %}
+    {% with via=post.via %}{% if via %}<span aria-hidden="true">·</span><span class="via">via {{ via.label }}</span>{% if via.url %}<a class="u-syndication" rel="syndication" href="{{ via.url }}">original</a>{% endif %}{% endif %}{% endwith %}
+  </p>
+</header>

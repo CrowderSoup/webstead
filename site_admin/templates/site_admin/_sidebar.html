@@ -29,7 +29,9 @@
         <div class="px-3 text-[11px] font-semibold uppercase tracking-[0.24em] text-(--admin-muted)">Content</div>
         <a href="{% url 'site_admin:post_list' %}" class="site-admin-side-link {% nav_active 'posts' %}">Posts</a>
         <a href="{% url 'site_admin:page_list' %}" class="site-admin-side-link {% nav_active 'pages' %}">Pages</a>
+        <a href="{% url 'site_admin:project_list' %}" class="site-admin-side-link {% nav_active 'projects' %}">Projects</a>
         <a href="{% url 'site_admin:file_list' %}" class="site-admin-side-link {% nav_active 'files' %}">Files</a>
+        <a href="{% url 'site_admin:goal_list' %}" class="site-admin-side-link {% nav_active 'goals' %}">Goals</a>
       </div>
 
       <div class="space-y-1">
@@ -56,7 +58,8 @@
       <details class="border-t border-(--admin-border) pt-3" {% nav_open 'advanced' %}>
         <summary class="cursor-pointer px-3 py-2 text-xs font-semibold text-(--admin-muted)">Advanced tools</summary>
         <div class="mt-1 space-y-1">
-          <a href="{% url 'site_admin:plugin_list' %}" class="site-admin-side-link {% nav_active 'plugins' %}">Plugins & integrations</a>
+          <a href="{% url 'site_admin:mastodon_settings' %}" class="site-admin-side-link {% nav_active 'integrations' %}">Integrations</a>
+          <a href="{% url 'site_admin:collector_list' %}" class="site-admin-side-link {% nav_active 'collectors' %}">Collectors</a>
           <a href="{% url 'site_admin:error_log_list' %}" class="site-admin-side-link {% nav_active 'diagnostics' %}">Diagnostics</a>
           <a href="{% url 'site_admin:mcp_activity_list' %}" class="site-admin-side-link {% nav_active 'agent' %}">Agent activity</a>
           <a href="{% url 'site_admin:indieauth_settings' %}" class="site-admin-side-link {% nav_active 'indieauth' %}">IndieAuth</a>

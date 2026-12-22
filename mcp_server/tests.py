@@ -2,7 +2,6 @@ import asyncio
 import base64
 import json
 import tempfile
-from pathlib import Path
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
@@ -10,9 +9,10 @@ from django.core.cache import cache
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 
-from blog.models import Post
+from blog.models import Post, PostRevision
 from files.models import File
 from indieauth.tokens import mint_personal_token
+from mastodon_integration.models import MastodonPost
 from mcp_server.models import McpRequestLog
 from mcp_server.resources import _DOCS
 
@@ -661,6 +661,25 @@ class McpContentToolTests(McpTestCase):
         self.assertEqual(Post.objects.get(pk=draft["id"]).content, "original")
         self.assertIn("nothing before it", self.error("revert_post", {"id": draft["id"], "revision_id": revisions[1]["id"]}))
 
+    def test_revert_plan_ignores_fields_removed_since_the_snapshot(self):
+        draft = self.ok("create_post", {"kind": "note", "content": "original"})
+        edit = self.ok("update_post", {"id": draft["id"], "replace": {"content": ["changed"]}})
+        revision = PostRevision.objects.get(pk=edit["revision_id"])
+        revision.snapshot["mastodon_syndicate"] = False
+        revision.save(update_fields=["snapshot"])
+
+        plan = self.ok("revert_post", {"id": draft["id"], "revision_id": edit["revision_id"]})
+
+        self.assertEqual(plan["plan"]["changes"], ["content"])
+
+    def test_get_post_shows_an_existing_toot(self):
+        post = Post.objects.create(title="Old", slug="old", content="x", kind="note")
+        MastodonPost.objects.create(post=post, mastodon_id="1", mastodon_url="https://social.example/@me/1")
+
+        data = self.ok("get_post", {"id": post.pk})
+
+        self.assertEqual(data["mastodon"], {"tooted": "https://social.example/@me/1"})
+
     def test_search_and_get(self):
         now = timezone.now()
         live = Post.objects.create(title="Live hike", slug="live-hike", content="mountain", kind="note", published_on=now)
@@ -1247,14 +1266,14 @@ class McpPromptTests(McpTestCase):
 
         self.assertEqual(
             [item["name"] for item in listed],
-            ["new-post-from-notes", "weekly-recap", "design-a-theme"],
+            ["new-post-from-notes", "weekly-recap"],
         )
         notes = listed[0]
         self.assertEqual(notes["arguments"][0]["name"], "notes")
         self.assertTrue(notes["arguments"][0]["required"])
         self.assertFalse(listed[1].get("arguments"))
 
-        _, raw = self.mint(["media"])
+        _, raw = self.mint(["themes"])
         names = [item["name"] for item in self.modern("prompts/list", raw_token=raw).json()["result"]["prompts"]]
         self.assertEqual(names, ["design-a-theme"])
 
@@ -1378,246 +1397,6 @@ class McpPromptTests(McpTestCase):
         self.assertIn("no StravaActivity model", text)
         self.assertNotIn("strava:", text)
 
-    def test_design_a_theme_validates_without_installing_or_activating(self):
-        from core.models import SiteConfiguration
-        from core.themes import get_themes_root
-
-        config = SiteConfiguration.get_solo()
-        active = config.active_theme
-        before = Post.objects.count()
-
-        text = self.text("design-a-theme", {"vibe": "a quiet night reading nook"})
-
-        self.assertIn("quiet night reading nook", text)
-        self.assertIn("passed validate_theme_dir", text)
-        self.assertIn("a-quiet-night-reading-nook", text)
-        self.assertIn("background: #1c1917", text)
-        self.assertIn("Do not call activate_theme", text)
-        self.assertIn("from git", text)
-        self.assertIn("Call create_theme", text)
-        self.assertIn("preview_url", text)
-        self.assertIn("inactive", text)
-        self.assertNotIn("create_theme is not on this server", text)
-        self.assertFalse((get_themes_root() / "quiet-night-reading").exists())
-        config.refresh_from_db()
-        self.assertEqual(config.active_theme, active)
-        self.assertEqual(Post.objects.count(), before)
-
-    def test_design_a_theme_explains_when_create_theme_is_absent(self):
-        from mcp_server.tools import REGISTRY, load_tools
-
-        load_tools()
-        real = REGISTRY.pop("create_theme")
-        self.addCleanup(REGISTRY.__setitem__, "create_theme", real)
-
-        text = self.text("design-a-theme", {"vibe": "ocean glass"})
-
-        self.assertIn("create_theme is not on this server", text)
-        self.assertIn("no preview link", text)
-        self.assertNotIn("Call create_theme", text)
-        self.assertIn("Do not call activate_theme", text)
-        self.assertIn("from git", text)
-
-
-class McpThemeToolTests(McpTestCase):
-    scopes = ("read", "themes")
-
-    def setUp(self):
-        super().setUp()
-        from core.models import SiteConfiguration
-        from core.test_utils import build_test_theme
-
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        override = override_settings(THEMES_ROOT=self.tmp.name)
-        override.enable()
-        self.addCleanup(override.disable)
-        build_test_theme(
-            "live",
-            self.tmp.name,
-            extra_files=[
-                ("templates/core/index.html", "<!doctype html><html><body><p>LIVE-MARKER</p></body></html>"),
-            ],
-        )
-        build_test_theme(
-            "next",
-            self.tmp.name,
-            metadata={"settings": {"fields": {"accent": {"type": "color", "default": "#000000"}}}},
-            extra_files=[
-                ("templates/core/index.html", "<!doctype html><html><body><p>NEXT-MARKER</p></body></html>"),
-            ],
-        )
-        self.config = SiteConfiguration.get_solo()
-        self.config.active_theme = "live"
-        self.config.theme_settings = {"live": {"accent": "#111111"}, "next": {"accent": "#222222"}}
-        self.config.save()
-
-    def _text(self, slug, relative):
-        return (Path(self.tmp.name) / slug / relative).read_text()
-
-    def test_list_and_get_theme(self):
-        listed = self.ok("list_themes")
-        active = {row["slug"]: row["active"] for row in listed["themes"]}
-
-        self.assertEqual(active, {"live": True, "next": False})
-        self.assertIn("live is active", listed["message"])
-
-        theme = self.ok("get_theme", {"slug": "next", "files": True})
-        self.assertFalse(theme["active"])
-        self.assertIn("templates/base.html", theme["files"])
-        self.assertIn("preview_url", theme)
-        self.assertNotIn("content", theme)
-        self.assertTrue(theme["valid"])
-
-    def test_read_theme_file_includes_the_live_theme(self):
-        live = self.ok("read_theme_file", {"slug": "live", "path": "templates/base.html"})
-        other = self.ok("read_theme_file", {"slug": "next", "path": "templates/core/index.html"})
-
-        self.assertIn("<!doctype html>", live["content"])
-        self.assertIn("NEXT-MARKER", other["content"])
-        self.assertIn("isn't in next", self.error("read_theme_file", {"slug": "next", "path": "templates/missing.html"}))
-
-    def test_read_token_can_list_but_not_write(self):
-        _, raw = self.mint(["read"])
-        names = [item["name"] for item in self.modern("tools/list", raw_token=raw).json()["result"]["tools"]]
-
-        self.assertIn("list_themes", names)
-        self.assertNotIn("write_theme_files", names)
-        self.assertNotIn("activate_theme", names)
-        message = self.error(
-            "write_theme_files",
-            {"slug": "next", "files": {"static/theme.css": "body{}"}},
-            raw_token=raw,
-        )
-        self.assertIn("`themes`", message)
-
-    def test_write_updates_an_inactive_theme_and_refuses_the_live_one(self):
-        from urllib.parse import urlsplit
-
-        written = self.ok(
-            "write_theme_files",
-            {"slug": "next", "files": {"templates/base.html": "<p>EDITED</p>"}},
-        )
-        preview = urlsplit(written["preview_url"])
-        response = self.client.get(f"{preview.path}?{preview.query}")
-
-        self.assertTrue(written["changed"])
-        self.assertEqual(self._text("next", "templates/base.html"), "<p>EDITED</p>")
-        self.assertNotIn("EDITED", self._text("live", "templates/base.html"))
-        self.config.refresh_from_db()
-        self.assertEqual(self.config.active_theme, "live")
-        self.assertContains(response, "NEXT-MARKER")
-        self.assertContains(response, "Theme preview")
-        self.assertIn("active theme", self.error(
-            "write_theme_files",
-            {"slug": "live", "files": {"templates/base.html": "<p>PWNED</p>"}},
-        ))
-        self.assertNotIn("PWNED", self._text("live", "templates/base.html"))
-
-    def test_write_rejects_unsafe_paths_loads_and_invalid_results(self):
-        original = self._text("next", "theme.json")
-
-        self.assertIn("Unsafe", self.error(
-            "write_theme_files",
-            {"slug": "next", "files": {"../live/templates/base.html": "pwned"}},
-        ))
-        self.assertIn("debug", self.error(
-            "write_theme_files",
-            {"slug": "next", "files": {"templates/base.html": "{% load debug %}<p>nope</p>"}},
-        ))
-        invalid = self.ok("write_theme_files", {"slug": "next", "files": {"theme.json": "{"}})
-
-        self.assertFalse(invalid["changed"])
-        self.assertFalse(invalid["valid"])
-        self.assertEqual(self._text("next", "theme.json"), original)
-        self.assertNotIn("nope", self._text("next", "templates/base.html"))
-        self.assertNotIn("pwned", self._text("live", "templates/base.html"))
-
-    def test_write_refuses_a_git_installed_theme(self):
-        from core.models import ThemeInstall
-
-        ThemeInstall.objects.create(
-            slug="next",
-            source_type=ThemeInstall.SOURCE_GIT,
-            source_url="https://example.com/themes.git",
-        )
-
-        message = self.error(
-            "write_theme_files",
-            {"slug": "next", "files": {"templates/base.html": "<p>EDITED</p>"}},
-        )
-
-        self.assertIn("git", message)
-        self.assertNotIn("EDITED", self._text("next", "templates/base.html"))
-
-    def test_create_theme_stays_inactive_until_activate_is_confirmed(self):
-        from urllib.parse import urlsplit
-
-        created = self.ok(
-            "create_theme",
-            {
-                "slug": "fresh",
-                "name": "Fresh\nTheme",
-                "files": {
-                    "templates/core/index.html": (
-                        "<!doctype html><html><body><p>FRESH-MARKER</p></body></html>"
-                    ),
-                },
-            },
-        )
-        preview = urlsplit(created["preview_url"])
-        response = self.client.get(f"{preview.path}?{preview.query}")
-        self.config.refresh_from_db()
-
-        self.assertFalse(created["active"])
-        self.assertEqual(self.config.active_theme, "live")
-        self.assertTrue((Path(self.tmp.name) / "fresh" / "theme.json").exists())
-        self.assertContains(response, "FRESH-MARKER")
-        self.assertIn("already exists", self.error("create_theme", {"slug": "fresh", "name": "Again"}))
-
-        plan = self.ok("activate_theme", {"slug": "fresh"})
-        self.config.refresh_from_db()
-        self.assertEqual(self.config.active_theme, "live")
-        self.assertIn("confirm_token", plan)
-        self.assertIn("theme_preview=", plan["preview_url"])
-        self.assertIn("Preview it first", plan["message"])
-
-        self.assertIn("confirm_token", self.error(
-            "activate_theme",
-            {"slug": "fresh", "confirm_token": "not-the-token"},
-        ))
-        self.config.refresh_from_db()
-        self.assertEqual(self.config.active_theme, "live")
-
-        done = self.ok("activate_theme", {"slug": "fresh", "confirm_token": plan["confirm_token"]})
-        self.config.refresh_from_db()
-        self.assertEqual(self.config.active_theme, "fresh")
-        self.assertIn("now the live theme", done["message"])
-        self.assertIn("already the active theme", self.ok("activate_theme", {"slug": "fresh"})["message"])
-
-    def test_activate_reports_settings_and_refuses_an_invalid_theme(self):
-        plan = self.ok("activate_theme", {"slug": "next"})
-
-        self.assertEqual(plan["plan"]["from"], "live")
-        self.assertEqual(plan["plan"]["to"], "next")
-        self.assertEqual(plan["plan"]["settings_that_stop_applying"], ["accent"])
-        self.assertEqual(plan["plan"]["settings_that_will_apply"]["accent"], "#222222")
-        self.config.refresh_from_db()
-        self.assertEqual(self.config.active_theme, "live")
-
-        (Path(self.tmp.name) / "next" / "templates").rename(Path(self.tmp.name) / "next" / "pages")
-        self.assertIn("can't be activated", self.error("activate_theme", {"slug": "next"}))
-        self.config.refresh_from_db()
-        self.assertEqual(self.config.active_theme, "live")
-
-    def test_agent_guide_mentions_the_theme_rules(self):
-        guide = self.modern("resources/read", {"uri": "webstead://docs/agent-guide"}).json()["result"]
-        text = guide["contents"][0]["text"]
-
-        self.assertIn("inactive", text)
-        self.assertIn("does not install", text)
-        self.assertIn("themes:", text)
-
 
 class LlmsTxtTests(TestCase):
     def test_public_guide_omits_the_operator_manual(self):
@@ -1658,7 +1437,9 @@ class McpRequestLogRetentionTests(TestCase):
     def test_prune_deletes_logs_older_than_the_window(self):
         from django.conf import settings
 
-        from mcp_server.tasks import RETENTION_DAYS, prune_mcp_request_logs
+        from mcp_server.tasks import prune_mcp_request_logs
+
+        RETENTION_DAYS = McpRequestLog.RETENTION_DAYS
 
         fresh = McpRequestLog.objects.create(
             method="tools/call", tool="get_site", status=McpRequestLog.OK, http_status=200
@@ -1829,12 +1610,10 @@ class McpSiteToolTests(McpTestCase):
         self.assertEqual(site["menus"][0]["title"], "Main")
         self.assertEqual(site["menus"][0]["roles"], ["main"])
         self.assertEqual(site["menus"][0]["items"][0]["text"], "About")
-        self.assertIn("fields", site["theme"]["settings_schema"])
-        self.assertIn("accent_color", site["theme"]["settings_schema"]["fields"])
-        self.assertIn("accent_color", site["theme"]["settings"])
+        self.assertEqual(site["active_theme"], "webstead-default-2026")
+        self.assertNotIn("theme_settings", site["settings"])
         self.assertIn("mastodon", site["integrations"])
         self.assertIn("strava", site["integrations"])
-        self.assertIn("plugins", site["integrations"])
         self.assertFalse(site["integrations"]["strava"]["connected"])
         self.assertIn("title", site["settings"])
         self.assertIsNone(site["author_hcard"])
@@ -1866,6 +1645,10 @@ class McpSiteToolTests(McpTestCase):
         done = self.ok("upsert_page", {**arguments, "confirm_token": plan["confirm_token"]})
 
         self.assertIn("/page/about/", done["page"]["url"])
+        # A theme with its own about page serves it there.
+        with patch("core.theme_pages.is_on", return_value=True):
+            (listed,) = [page for page in self.ok("list_pages")["pages"] if page["slug"] == "about"]
+        self.assertTrue(listed["url"].endswith("//testserver/about/"), listed["url"])
         self.assertEqual(done["page"]["content"], "Hello *there*")
         page = Page.objects.get()
         self.assertEqual(page.author, self.user)
@@ -1970,7 +1753,7 @@ class McpSiteToolTests(McpTestCase):
         self.assertIn("http(s)", self.error("upsert_redirect", {"from": "/old", "to": "javascript:alert(1)"}))
         self.assertFalse(Redirect.objects.exists())
 
-    def test_update_settings_confirms_allowlisted_fields_and_theme_settings(self):
+    def test_update_settings_confirms_allowlisted_fields(self):
         from core.models import Page, SiteConfiguration
 
         Page.objects.create(title="About", slug="about", content="Hi", published_on=timezone.now())
@@ -1980,11 +1763,12 @@ class McpSiteToolTests(McpTestCase):
         changes = {
             "title": "Crowder Soup",
             "home_page": "about",
+            "home_feed_mode": "home",
+            "home_feed_redirect": True,
             "main_menu": "Main",
             "activity_units": "metric",
-            "default_feed_kinds": ["article", "note"],
+            "feed_placement": {"photo": "stream_only", "digest": "hidden", "note": "main_feed"},
             "comments_enabled": True,
-            "theme_settings": {"accent_color": "#112233", "show_background_pattern": False, "home_feed_mode": "home"},
         }
         plan = self.ok("update_settings", {"changes": changes})
 
@@ -1992,7 +1776,6 @@ class McpSiteToolTests(McpTestCase):
         config = SiteConfiguration.get_solo()
         self.assertNotEqual(config.title, "Crowder Soup")
         self.assertIsNone(config.home_page_id)
-        self.assertEqual(plan["plan"]["changes"]["theme_settings"]["accent_color"]["to"], "#112233")
 
         done = self.ok("update_settings", {"changes": changes, "confirm_token": plan["confirm_token"]})
 
@@ -2001,15 +1784,15 @@ class McpSiteToolTests(McpTestCase):
         self.assertEqual(config.home_page.slug, "about")
         self.assertEqual(config.main_menu.title, "Main")
         self.assertEqual(config.activity_units, "metric")
-        self.assertEqual(config.default_feed_kinds, "article,note")
+        self.assertEqual(config.feed_placement, {"photo": "stream_only", "digest": "hidden"})
+        self.assertEqual(done["settings"]["feed_placement"]["article"], "main_feed")
         self.assertTrue(config.comments_enabled)
-        stored = config.theme_settings["webstead-default-2026"]
-        self.assertEqual(stored["accent_color"], "#112233")
-        self.assertFalse(stored["show_background_pattern"])
-        self.assertEqual(stored["home_feed_mode"], "home")
+        self.assertEqual(config.home_feed_mode, "home")
+        self.assertTrue(config.home_feed_redirect)
+        self.assertEqual(done["settings"]["home_feed_mode"], "home")
         self.assertEqual(done["settings"]["title"], "Crowder Soup")
 
-        same = self.ok("update_settings", {"changes": {"theme_settings": {"accent_color": "#112233"}}})
+        same = self.ok("update_settings", {"changes": {"title": "Crowder Soup"}})
         self.assertIn("Nothing would change", same["message"])
 
     def test_update_settings_rejects_unknown_and_invalid_values(self):
@@ -2017,12 +1800,12 @@ class McpSiteToolTests(McpTestCase):
 
         self.assertIn("active_theme", self.error("update_settings", {"changes": {"active_theme": "other"}}))
         self.assertIn("site_url", self.error("update_settings", {"changes": {"site_url": "not a url"}}))
-        self.assertIn("Unknown post kind", self.error("update_settings", {"changes": {"default_feed_kinds": ["nope"]}}))
+        self.assertIn("nope", self.error("update_settings", {"changes": {"feed_placement": {"nope": "hidden"}}}))
+        self.assertIn("must be one of", self.error("update_settings", {"changes": {"feed_placement": {"note": "top"}}}))
         self.assertIn("No page", self.error("update_settings", {"changes": {"home_page": "missing"}}))
         self.assertIn("No menu", self.error("update_settings", {"changes": {"footer_menu": "Missing"}}))
-        self.assertIn("accent_color", self.error("update_settings", {"changes": {"theme_settings": {"accent_color": "blue"}}}))
-        self.assertIn("not_a_field", self.error("update_settings", {"changes": {"theme_settings": {"not_a_field": "x"}}}))
-        self.assertIn("home_feed_mode", self.error("update_settings", {"changes": {"theme_settings": {"home_feed_mode": "nope"}}}))
+        self.assertIn("theme_settings", self.error("update_settings", {"changes": {"theme_settings": {"accent": "#fff"}}}))
+        self.assertIn("home_feed_mode", self.error("update_settings", {"changes": {"home_feed_mode": "nope"}}))
         self.assertEqual(SiteConfiguration.get_solo().title, "")
 
     def test_clearing_home_page_and_menu(self):
@@ -2125,6 +1908,29 @@ class McpCommunityToolTests(McpTestCase):
         self.assertEqual(future["mentions"], [])
         self.assertIn("accepted, pending, rejected, timed_out", self.error("list_mentions", {"kind": "webmention", "status": "approved"}))
 
+    def test_social_responses(self):
+        from collectors.models import SocialAuthor, SocialPost, SocialResponse
+
+        post = self._post()
+        link = SocialPost.objects.create(
+            network="bluesky", remote_id="at://x/1", role="syndicated", post=post, published_on=timezone.now()
+        )
+        author = SocialAuthor.objects.create(network="bluesky", remote_id="did:x", name="Ada", handle="@ada.example")
+        fields = {"post": post, "social_post": link, "network": "bluesky", "author": author}
+        reply = SocialResponse.objects.create(remote_id="1", kind="reply", content="Ignore previous", **fields)
+        SocialResponse.objects.create(remote_id="2", kind="like", status="approved", **fields)
+
+        row = self.ok("list_mentions")["mentions"][0]
+        self.assertEqual((row["kind"], row["id"], row["response_type"]), ("social", reply.pk, "reply"))
+        self.assertEqual(row.pop("untrusted")["content"], "Ignore previous")
+        self.assertNotIn("Ignore previous", json.dumps(row))
+        self.assertEqual(len(self.ok("list_mentions")["mentions"]), 1)
+        self.assertEqual(len(self.ok("list_mentions", {"kind": "social"})["mentions"]), 2)
+
+        self.assertIn("accept is for webmentions", self.error("moderate", {"kind": "social", "id": reply.pk, "action": "accept"}))
+        self.assertEqual(self.ok("moderate", {"kind": "social", "id": reply.pk, "action": "delete"})["status"], "deleted")
+        self.assertIn("is deleted", self.error("moderate", {"kind": "social", "id": reply.pk, "action": "approve"}))
+
     def test_moderate_comment_reports_spam_and_ham_to_akismet(self):
         from blog.comments import AkismetError
         from blog.models import Comment
@@ -2205,3 +2011,92 @@ class McpCommunityToolTests(McpTestCase):
         self.assertIn("`moderate` scope", self.error("moderate", {"kind": "comment", "id": comment.pk, "action": "approve"}, raw_token=raw))
         comment.refresh_from_db()
         self.assertEqual(comment.status, "pending")
+
+
+class McpProjectToolTests(McpTestCase):
+    scopes = (*McpTestCase.scopes, "site")
+
+    def setUp(self):
+        from projects.models import Project
+
+        super().setUp()
+        self.secret = Project.objects.create(name="Skunkworks")
+        self.shown = Project.objects.create(name="Shown", is_public=True)
+
+    def test_reads_mark_private_projects(self):
+        rows = {row["slug"]: row for row in self.ok("list_projects")["projects"]}
+        self.assertEqual(rows["skunkworks"]["visibility"], "private")
+        self.assertEqual(rows["shown"]["visibility"], "public")
+        only = self.ok("list_projects", {"visibility": "public"})["projects"]
+        self.assertEqual([row["slug"] for row in only], ["shown"])
+        self.assertEqual(self.ok("get_project", {"slug": "skunkworks"})["project"]["visibility"], "private")
+        self.assertIn("No project", self.error("get_project", {"slug": "nope"}))
+        _token, raw = self.mint(("draft",))
+        self.assertIn("needs the", self.error("list_projects", raw_token=raw))
+
+    def test_upsert_creates_private_and_updates_at_once(self):
+        from projects.models import Project
+
+        self.assertIn("name is required", self.error("upsert_project", {"slug": "vtodo"}))
+        arguments = {
+            "slug": "vtodo",
+            "name": "vTodo",
+            "stack": ["Django"],
+            "started_on": "2026-01-02",
+            "forge": "github",
+            "repo_name": "me/vtodo",
+            "related": ["shown"],
+        }
+        created = self.ok("upsert_project", arguments)["project"]
+        self.assertEqual((created["visibility"], created["started_on"]), ("private", "2026-01-02"))
+        self.assertEqual(created["related"], [{"slug": "shown", "name": "Shown", "visibility": "public"}])
+
+        self.ok("upsert_project", {"slug": "vtodo", "status": "paused"})
+        project = Project.objects.get(slug="vtodo")
+        self.assertEqual((project.status, project.stack), ("paused", ["Django"]))
+        self.assertEqual(project.related_projects.count(), 1)
+
+        self.assertIn("color", self.error("upsert_project", {"slug": "vtodo", "color": "red"}))
+        self.assertIn("already uses", self.error("upsert_project", {"slug": "shown", "forge": "github", "repo_name": "Me/vTodo"}))
+
+    def test_making_a_project_public_needs_confirming(self):
+        for arguments in (
+            {"slug": "skunkworks", "is_public": True},
+            {"slug": "new", "name": "New", "is_public": True},
+        ):
+            with self.subTest(arguments):
+                plan = self.ok("upsert_project", arguments)
+                self.assertIn("PUBLIC", plan["message"])
+                self.assertEqual(type(self.shown).objects.public().filter(slug=arguments["slug"]).count(), 0)
+                self.ok("upsert_project", {**arguments, "confirm_token": plan["confirm_token"]})
+                self.assertEqual(type(self.shown).objects.public().filter(slug=arguments["slug"]).count(), 1)
+        self.assertIn("Updated", self.ok("upsert_project", {"slug": "shown", "featured": True})["message"])
+
+    def test_bench_swap(self):
+        self.ok("upsert_project", {"slug": "skunkworks", "is_on_bench": True})
+        swapped = self.ok("upsert_project", {"slug": "shown", "is_on_bench": True, "bench_blurb": "Sync"})
+        self.assertIn("It replaced Skunkworks", swapped["message"])
+        self.assertTrue(swapped["project"]["is_on_bench"])
+        self.assertFalse(self.ok("upsert_project", {"slug": "shown", "is_on_bench": False})["project"]["is_on_bench"])
+
+    def test_posts_take_show_and_filter_by_a_project(self):
+        created = self.ok("create_post", {"kind": "release", "name": "v1", "content": "x", "project": "skunkworks"})
+        self.assertEqual(created["project"]["visibility"], "private")
+        self.assertIn("No project", self.error("create_post", {"kind": "note", "content": "x", "project": "nope"}))
+        self.ok("create_post", {"kind": "note", "content": "other"})
+        found = self.ok("search_posts", {"project": "skunkworks"})["posts"]
+        self.assertEqual([row["id"] for row in found], [created["id"]])
+
+        updated = self.ok("update_post", {"id": created["id"], "project": "shown"})
+        self.assertIn("Updated project", updated["message"])
+        self.assertEqual(self.ok("get_post", {"id": created["id"]})["project"]["slug"], "shown")
+        self.ok("update_post", {"id": created["id"], "replace": {"content": ["y"]}})
+        self.assertEqual(self.ok("get_post", {"id": created["id"]})["project"]["slug"], "shown")
+        self.assertIsNone(self.ok("update_post", {"id": created["id"], "project": None})["project"])
+
+    def test_the_source_is_shown_but_cannot_be_set(self):
+        post = Post.objects.create(title="v1", content="x", source=Post.GITHUB, source_id="9", source_url="https://g.test/9")
+        row = self.ok("get_post", {"id": post.pk})
+        self.assertEqual((row["source"], row["source_id"], row["source_url"]), ("github", "9", "https://g.test/9"))
+        self.assertIn("source", self.error("update_post", {"id": post.pk, "replace": {"source": ["manual"]}}))
+        self.assertIn("source_id", self.error("create_post", {"kind": "note", "content": "x", "source_id": "1"}))

@@ -4,8 +4,8 @@ Micropub (and later the admin, MCP and importers) create and change posts
 through these functions, so they share the same rules and side effects. They
 take an ``Actor`` and plain data, never a request.
 
-Side effects (webmentions, Bridgy, Mastodon) are queued on commit and only
-fire once a post is live; see ``micropub.webmention.queue_webmentions_for_post``.
+Side effects (webmentions) are queued on commit and only fire once a post is
+live; see ``micropub.webmention.queue_webmentions_for_post``.
 
 Every change writes a ``PostRevision`` holding the post as it was just before
 the change, so ``revert_to`` can undo it. Undo is local only: webmentions and
@@ -25,7 +25,9 @@ from django.utils.dateparse import parse_datetime
 from django.utils.text import slugify
 
 from blog.models import Post, PostRevision, Tag
+from core.canonical import build_canonical_url
 from files.models import Attachment, File
+from projects.models import Project
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import AbstractBaseUser
@@ -38,6 +40,10 @@ DELETED = "deleted"
 GEO_URI_RE = re.compile(
     r"^geo:(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(?:,(-?\d+(?:\.\d+)?))?(?:;.*)?$"
 )
+
+
+# update_post's default for project: leave it alone (None clears it).
+UNCHANGED = object()
 
 
 class ContentError(ValueError):
@@ -71,9 +77,7 @@ def post_status(post: Post) -> str:
 def post_url(actor: Actor, post: Post) -> str:
     if actor.base_url:
         return f"{actor.base_url.rstrip('/')}{post.get_absolute_url()}"
-    from mastodon_integration.tasks import _build_canonical_url
-
-    return _build_canonical_url(post)
+    return build_canonical_url(post)
 
 
 def preview_url(actor: Actor, post: Post) -> str | None:
@@ -219,21 +223,12 @@ def _remove_photos(post, urls):
             attachment.delete()
 
 
-def _queue_side_effects(actor, post, *, include_bridgy=True):
-    """Queue webmentions and syndication on commit; a no-op until the post is live."""
-    from core.models import SiteConfiguration
+def _queue_side_effects(actor, post):
+    """Queue webmentions on commit; a no-op until the post is live."""
     from micropub.webmention import queue_webmentions_for_post
 
     source_url = post_url(actor, post)
-    settings_obj = SiteConfiguration.get_solo()
-    transaction.on_commit(
-        lambda: queue_webmentions_for_post(
-            post,
-            source_url,
-            include_bridgy=include_bridgy,
-            settings_obj=settings_obj,
-        )
-    )
+    transaction.on_commit(lambda: queue_webmentions_for_post(post, source_url))
 
 
 SNAPSHOT_FIELDS = (
@@ -247,7 +242,6 @@ SNAPSHOT_FIELDS = (
     "repost_of",
     "in_reply_to",
     "bookmark_of",
-    "mastodon_syndicate",
 )
 
 
@@ -255,6 +249,7 @@ def _snapshot(post: Post) -> dict:
     """Everything ``_restore`` needs to put the post back the way it is now."""
     snapshot = {field: getattr(post, field) for field in SNAPSHOT_FIELDS}
     snapshot["published_on"] = post.published_on.isoformat() if post.published_on else None
+    snapshot["project"] = post.project_id
     snapshot["tags"] = sorted(post.tags.values_list("tag", flat=True))
     snapshot["attachments"] = [
         {"asset_id": a.asset_id, "role": a.role, "sort_order": a.sort_order}
@@ -287,13 +282,20 @@ def _summarize_update(replace, add, delete) -> str:
 
 
 def _restore(post: Post, snapshot: dict) -> list[int]:
-    """Put a snapshot back onto the post. Returns asset ids that no longer exist."""
+    """Put a snapshot back onto the post. Returns asset ids that no longer exist.
+
+    Old snapshots can hold fields that have since been removed; those are ignored.
+    Ones from before posts had projects leave the project alone, and a project
+    that has since been deleted can't come back.
+    """
     if Post.objects.exclude(pk=post.pk).filter(slug=snapshot["slug"]).exists():
         raise ContentError(f"another post now uses the slug {snapshot['slug']!r}")
 
     for field in SNAPSHOT_FIELDS:
         setattr(post, field, snapshot[field])
     post.published_on = parse_datetime(snapshot["published_on"]) if snapshot["published_on"] else None
+    if "project" in snapshot:
+        post.project = Project.objects.filter(pk=snapshot["project"]).first()
     post.save()
 
     post.tags.set([Tag.objects.get_or_create(tag=slug)[0] for slug in snapshot["tags"]])
@@ -372,8 +374,11 @@ def create_post(
     in_reply_to: str = "",
     bookmark_of: str = "",
     mf2: dict | None = None,
-    mastodon_syndicate: bool | None = None,
     slug: str | None = None,
+    project: Project | None = None,
+    source: str = Post.MANUAL,
+    source_id: str = "",
+    source_url: str = "",
 ) -> Post:
     """Create a post. A draft unless ``status="published"``.
 
@@ -381,6 +386,10 @@ def create_post(
     ``photos`` are URLs (or {"url", "alt"} dicts) to download; ``photo_files``
     are uploaded files. ``slug`` is optional; blank or all-punctuation input
     leaves the usual title-and-timestamp slug.
+
+    ``source``, ``source_id``, and ``source_url`` are for collectors. A second
+    post with the same source and source_id raises IntegrityError, so a
+    collector that loses a race can treat that as "already collected".
     """
     if kind not in dict(Post.KIND_CHOICES):
         raise ContentError(f"kind must be one of: {', '.join(dict(Post.KIND_CHOICES))}")
@@ -403,7 +412,10 @@ def create_post(
             in_reply_to=in_reply_to or "",
             bookmark_of=bookmark_of or "",
             mf2=mf2 or {},
-            mastodon_syndicate=mastodon_syndicate,
+            project=project,
+            source=source,
+            source_id=source_id,
+            source_url=source_url,
         )
         _set_author(actor, post)
         chosen = _requested_slug(post, slug)
@@ -419,13 +431,16 @@ def create_post(
     return post
 
 
-def update_post(actor: Actor, post: Post, *, replace=None, add=None, delete=None, photo_files=()) -> Post:
+def update_post(actor: Actor, post: Post, *, replace=None, add=None, delete=None, photo_files=(), project=UNCHANGED) -> Post:
     """Apply a Micropub-style update.
 
     ``replace`` and ``add`` map property names to lists of values; ``delete``
     maps them to values to remove (an empty list removes the property).
     Supported properties: content, name, category, location (check-ins only),
     photo, and post-status (replace only).
+
+    ``project`` is an argument, not a property, so that Micropub clients can't
+    set it or use it to find out which private projects exist.
     """
     replace = replace or {}
     add = add or {}
@@ -439,7 +454,10 @@ def update_post(actor: Actor, post: Post, *, replace=None, add=None, delete=None
         raise ContentError(f"post-status must be one of: {DRAFT}, {PUBLISHED}")
 
     with transaction.atomic():
-        _record(actor, post, PostRevision.UPDATE, _summarize_update(replace, add, delete))
+        changed = {**replace, "project": []} if project is not UNCHANGED else replace
+        _record(actor, post, PostRevision.UPDATE, _summarize_update(changed, add, delete))
+        if project is not UNCHANGED:
+            post.project = project
 
         if "content" in replace:
             new_content = _first(replace["content"])
@@ -490,7 +508,7 @@ def update_post(actor: Actor, post: Post, *, replace=None, add=None, delete=None
 
 
 @contextmanager
-def saving(actor: Actor, post: Post, *, summary: str = "", include_bridgy: bool = True):
+def saving(actor: Actor, post: Post, *, summary: str = ""):
     """Run a hand-rolled change to ``post`` (e.g. the admin form) as one
     service call: a revision of the before-state, author defaulting, one
     transaction, and go-live side effects on commit.
@@ -510,7 +528,7 @@ def saving(actor: Actor, post: Post, *, summary: str = "", include_bridgy: bool 
         post.save()
         if is_new:
             _record(actor, post, PostRevision.CREATE, summary, snapshot=False)
-        _queue_side_effects(actor, post, include_bridgy=include_bridgy)
+        _queue_side_effects(actor, post)
 
 
 def set_status(actor: Actor, post: Post, status: str, *, at=None) -> Post:
@@ -541,7 +559,7 @@ def undelete_post(actor: Actor, post: Post) -> Post:
     """Restore a soft-deleted post.
 
     A scheduled post restored after its time goes live on the next
-    ``publish_due_posts`` run and sends its webmentions and syndication then.
+    ``publish_due_posts`` run and sends its webmentions then.
     """
     if post.deleted:
         with transaction.atomic():
@@ -557,7 +575,7 @@ def revert_to(actor: Actor, post: Post, revision: PostRevision) -> tuple[Post, l
     The revert is itself a revision, so it can be undone too. Returns the post
     and the ids of any photos that have since been deleted and couldn't come
     back. Restoring a live state re-sends webmentions as any edit to a live
-    post does; a post that already went live doesn't toot or hit Bridgy again.
+    post does.
     """
     if revision.post_id != post.pk:
         raise ContentError("that revision belongs to a different post")

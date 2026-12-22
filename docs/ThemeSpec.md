@@ -5,49 +5,67 @@
 This is the directory structure and base set of files for a theme:
 
 ```
-themes/
-  └── <slug>/
-      ├── theme.json
-      ├── static/
-      └── templates/
-          ├── base.html
-          ├── 400.html
-          ├── 403.html
-          ├── 404.html
-          ├── 500.html
-          ├── blog/
-          │   ├── post.html
-          │   ├── posts.html
-          │   ├── article.html       (optional per-kind template)
-          │   ├── note.html          (optional per-kind template)
-          │   ├── photo.html         (optional per-kind template)
-          │   ├── activity.html      (optional per-kind template)
-          │   ├── like.html          (optional per-kind template)
-          │   ├── reply.html         (optional per-kind template)
-          │   ├── repost.html        (optional per-kind template)
-          │   ├── event.html         (optional per-kind template)
-          │   ├── rsvp.html          (optional per-kind template)
-          │   ├── checkin.html       (optional per-kind template)
-          │   └── bookmark.html      (optional per-kind template)
-          ├── core/
-          │   ├── index.html
-          │   └── page.html
-          ├── indieauth/
-          │   ├── authorize.html
-          │   └── error.html
-          └── micropub/
-              └── indieauth_login.html
+<slug>/
+  ├── theme.json
+  ├── static/
+  └── templates/
+      ├── base.html
+      ├── 400.html
+      ├── 403.html
+      ├── 404.html
+      ├── 500.html
+      ├── blog/
+      │   ├── post.html
+      │   ├── posts.html
+      │   ├── stream.html        (optional, switches on /stream/)
+      │   ├── archive.html       (optional, switches on /writing/)
+      │   ├── article.html       (optional per-kind template)
+      │   ├── note.html          (optional per-kind template)
+      │   ├── photo.html         (optional per-kind template)
+      │   ├── activity.html      (optional per-kind template)
+      │   ├── like.html          (optional per-kind template)
+      │   ├── reply.html         (optional per-kind template)
+      │   ├── repost.html        (optional per-kind template)
+      │   ├── event.html         (optional per-kind template)
+      │   ├── rsvp.html          (optional per-kind template)
+      │   ├── checkin.html       (optional per-kind template)
+      │   └── bookmark.html      (optional per-kind template)
+      ├── core/
+      │   ├── index.html
+      │   ├── page.html
+      │   ├── now.html           (optional, switches on /now/)
+      │   └── about.html         (optional, switches on /about/)
+      ├── projects/
+      │   ├── index.html         (optional, switches on /projects/)
+      │   └── detail.html        (optional, switches on /projects/<slug>/)
+      ├── indieauth/
+      │   ├── authorize.html
+      │   └── error.html
+      └── micropub/
+          └── indieauth_login.html
 ```
 
-`static/` and `templates/` are required. Subdirectories are optional but recommended based on the features the theme supports.
+No single template is required: a page that a theme leaves out comes from the site's plain templates, then from the built-in theme. The templates that switch a page on are the exception: without one, its address is a 404, or for `/stream/` a redirect to the posts listing. `static/` and `templates/` must each have at least one file, and nothing else may sit next to them except `theme.json`. Subdirectories are optional but recommended based on the features the theme supports.
 
 Per-kind post templates (`article.html`, `note.html`, etc.) are optional. The dispatcher in `blog/post.html` typically uses `{% include %}` to compose them; themes are free to structure this however they like.
 
-Error templates (`400.html`, `403.html`, `404.html`, `500.html`) should fail gracefully with minimal dependencies. Do not assume context processors run on error pages.
+Keep the error templates (`400.html`, `403.html`, `404.html`, `500.html`) simple. They must still render when something else is broken.
+
+## Checks
+
+A theme is checked as a whole before it is saved, and nothing is saved when a check fails:
+
+- Every template must compile. A template named by a plain string in `{% extends %}` or `{% include %}` must exist, in the theme, in the site's own templates, or in the built-in theme.
+- `{% load %}` may only name `static`, `i18n`, `l10n`, `tz`, `cache`, `author`, or `theme`.
+- Files under `templates/` must be UTF-8 text ending in `.html`, `.htm`, `.txt`, `.xml`, `.md`, `.css`, `.js`, `.json`, or `.svg`, and at most 256 KB each.
+- Files under `static/` may also be `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.woff2`, or `.ico`, and at most 5 MB each.
+- A theme has at most 300 files and 25 MB.
+
+Files under `static/` are public and cached for a year. Every revision has its own URLs, so a change is never hidden by a cache. Refer to other static files with relative URLs in CSS. Templates and `theme.json` are not public.
 
 ## `theme.json` (Theme Metadata)
 
-`theme.json` lives at `themes/<slug>/theme.json` and must be a valid JSON object. It describes the theme for discovery, admin display, and template settings.
+`theme.json` lives at the root of the theme and must be a valid JSON object. It names the theme and holds the constants its templates use.
 
 ### Required fields
 
@@ -55,37 +73,29 @@ Error templates (`400.html`, `403.html`, `404.html`, `500.html`) should fail gra
 
 ### Optional fields
 
-- `slug` (string): If provided, it must slugify to a URL-safe lowercase value and must match the theme directory name.
-- `version` (string): Theme version for display and installs.
+- `slug` (string): If provided, it must slugify to a URL-safe lowercase value and must match the theme's slug.
+- `version` (string): Theme version for display. The site numbers revisions itself.
 - `author` (string): Theme author for display.
 - `description` (string): Short description for display.
-- `settings` (object): Schema for theme settings editable in admin (see below).
-- Any extra keys: Exposed to templates as `theme.metadata`.
+- `settings` (object): Constants for templates (see below).
+- Any extra keys. Templates can read all of `theme.json` as `theme.metadata`.
 
-### Theme settings schema (`settings`)
+### Constants (`settings`)
 
-`settings` is an object containing a `fields` object. Each field is defined by a field name and a field definition object.
+`settings.fields` names values that templates can use, so that a color or a width is written down once. Each field has:
 
-#### Supported field definition keys
+- `default`: The value. Any JSON value.
+- `type`: One of `string`, `text`, `boolean`, `number`, `color`, `color_alpha`, `select`. Defaults to `string`. It documents the value and doesn't change it.
+- `choices` (array), `label`, `help`: Optional notes for whoever edits the theme.
 
-- `type`: One of `string`, `text`, `boolean`, `number`, `color`, `color_alpha`, `select`. Defaults to `string`.
-- `default`: Any JSON value, used when no stored value exists.
-- `choices`: Array of values. Required for `select` fields.
-- `label`: Human-friendly label shown in the admin UI.
-- `help`: Optional help text shown in the admin UI.
+`{{ theme.settings.accent }}` is the `default` of the field `accent`. A field without a `default` is missing from `theme.settings`.
 
-**Field type notes:**
-
-- `color`: A hex color string (e.g. `"#cc3f2e"`). Rendered as a color picker in admin.
-- `color_alpha`: A CSS color string supporting alpha (e.g. `"rgba(22, 20, 19, 0.08)"`). Use when you need transparency. Rendered as a text input in admin.
-- `boolean`: `true` or `false`.
-- `text`: Multi-line string (rendered as `<textarea>` in admin).
-- `select`: One of the values in `choices`. `choices` is required.
+There is no form for these. To change one, change its `default` in `theme.json` and publish. Older versions saved values in the admin. `theme_import` writes those into the imported theme's defaults.
 
 ### Validation notes
 
 - `theme.json` must exist and be valid JSON.
-- If `slug` is provided, it must slugify and match the directory slug.
+- If `slug` is provided, it must match the theme's slug.
 - `version` must be a string if present.
 - If `settings` is present, it must be an object.
 - If `settings` is present, `settings.fields` must be an object.
@@ -113,77 +123,16 @@ Error templates (`400.html`, `403.html`, `404.html`, `500.html`) should fail gra
 }
 ```
 
-## Theme Settings
-
-Theme settings are defined in `theme.json` and exposed to templates when the theme is active.
-
-### 1) Define settings in `theme.json`
-
-Add a `settings.fields` object with per-field definitions. Defaults are optional but strongly recommended.
-
-```json
-{
-  "label": "My Theme",
-  "settings": {
-    "fields": {
-      "accent_color": {
-        "type": "color",
-        "label": "Accent color",
-        "default": "#cc3f2e"
-      },
-      "max_width": {
-        "type": "string",
-        "label": "Layout max width",
-        "default": "72rem",
-        "help": "Used for the main content column."
-      }
-    }
-  }
-}
-```
-
-Supported field types: `string`, `text`, `boolean`, `number`, `color`, `color_alpha`, `select`. These are validated by the admin UI.
-
-### 2) Save values in the admin
-
-Active theme settings are edited in **Settings → Themes → Theme settings**. Saved values are stored per theme.
-
-### 3) Read settings in templates
-
-The `theme` context processor exposes a `theme.settings` dictionary that merges saved values with defaults from `theme.json`.
+In a template:
 
 ```html
 <style>
   :root {
-    --accent: {{ theme.settings.accent_color|default:"#cc3f2e" }};
-    --max-width: {{ theme.settings.max_width|default:"72rem" }};
+    --accent: {{ theme.settings.accent }};
+    --shadow: {{ theme.settings.shadow }};
   }
 </style>
 ```
-
-Notes:
-
-- If a setting has no `default`, use Django's `|default` filter in templates.
-- Template defaults should mirror `theme.json` defaults and are a fallback, not a replacement.
-- Settings are only available when a theme is active.
-
-## System-Recognized Theme Settings
-
-Two setting field names are recognized by the platform engine itself. When present, they affect routing behavior — not just presentation.
-
-### `home_feed_mode`
-
-- **Type:** `string`
-- **Values:** `"home"` or `"blog"` (default: `"blog"`)
-- **Effect:** When set to `"home"`, the home page (`core/index.html`) receives the full paginated posts listing context (same as `blog/posts.html`), enabling a single-page feed layout. When `"blog"`, the index only receives `recent_posts` (last 5 articles) and `home_page`.
-
-### `home_feed_redirect`
-
-- **Type:** `boolean`
-- **Default:** `false`
-- **Effect:** When `home_feed_mode` is `"home"` and this is `true`, requests to `/blog/` redirect permanently to `/`. Also suppresses `/blog/` from the sitemap.
-
-These settings are read by the platform at request time via `get_active_theme_settings()`. Other setting field names are ignored by the platform and passed through to templates only.
 
 ## Template Tags
 
@@ -195,7 +144,7 @@ The `theme` template tag library is registered as a Django template builtin. You
 
 ##### What it does
 
-Builds a static URL using the active theme's `static_prefix` (the theme's static directory root). If no theme is active, it falls back to Django's standard `static()` behavior.
+Returns the URL of a file in the active theme's `static/` folder. A file that doesn't exist gets a URL that returns 404, not an error.
 
 ##### Usage
 
