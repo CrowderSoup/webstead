@@ -1070,51 +1070,6 @@ def resolve_theme_settings(schema: dict, stored: dict) -> dict:
     return resolved
 
 
-def get_theme_static_dirs(base_dir: Optional[Path] = None, *, sync: bool = False) -> Iterable[tuple[str, Path]]:
-    """Static directories for collectstatic to pick up with a stable prefix."""
-    if sync:
-        try:
-            sync_themes_from_storage(base_dir=base_dir)
-        except Exception as exc:
-            logger.info("Skipping theme sync during static dir resolution: %s", exc)
-
-    for theme in discover_themes(base_dir=base_dir):
-        static_dir = theme.static_path
-        if static_dir.exists():
-            yield (f"{THEMES_DIRNAME}/{theme.slug}/static", static_dir)
-
-
-def get_active_theme_slug() -> str:
-    try:
-        from core.theme_preview import current_preview_slug
-
-        preview = current_preview_slug()
-    except Exception:
-        preview = None
-    if preview:
-        return preview
-    try:
-        from core.models import SiteConfiguration
-
-        return SiteConfiguration.get_solo().active_theme or DEFAULT_THEME_SLUG
-    except Exception:
-        # Database might not be ready (migrations, checks), so return a safe default.
-        return DEFAULT_THEME_SLUG
-
-
-def get_active_theme() -> Optional[ThemeDefinition]:
-    slug = get_active_theme_slug()
-    if not slug:
-        return None
-    return get_theme(slug)
-
-
-def get_active_theme_widget_areas() -> list[dict]:
-    """Return the widget_areas declared by the active theme."""
-    theme = get_active_theme()
-    return theme.widget_areas if theme else []
-
-
 def clear_template_caches() -> None:
     """Reset template caches so theme changes apply immediately."""
     try:

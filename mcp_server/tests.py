@@ -2,7 +2,6 @@ import asyncio
 import base64
 import json
 import tempfile
-from pathlib import Path
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
@@ -1399,8 +1398,7 @@ class McpPromptTests(McpTestCase):
         self.assertNotIn("strava:", text)
 
     def test_design_a_theme_validates_without_installing_or_activating(self):
-        from core.models import SiteConfiguration
-        from core.themes import get_themes_root
+        from core.models import SiteConfiguration, Theme
 
         config = SiteConfiguration.get_solo()
         active = config.active_theme
@@ -1418,7 +1416,7 @@ class McpPromptTests(McpTestCase):
         self.assertIn("preview_url", text)
         self.assertIn("inactive", text)
         self.assertNotIn("create_theme is not on this server", text)
-        self.assertFalse((get_themes_root() / "quiet-night-reading").exists())
+        self.assertFalse(Theme.objects.exists())
         config.refresh_from_db()
         self.assertEqual(config.active_theme, active)
         self.assertEqual(Post.objects.count(), before)
@@ -1445,27 +1443,16 @@ class McpThemeToolTests(McpTestCase):
     def setUp(self):
         super().setUp()
         from core.models import SiteConfiguration
-        from core.test_utils import build_test_theme
+        from core.test_utils import install_test_theme
 
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        override = override_settings(THEMES_ROOT=self.tmp.name)
-        override.enable()
-        self.addCleanup(override.disable)
-        build_test_theme(
-            "live",
-            self.tmp.name,
-            extra_files=[
-                ("templates/core/index.html", "<!doctype html><html><body><p>LIVE-MARKER</p></body></html>"),
-            ],
+        page = "<!doctype html><html><body><p>{}</p></body></html>"
+        install_test_theme(
+            "live", extra_files=[("templates/core/index.html", page.format("LIVE-MARKER"))]
         )
-        build_test_theme(
+        install_test_theme(
             "next",
-            self.tmp.name,
             metadata={"settings": {"fields": {"accent": {"type": "color", "default": "#000000"}}}},
-            extra_files=[
-                ("templates/core/index.html", "<!doctype html><html><body><p>NEXT-MARKER</p></body></html>"),
-            ],
+            extra_files=[("templates/core/index.html", page.format("NEXT-MARKER"))],
         )
         self.config = SiteConfiguration.get_solo()
         self.config.active_theme = "live"
@@ -1473,13 +1460,17 @@ class McpThemeToolTests(McpTestCase):
         self.config.save()
 
     def _text(self, slug, relative):
-        return (Path(self.tmp.name) / slug / relative).read_text()
+        from core.models import Theme
+        from core.theme_store import read_file
+
+        theme = Theme.objects.get(slug=slug)
+        return read_file(theme.draft_revision or theme.published_revision, relative).decode()
 
     def test_list_and_get_theme(self):
         listed = self.ok("list_themes")
         active = {row["slug"]: row["active"] for row in listed["themes"]}
 
-        self.assertEqual(active, {"live": True, "next": False})
+        self.assertEqual(active, {"webstead-default-2026": False, "live": True, "next": False})
         self.assertIn("live is active", listed["message"])
 
         theme = self.ok("get_theme", {"slug": "next", "files": True})
@@ -1487,7 +1478,6 @@ class McpThemeToolTests(McpTestCase):
         self.assertIn("templates/base.html", theme["files"])
         self.assertIn("preview_url", theme)
         self.assertNotIn("content", theme)
-        self.assertTrue(theme["valid"])
 
     def test_read_theme_file_includes_the_live_theme(self):
         live = self.ok("read_theme_file", {"slug": "live", "path": "templates/base.html"})
@@ -1533,6 +1523,10 @@ class McpThemeToolTests(McpTestCase):
             {"slug": "live", "files": {"templates/base.html": "<p>PWNED</p>"}},
         ))
         self.assertNotIn("PWNED", self._text("live", "templates/base.html"))
+        self.assertIn("built-in", self.error(
+            "write_theme_files",
+            {"slug": "webstead-default-2026", "files": {"templates/base.html": "<p>PWNED</p>"}},
+        ))
 
     def test_write_rejects_unsafe_paths_loads_and_invalid_results(self):
         original = self._text("next", "theme.json")
@@ -1546,9 +1540,12 @@ class McpThemeToolTests(McpTestCase):
             {"slug": "next", "files": {"templates/base.html": "{% load debug %}<p>nope</p>"}},
         ))
         invalid = self.ok("write_theme_files", {"slug": "next", "files": {"theme.json": "{"}})
+        broken = self.ok("write_theme_files", {"slug": "next", "files": {"templates/x.html": "{% if %}"}})
 
         self.assertFalse(invalid["changed"])
         self.assertFalse(invalid["valid"])
+        self.assertFalse(broken["changed"])
+        self.assertIn("templates/x.html line 1", broken["message"])
         self.assertEqual(self._text("next", "theme.json"), original)
         self.assertNotIn("nope", self._text("next", "templates/base.html"))
         self.assertNotIn("pwned", self._text("live", "templates/base.html"))
@@ -1591,7 +1588,7 @@ class McpThemeToolTests(McpTestCase):
 
         self.assertFalse(created["active"])
         self.assertEqual(self.config.active_theme, "live")
-        self.assertTrue((Path(self.tmp.name) / "fresh" / "theme.json").exists())
+        self.assertIn("Fresh Theme", self._text("fresh", "theme.json"))
         self.assertContains(response, "FRESH-MARKER")
         self.assertIn("already exists", self.error("create_theme", {"slug": "fresh", "name": "Again"}))
 
@@ -1616,6 +1613,8 @@ class McpThemeToolTests(McpTestCase):
         self.assertIn("already the active theme", self.ok("activate_theme", {"slug": "fresh"})["message"])
 
     def test_activate_reports_settings_and_refuses_an_invalid_theme(self):
+        from core.theme_validation import ThemeValidationIssue
+
         plan = self.ok("activate_theme", {"slug": "next"})
 
         self.assertEqual(plan["plan"]["from"], "live")
@@ -1625,8 +1624,11 @@ class McpThemeToolTests(McpTestCase):
         self.config.refresh_from_db()
         self.assertEqual(self.config.active_theme, "live")
 
-        (Path(self.tmp.name) / "next" / "templates").rename(Path(self.tmp.name) / "next" / "pages")
-        self.assertIn("can't be activated", self.error("activate_theme", {"slug": "next"}))
+        self.ok("write_theme_files", {"slug": "next", "files": {"templates/base.html": "<p>draft</p>"}})
+        plan = self.ok("activate_theme", {"slug": "next"})
+        with patch("core.theme_bundle.compile_issues", return_value=[ThemeValidationIssue("x", "broken")]):
+            message = self.error("activate_theme", {"slug": "next", "confirm_token": plan["confirm_token"]})
+        self.assertIn("can't be activated", message)
         self.config.refresh_from_db()
         self.assertEqual(self.config.active_theme, "live")
 
@@ -2051,16 +2053,11 @@ class McpSiteToolTests(McpTestCase):
         self.assertEqual(SiteConfiguration.get_solo().title, "")
 
     def test_update_settings_rejects_a_theme_select_value_outside_its_choices(self):
-        from core.models import SiteConfiguration
-        from core.test_utils import build_test_theme
+        from core.test_utils import install_test_theme
 
         fields = {"layout": {"type": "select", "default": "wide", "choices": ["wide", "narrow"]}}
-        with tempfile.TemporaryDirectory() as root, override_settings(THEMES_ROOT=root):
-            build_test_theme("demo", root, metadata={"settings": {"fields": fields}})
-            config = SiteConfiguration.get_solo()
-            config.active_theme = "demo"
-            config.save()
-            error = self.error("update_settings", {"changes": {"theme_settings": {"layout": "nope"}}})
+        install_test_theme("demo", activate=True, metadata={"settings": {"fields": fields}})
+        error = self.error("update_settings", {"changes": {"theme_settings": {"layout": "nope"}}})
 
         self.assertIn("layout must be one of: wide, narrow", error)
 

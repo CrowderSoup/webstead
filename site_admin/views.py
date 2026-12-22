@@ -62,13 +62,13 @@ from core.models import (
     SiteConfiguration,
     ThemeInstall,
 )
+from core.theme_runtime import configured_theme
 from core.theme_sync import reconcile_installed_themes
 from core.themes import (
     ThemeUploadError,
     create_theme_file,
     delete_theme_path,
     discover_themes,
-    get_theme,
     ingest_theme_archive,
     install_theme_from_git,
     update_theme_from_git,
@@ -3218,7 +3218,9 @@ def theme_settings(request):
 
     settings_obj = SiteConfiguration.get_solo()
     active_theme_slug = settings_obj.active_theme or ""
-    active_theme = get_theme(active_theme_slug) if active_theme_slug else None
+    active_theme = configured_theme()
+    if active_theme.slug != active_theme_slug:  # none chosen, or not installed
+        active_theme = None
     theme_settings_schema = active_theme.settings_schema if active_theme else {}
     theme_settings_fields = (
         theme_settings_schema.get("fields")
@@ -4208,10 +4210,9 @@ def widget_list(request):
         return guard
 
     from widgets.models import WidgetInstance
-    from core.themes import get_active_theme_widget_areas
 
     widgets = WidgetInstance.objects.all()
-    areas = get_active_theme_widget_areas()
+    areas = configured_theme().widget_areas
 
     return render(request, "site_admin/widgets/index.html", {
         "widgets": widgets,

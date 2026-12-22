@@ -16,12 +16,8 @@ from django.utils import timezone
 
 from blog.models import Post
 from core.models import Menu, MenuItem, Page, Redirect, SiteConfiguration
-from core.themes import (
-    clear_template_caches,
-    get_active_theme,
-    get_active_theme_slug,
-    resolve_theme_settings,
-)
+from core.theme_runtime import configured_theme
+from core.themes import resolve_theme_settings
 
 from . import DESTRUCTIVE, READ_ONLY, ToolError, check_confirm_token, make_confirm_token, tool
 
@@ -122,9 +118,7 @@ def _settings_snapshot(config):
 
 
 def _theme_payload():
-    theme = get_active_theme()
-    if theme is None:
-        return {"slug": get_active_theme_slug(), "label": "", "settings_schema": {}, "settings": {}}
+    theme = configured_theme()
     config = SiteConfiguration.get_solo()
     stored = config.theme_settings.get(theme.slug, {}) if isinstance(config.theme_settings, dict) else {}
     return {
@@ -777,9 +771,7 @@ def _stored_value(config, key, value):
 
 
 def _active_theme_fields(config):
-    theme = get_active_theme()
-    if theme is None:
-        raise ToolError("No active theme is installed, so theme_settings can't be changed.")
+    theme = configured_theme()
     fields = theme.settings_schema.get("fields") if isinstance(theme.settings_schema, dict) else None
     if not isinstance(fields, dict) or not fields:
         raise ToolError(f"The active theme ({theme.slug}) doesn't define settings.")
@@ -922,8 +914,6 @@ def update_settings(ctx, arguments):
             updated[theme_slug] = bucket
             config.theme_settings = updated
         config.save()
-    if theme_slug is not None and "theme_settings" in diff:
-        clear_template_caches()
     config = _config()
     return {
         "message": f"Updated {', '.join(diff)}.",
