@@ -1,4 +1,3 @@
-import importlib
 import io
 import json
 import os
@@ -25,7 +24,7 @@ from django.test.utils import override_settings
 from django.urls import reverse
 from django.templatetags.static import static
 from django.utils import timezone
-from django.core.files.storage import FileSystemStorage
+from django.core.files.storage import FileSystemStorage, storages
 from django_celery_beat.models import IntervalSchedule, PeriodicTask, PeriodicTasks
 
 from .models import (
@@ -39,12 +38,10 @@ from .models import (
     HCardUrl,
     ThemeInstall,
 )
-from .apps import CoreConfig, _reset_startup_state
 from .theme_sync import reconcile_installed_themes
 from .tasks import purge_expired_sessions
 from .themes import (
     ThemeUploadError,
-    get_theme,
     ingest_theme_archive,
     install_theme_from_git,
     resolve_theme_settings,
@@ -53,7 +50,7 @@ from .themes import (
     update_theme_from_git,
 )
 from .theme_validation import validate_theme_dir
-from .test_utils import build_test_theme
+from .test_utils import build_test_theme, install_test_theme
 from .views import server_error
 from blog import placement
 from blog.models import Post, Tag
@@ -273,26 +270,24 @@ class HomeFeedTests(TestCase):
             "home_feed_redirect": {"type": "boolean", "default": True},
         }
         page = "mode={{ home_feed_mode }} theme={{ theme.settings.home_feed_mode }}"
-        with tempfile.TemporaryDirectory() as root, override_settings(THEMES_ROOT=root):
-            build_test_theme(
-                "legacy",
-                root,
-                metadata={"settings": {"fields": fields}},
-                extra_files=[("templates/core/index.html", page)],
-            )
-            self._configure(
-                "blog",
-                active_theme="legacy",
-                theme_settings={"legacy": {"home_feed_mode": "home", "home_feed_redirect": True}},
-            )
+        install_test_theme(
+            "legacy",
+            metadata={"settings": {"fields": fields}},
+            extra_files=[("templates/core/index.html", page)],
+        )
+        self._configure(
+            "blog",
+            active_theme="legacy",
+            theme_settings={"legacy": {"home_feed_mode": "home", "home_feed_redirect": True}},
+        )
 
-            index = self.client.get("/")
-            blog = self.client.get("/blog/")
+        index = self.client.get("/")
+        blog = self.client.get("/blog/")
 
-            self.assertContains(index, "mode=blog theme=home")
-            self.assertNotIn("posts", index.context)
-            self.assertEqual(blog.status_code, 200)
-            self.assertTrue(self._sitemap_lists_blog())
+        self.assertContains(index, "mode=blog theme=home")
+        self.assertNotIn("posts", index.context)
+        self.assertEqual(blog.status_code, 200)
+        self.assertTrue(self._sitemap_lists_blog())
 
 
 class HomeFeedMigrationTests(TransactionTestCase):
@@ -346,8 +341,8 @@ class HomeFeedMigrationTests(TransactionTestCase):
 
 
 class FeedPlacementMigrationTests(TransactionTestCase):
-    before = [("core", "0060_siteconfiguration_feed_placement")]
-    after = [("core", "0061_copy_default_feed_kinds")]
+    before = [("core", "0053_siteconfiguration_feed_placement")]
+    after = [("core", "0054_copy_default_feed_kinds")]
 
     def _migrate_to_latest(self):
         executor = MigrationExecutor(connection)
@@ -577,55 +572,6 @@ class HCardTests(TestCase):
 
         hcard.refresh_from_db()
         self.assertIsNone(hcard.user)
-
-
-class _SyncThread:
-    """Runs the thread target synchronously so tests don't have timing issues."""
-
-    def __init__(self, target=None, daemon=None, name=None):
-        self._target = target
-
-    def start(self):
-        if self._target:
-            self._target()
-
-
-class ThemeStartupReconcileTests(TestCase):
-    def setUp(self):
-        super().setUp()
-        _reset_startup_state()
-
-    def test_ready_reconciles_themes_from_installed_records(self):
-        with tempfile.TemporaryDirectory() as storage_root, tempfile.TemporaryDirectory() as themes_root:
-            storage = FileSystemStorage(location=storage_root)
-            slug = "sample"
-            build_test_theme(slug, Path(storage_root) / "themes")
-            ThemeInstall.objects.create(slug=slug, source_type=ThemeInstall.SOURCE_STORAGE)
-
-            with override_settings(
-                THEMES_ROOT=themes_root,
-                THEME_STORAGE_PREFIX="themes",
-                THEMES_STARTUP_RECONCILE=True,
-            ), mock.patch("core.themes.get_theme_storage", return_value=storage), \
-                    mock.patch("core.apps._in_management_cmd", return_value=False):
-                with self.assertLogs("core.apps", level="INFO") as logs:
-                    CoreConfig("core", importlib.import_module("core")).ready()
-
-            local_theme_dir = Path(themes_root) / slug
-            self.assertTrue((local_theme_dir / "theme.json").exists())
-            self.assertTrue((local_theme_dir / "templates" / "base.html").exists())
-            record = ThemeInstall.objects.get(slug=slug)
-            self.assertEqual(record.last_sync_status, ThemeInstall.STATUS_SUCCESS)
-            self.assertIn("Reconciled 1 theme(s) on startup", "\n".join(logs.output))
-
-    def test_ready_logs_warning_when_reconcile_unavailable(self):
-        with override_settings(THEMES_STARTUP_RECONCILE=True):
-            with mock.patch("core.apps.reconcile_installed_themes", side_effect=Exception("boom")), \
-                    mock.patch("core.apps._in_management_cmd", return_value=False):
-                with self.assertLogs("core.apps", level="WARNING") as logs:
-                    CoreConfig("core", importlib.import_module("core")).ready()
-
-        self.assertIn("Skipping theme reconciliation on startup", "\n".join(logs.output))
 
 
 class ThemeReconciliationTests(TestCase):
@@ -1303,57 +1249,53 @@ class ThemeInstallTests(TestCase):
 
 
 class ThemeStaticTemplateTagTests(TestCase):
+    template = "{% load theme %}{% theme_static 'css/theme.css' %}"
+
     def test_theme_static_uses_context_active_theme(self):
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            build_test_theme("sample", tmp_dir)
-            with override_settings(THEMES_ROOT=tmp_dir):
-                theme = get_theme("sample", base_dir=tmp_dir)
-                template = Template("{% load theme %}{% theme_static 'css/theme.css' %}")
+        from .theme_runtime import load_revision
 
-                rendered = template.render(Context({"active_theme": theme}))
+        theme = load_revision(
+            install_test_theme("sample", extra_files=[("static/css/theme.css", "a{}")]).published_revision
+        )
 
-        self.assertEqual(rendered, static("themes/sample/static/css/theme.css"))
+        rendered = Template(self.template).render(Context({"active_theme": theme}))
+
+        self.assertEqual(rendered, storages["themes"].url(f"{theme.static_prefix}css/theme.css"))
 
     def test_theme_static_falls_back_to_site_configuration(self):
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            build_test_theme("sample", tmp_dir)
-            with override_settings(THEMES_ROOT=tmp_dir):
-                settings = SiteConfiguration.get_solo()
-                settings.active_theme = "sample"
-                settings.save()
-                template = Template("{% load theme %}{% theme_static 'css/theme.css' %}")
+        theme = install_test_theme("sample", activate=True, extra_files=[("static/css/theme.css", "a{}")])
 
-                rendered = template.render(Context({}))
+        rendered = Template(self.template).render(Context({}))
 
-        self.assertEqual(rendered, static("themes/sample/static/css/theme.css"))
+        self.assertEqual(
+            rendered, f"/media/theme-revisions/{theme.pk}/{theme.published_revision_id}/static/css/theme.css"
+        )
+
+    def test_theme_static_uses_collected_files_for_the_builtin_theme(self):
+        self.assertEqual(
+            Template(self.template).render(Context({})),
+            static("themes/webstead-default-2026/static/css/theme.css"),
+        )
 
 
 class ThemePreviewTests(TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        override = override_settings(THEMES_ROOT=self.tmp.name)
-        override.enable()
-        self.addCleanup(override.disable)
         page = "<!doctype html><html><body><p>{marker}</p></body></html>"
-        build_test_theme(
+        install_test_theme(
             "live",
-            self.tmp.name,
+            activate=True,
             extra_files=[("templates/core/index.html", page.format(marker="LIVE-MARKER"))],
         )
-        build_test_theme(
+        self.draft = install_test_theme(
             "draft-theme",
-            self.tmp.name,
             extra_files=[("templates/core/index.html", page.format(marker="PREVIEW-MARKER"))],
-        )
-        config = SiteConfiguration.get_solo()
-        config.active_theme = "live"
-        config.save()
+        ).published_revision
 
     def test_preview_renders_the_inactive_theme_and_not_the_admin(self):
-        from core.theme_preview import current_preview_slug, make_token
+        from core.theme_preview import make_token
+        from core.theme_runtime import get_active_theme
 
-        token = make_token("draft-theme")
+        token = make_token(self.draft)
         live = self.client.get("/")
         preview = self.client.get("/", {"theme_preview": token})
         admin = self.client.get("/admin/login/", {"theme_preview": token})
@@ -1363,10 +1305,12 @@ class ThemePreviewTests(TestCase):
         self.assertContains(preview, "PREVIEW-MARKER")
         self.assertContains(preview, "Theme preview")
         self.assertEqual(preview["X-Robots-Tag"], "noindex, nofollow")
+        self.assertEqual(preview["Cache-Control"], "private, no-store")
         self.assertEqual(preview["Referrer-Policy"], "strict-origin-when-cross-origin")
         self.assertNotContains(admin, "PREVIEW-MARKER")
         self.assertNotContains(admin, "Theme preview")
-        self.assertIsNone(current_preview_slug())
+        self.assertEqual(get_active_theme().slug, "live")
+        self.assertContains(self.client.get("/"), "LIVE-MARKER")
 
     def test_banner_updates_a_content_length_set_earlier(self):
         from django.http import HttpResponse
@@ -1387,9 +1331,9 @@ class ThemePreviewTests(TestCase):
         from core.theme_preview import make_token
 
         with patch("django.core.signing.time.time", return_value=1):
-            expired = make_token("draft-theme")
+            expired = make_token(self.draft)
         expired_response = self.client.get("/", {"theme_preview": expired})
-        forged = self.client.get("/", {"theme_preview": "draft-theme"})
+        forged = self.client.get("/", {"theme_preview": f"{self.draft.theme_id}.{self.draft.pk}"})
 
         self.assertContains(expired_response, "LIVE-MARKER")
         self.assertNotContains(expired_response, "PREVIEW-MARKER")
@@ -1400,18 +1344,18 @@ class ThemePreviewTests(TestCase):
         from django.template.engine import Engine
 
         from core.template_loaders import ThemeAwareCachedLoader
-        from core.theme_preview import reset_preview_slug, set_preview_slug
+        from core.theme_runtime import begin_request, end_request, load_revision
 
         loader = ThemeAwareCachedLoader(Engine(), [])
         plain = loader.cache_key("core/index.html")
-        token = set_preview_slug("other-theme")
+        begin_request(load_revision(self.draft))
         try:
             preview = loader.cache_key("core/index.html")
         finally:
-            reset_preview_slug(token)
+            end_request()
 
         self.assertNotEqual(plain, preview)
-        self.assertTrue(preview.startswith("other-theme:"))
+        self.assertTrue(preview.startswith(f"{self.draft.pk}@"))
 
 
 class MigrationsInSyncTests(TestCase):

@@ -4,7 +4,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("core", "0051_delete_microsub_mastodon_beat_rows"),
+        ("core", "0052_theme_revisions"),
     ]
 
     operations = [

@@ -167,6 +167,62 @@ class ThemeInstall(models.Model):
         return self.source_ref or self.safe_source_url()
 
 
+class ThemeQuerySet(models.QuerySet):
+    def installed(self):
+        """Themes with something in them. A failed create leaves an empty row behind."""
+        return self.exclude(published_revision=None, draft_revision=None)
+
+
+class Theme(models.Model):
+    """A theme in object storage. core.theme_store is the only code that writes these."""
+
+    slug = models.SlugField(max_length=255, unique=True)
+    label = models.CharField(max_length=255)
+    # RESTRICT: nothing may delete a revision that is in use, but deleting the
+    # whole theme still works.
+    published_revision = models.ForeignKey(
+        "ThemeRevision", null=True, blank=True, on_delete=models.RESTRICT, related_name="published_for"
+    )
+    draft_revision = models.ForeignKey(
+        "ThemeRevision", null=True, blank=True, on_delete=models.RESTRICT, related_name="draft_for"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    objects = ThemeQuerySet.as_manager()
+
+    class Meta:
+        ordering = ("slug",)
+
+    def __str__(self) -> str:
+        return self.slug
+
+
+class ThemeRevision(models.Model):
+    """One immutable set of theme files, stored under its own prefix.
+
+    A row is saved before its files are written, so an interrupted write always
+    leaves a row that says which files to clean up.
+    """
+
+    theme = models.ForeignKey(Theme, on_delete=models.CASCADE, related_name="revisions")
+    number = models.PositiveIntegerField(null=True, blank=True, help_text="Assigned when published.")
+    files = models.JSONField(default=dict, help_text="path -> {sha256, size, content_type}")
+    metadata = models.JSONField(default=dict, blank=True, help_text="The parsed theme.json.")
+    note = models.CharField(max_length=500, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    published_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ("-id",)
+        constraints = [
+            models.UniqueConstraint(fields=("theme", "number"), name="unique_theme_revision_number"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.theme_id} r{self.number or 'draft'} ({self.pk})"
+
+
 class SiteConfiguration(SingletonModel):
     title = models.CharField(max_length=255, default="", blank=True)
     tagline = models.CharField(max_length=1024, default="", blank=True)
@@ -263,24 +319,6 @@ class SiteConfiguration(SingletonModel):
         from blog import placement
 
         placement.validate(self.feed_placement)
-
-    def save(self, *args, **kwargs):
-        previous_theme = None
-        if self.pk:
-            previous_theme = (
-                SiteConfiguration.objects.filter(pk=self.pk)
-                .values_list("active_theme", flat=True)
-                .first()
-            )
-
-        result = super().save(*args, **kwargs)
-
-        if previous_theme != self.active_theme:
-            from core.themes import clear_template_caches
-
-            clear_template_caches()
-
-        return result
 
 
 class HCard(models.Model):

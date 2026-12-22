@@ -20,11 +20,12 @@ from core.models import (
     Page,
     Redirect,
     SiteConfiguration,
+    Theme,
 )
 from files.models import File
 from micropub.models import Webmention
 from projects.models import Project
-from core.themes import discover_themes
+from core.theme_runtime import builtin_theme
 from core.widgets import EasyMDETextarea
 
 
@@ -411,8 +412,6 @@ class TaskLogFilterForm(forms.Form):
         choices=[
             ("", "All tasks"),
             ("analytics.tasks.lookup_user_agent", "analytics.tasks.lookup_user_agent"),
-            ("core.tasks.reconcile_themes", "core.tasks.reconcile_themes"),
-            ("core.tasks.sync_themes", "core.tasks.sync_themes"),
             ("micropub.tasks.dispatch_webmentions", "micropub.tasks.dispatch_webmentions"),
         ],
         label="Task",
@@ -653,13 +652,13 @@ class SiteConfigurationForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        available_themes = discover_themes()
-        choices = [("", "Default theme (built-in templates)")]
-        for theme in available_themes:
-            label = theme.label
-            if theme.version:
-                label = f"{label} ({theme.version})"
-            choices.append((theme.slug, label))
+        builtin = builtin_theme()
+        choices = [("", "Default theme (built-in templates)"), (builtin.slug, builtin.label)]
+        choices += Theme.objects.exclude(published_revision=None).values_list("slug", "label")
+        current = self.instance.active_theme
+        if current not in dict(choices):
+            # Without this, saving any other setting would quietly switch themes.
+            choices.append((current, f"{current} (not available)"))
         self.fields["active_theme"].choices = choices
         self.fields["favicon"].queryset = File.objects.filter(kind=File.IMAGE).order_by(
             "-created_at"
@@ -1280,8 +1279,8 @@ class WidgetInstanceForm(forms.Form):
         self.fields["widget_type"].choices = widget_choices()
 
         # Populate area choices from active theme
-        from core.themes import get_active_theme_widget_areas
-        areas = get_active_theme_widget_areas()
+        from core.theme_runtime import configured_theme
+        areas = configured_theme().widget_areas
         self.fields["area"].choices = [(a["slug"], a["label"]) for a in areas]
 
         # Build config fields based on selected widget type (or first available)
@@ -1352,8 +1351,8 @@ class WidgetInstanceForm(forms.Form):
 
     def clean_area(self):
         area = self.cleaned_data.get("area")
-        from core.themes import get_active_theme_widget_areas
-        areas = get_active_theme_widget_areas()
+        from core.theme_runtime import configured_theme
+        areas = configured_theme().widget_areas
         valid_slugs = {a["slug"] for a in areas}
         if area not in valid_slugs:
             raise ValidationError(f"'{area}' is not a valid widget area for the active theme.")

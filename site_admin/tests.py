@@ -33,7 +33,7 @@ from core.models import (
     ThemeInstall,
 )
 from core.themes import ThemeDefinition, ThemeUpdateResult
-from core.test_utils import build_test_theme
+from core.test_utils import build_test_theme, install_test_theme
 from files.models import Attachment, File
 from indieauth.models import (
     IndieAuthAccessToken,
@@ -444,71 +444,43 @@ class SiteAdminPageTests(TestCase):
         self.assertTrue(page.is_gallery)
 
     def test_gallery_page_shows_slider_in_template(self):
-        with (
-            tempfile.TemporaryDirectory() as themes_root,
-            tempfile.TemporaryDirectory() as media_root,
-        ):
-            with override_settings(THEMES_ROOT=themes_root, MEDIA_ROOT=media_root):
-                from core.themes import clear_template_caches
+        page_template = (
+            "{% load author %}"
+            "{% if page.is_gallery %}"
+            "{% with photos=page.attachments.all %}"
+            '{% include "blog/_photo_gallery.html" %}'
+            "{% endwith %}"
+            "{% endif %}"
+        )
+        gallery_template = (
+            "{% for photo in photos %}"
+            '<section class="photo-slider">{{ photo.asset.alt_text }}</section>'
+            "{% endfor %}"
+        )
+        install_test_theme(
+            "gallery-theme",
+            activate=True,
+            extra_files=[
+                ("templates/core/page.html", page_template),
+                ("templates/blog/_photo_gallery.html", gallery_template),
+            ],
+        )
+        with tempfile.TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
+            upload = SimpleUploadedFile("photo.jpg", b"fake-image-data", content_type="image/jpeg")
+            asset = File.objects.create(kind=File.IMAGE, file=upload, owner=self.staff)
+            page = Page.objects.create(
+                title="Slider Page",
+                slug="slider-page",
+                content="",
+                published_on=timezone.now(),
+                author=self.staff,
+                is_gallery=True,
+            )
+            Attachment.objects.create(content_object=page, asset=asset, role="photo", sort_order=0)
 
-                page_template = (
-                    "{% load author %}"
-                    "{% if page.is_gallery %}"
-                    "{% with photos=page.attachments.all %}"
-                    '{% include "blog/_photo_gallery.html" %}'
-                    "{% endwith %}"
-                    "{% endif %}"
-                )
-                gallery_template = (
-                    "{% for photo in photos %}"
-                    '<section class="photo-slider">{{ photo.asset.alt_text }}</section>'
-                    "{% endfor %}"
-                )
-                build_test_theme(
-                    "gallery-theme",
-                    themes_root,
-                    extra_files=[
-                        ("templates/core/page.html", page_template),
-                        ("templates/blog/_photo_gallery.html", gallery_template),
-                    ],
-                )
-                config = SiteConfiguration.get_solo()
-                config.active_theme = "gallery-theme"
-                config.save()
-                clear_template_caches()
+            response = self.client.get(reverse("page", kwargs={"slug": page.slug}))
 
-                try:
-                    upload = SimpleUploadedFile(
-                        "photo.jpg", b"fake-image-data", content_type="image/jpeg"
-                    )
-                    asset = File.objects.create(
-                        kind=File.IMAGE, file=upload, owner=self.staff
-                    )
-                    page = Page.objects.create(
-                        title="Slider Page",
-                        slug="slider-page",
-                        content="",
-                        published_on=timezone.now(),
-                        author=self.staff,
-                        is_gallery=True,
-                    )
-                    Attachment.objects.create(
-                        content_object=page,
-                        asset=asset,
-                        role="photo",
-                        sort_order=0,
-                    )
-
-                    response = self.client.get(
-                        reverse("page", kwargs={"slug": page.slug})
-                    )
-
-                    self.assertEqual(response.status_code, 200)
-                    self.assertContains(response, "photo-slider")
-                finally:
-                    config.active_theme = ""
-                    config.save()
-                    clear_template_caches()
+        self.assertContains(response, '<section class="photo-slider">')
 
 
 class SiteAdminAnalyticsTests(TestCase):
@@ -1776,38 +1748,36 @@ class SiteAdminThemeInstallTests(TestCase):
 
     def test_theme_settings_save_persists_values(self):
         self.client.force_login(self.staff)
-        with tempfile.TemporaryDirectory() as themes_root:
-            with override_settings(THEMES_ROOT=themes_root):
-                metadata = {
-                    "label": "Demo",
-                    "slug": "demo",
-                    "settings": {
-                        "fields": {
-                            "accent_color": {"type": "color", "default": "#111111"},
-                            "show_banner": {"type": "boolean", "default": True},
-                        }
-                    },
-                }
-                build_test_theme("demo", themes_root, metadata=metadata)
-                settings_obj = SiteConfiguration.get_solo()
-                settings_obj.active_theme = "demo"
-                settings_obj.save()
+        fields = {
+            "accent_color": {"type": "color", "default": "#111111"},
+            "show_banner": {"type": "boolean", "default": True},
+        }
+        install_test_theme("demo", activate=True, metadata={"settings": {"fields": fields}})
 
-                response = self.client.post(
-                    reverse("site_admin:theme_settings"),
-                    {
-                        "action": "save_theme_settings",
-                        "accent_color": "#222222",
-                        "show_banner": "on",
-                    },
-                )
+        response = self.client.post(
+            reverse("site_admin:theme_settings"),
+            {"action": "save_theme_settings", "accent_color": "#222222", "show_banner": "on"},
+        )
 
+        settings_obj = SiteConfiguration.get_solo()
         self.assertEqual(response.status_code, 302)
         settings_obj.refresh_from_db()
         self.assertEqual(
             settings_obj.theme_settings.get("demo"),
             {"accent_color": "#222222", "show_banner": True},
         )
+
+    def test_settings_form_offers_published_themes_and_keeps_a_missing_one(self):
+        from site_admin.forms import SiteConfigurationForm
+
+        install_test_theme("demo")
+        config = SiteConfiguration.get_solo()
+        config.active_theme = "gone"
+        config.save()
+
+        choices = dict(SiteConfigurationForm(instance=config).fields["active_theme"].choices)
+
+        self.assertEqual(list(choices), ["", "webstead-default-2026", "demo", "gone"])
 
     def test_theme_storage_healthcheck_defaults_read_only(self):
         self.client.force_login(self.staff)

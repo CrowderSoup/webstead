@@ -6,7 +6,7 @@ from django.db import migrations
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0061_copy_default_feed_kinds'),
+        ('core', '0054_copy_default_feed_kinds'),
     ]
 
     operations = [

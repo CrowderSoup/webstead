@@ -14,12 +14,12 @@ from django.db.utils import OperationalError
 
 
 class Command(BaseCommand):
-    help = "Run all startup steps (db wait, migrate, storage bootstrap, theme reconcile, collectstatic) in one process."
+    help = "Run all startup steps (db wait, migrate, storage bootstrap, theme import, collectstatic) in one process."
 
     def add_arguments(self, parser):
         parser.add_argument("--no-migrate", action="store_true")
         parser.add_argument("--no-bootstrap-storage", action="store_true")
-        parser.add_argument("--no-theme-reconcile", action="store_true")
+        parser.add_argument("--no-theme-import", action="store_true")
         parser.add_argument("--no-collectstatic", action="store_true")
         parser.add_argument("--no-db-wait", action="store_true")
 
@@ -37,11 +37,11 @@ class Command(BaseCommand):
                 self.stdout.write("Bootstrapping storage...")
                 call_command("bootstrap_storage", stdout=self.stdout, stderr=self.stderr)
 
-        if not options["no_theme_reconcile"]:
-            theme_reconcile = os.getenv("THEME_RECONCILE", "true").strip().lower()
-            if theme_reconcile in ("1", "true", "yes", "on"):
-                self.stdout.write("Reconciling themes...")
-                call_command("theme_reconcile", stdout=self.stdout, stderr=self.stderr)
+        if not options["no_theme_import"]:
+            theme_import = os.getenv("THEME_IMPORT", "true").strip().lower()
+            if theme_import in ("1", "true", "yes", "on"):
+                self.stdout.write("Importing themes...")
+                call_command("theme_import", stdout=self.stdout, stderr=self.stderr)
 
         if not options["no_collectstatic"]:
             collectstatic = os.getenv("COLLECTSTATIC", "true").strip().lower()

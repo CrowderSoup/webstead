@@ -24,7 +24,7 @@ def copy_default_feed_kinds(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("core", "0060_siteconfiguration_feed_placement"),
+        ("core", "0053_siteconfiguration_feed_placement"),
     ]
 
     operations = [

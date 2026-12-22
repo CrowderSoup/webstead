@@ -22,8 +22,8 @@ This theme is **just** a theme. It contains templates, static assets, and docume
 
 3. Fork or copy it if you want your own variant.
 
-- Duplicate `themes/webstead-default-2026` into your `THEMES_ROOT`.
-- Keep `theme.json` at the new theme root so it is discovered.
+- This copy is read-only. Create a theme with the MCP `create_theme` tool, using these files as a starting point.
+- Keep `theme.json` at the new theme root.
 
 ## Theme layout
 

@@ -144,7 +144,10 @@ STORAGE_BOOTSTRAP=true
 STORAGE_BOOTSTRAP_BUCKET=true
 STORAGE_BOOTSTRAP_POLICY=true
 STORAGE_BUCKET_PUBLIC_READ=true
+THEME_IMPORT=true
 ```
+
+The bucket policy leaves theme templates private. If you manage the policy yourself, don't grant public read on `theme-revisions/*/templates/*` or `theme-revisions/*/theme.json`: a policy grant overrides an object's private ACL.
 
 ---
 

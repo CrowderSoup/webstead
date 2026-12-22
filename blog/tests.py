@@ -10,8 +10,7 @@ from django.utils import timezone
 from . import placement, services
 from .models import Comment, Post, Tag
 from core.models import SiteConfiguration
-from core.test_utils import build_test_theme
-from core.themes import clear_template_caches
+from core.test_utils import install_test_theme
 from micropub.models import Webmention
 from projects.models import Project
 from .views import _interaction_payload
@@ -1855,11 +1854,8 @@ class FeedPlacementTests(TestCase):
 
     def feed_under_theme(self, extra_files=()):
         """The feed of every kind while a theme with only ``extra_files`` is active."""
-        with tempfile.TemporaryDirectory() as root, override_settings(THEMES_ROOT=root):
-            build_test_theme("bare", root, extra_files=extra_files)
-            SiteConfiguration.objects.update(active_theme="bare")
-            clear_template_caches()
-            self.addCleanup(clear_template_caches)
+        with tempfile.TemporaryDirectory() as root, override_settings(MEDIA_ROOT=root):
+            install_test_theme("bare", activate=True, extra_files=extra_files)
             return self.client.get(reverse("posts_feed") + "?all=1")
 
     def test_every_kind_renders_under_a_theme_without_a_feed_template(self):
