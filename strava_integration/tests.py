@@ -11,6 +11,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from blog.models import Post
+from collectors.models import CollectorState
 from core.models import SiteConfiguration
 from files.gpx import anonymize_gpx, GpxAnonymizeOptions
 from strava_integration import stats
@@ -24,7 +25,7 @@ from strava_integration.importer import (
     update_activity,
 )
 from strava_integration.models import StravaAccount, StravaActivity
-from strava_integration.tasks import handle_strava_webhook_event
+from strava_integration.tasks import handle_strava_webhook_event, reconcile_strava_activities
 
 
 def _make_account(**overrides):
@@ -778,3 +779,27 @@ class StatsTests(TestCase):
         self.assertEqual(stats.distance_display(17059.0, "metric"), "17.1 km")
         self.assertEqual(stats.elevation_display(95.1, "imperial"), "312 ft")
         self.assertEqual(stats.elevation_display(95.1, "metric"), "95 m")
+
+
+class ReconcileStateTests(TestCase):
+    def setUp(self):
+        StravaAccount.objects.create(
+            athlete_id="1", access_token="a", refresh_token="r", token_expires_at=timezone.now(), auto_post_enabled=True
+        )
+
+    @patch("strava_integration.client.list_activities")
+    def test_records_how_each_run_went(self, list_activities):
+        list_activities.side_effect = StravaAPIError("Strava API error 500", status_code=500)
+        with self.assertLogs("strava_integration.tasks", "ERROR"):
+            reconcile_strava_activities()
+        self.assertIn("500", CollectorState.objects.get(name="strava").last_error)
+
+        list_activities.side_effect = None
+        list_activities.return_value = []
+        reconcile_strava_activities()
+        self.assertEqual(CollectorState.objects.get(name="strava").last_error, "")
+
+    def test_records_nothing_when_off(self):
+        StravaAccount.objects.update(auto_post_enabled=False)
+        reconcile_strava_activities()
+        self.assertFalse(CollectorState.objects.exists())
