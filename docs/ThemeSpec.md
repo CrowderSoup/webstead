@@ -5,49 +5,60 @@
 This is the directory structure and base set of files for a theme:
 
 ```
-themes/
-  └── <slug>/
-      ├── theme.json
-      ├── static/
-      └── templates/
-          ├── base.html
-          ├── 400.html
-          ├── 403.html
-          ├── 404.html
-          ├── 500.html
-          ├── blog/
-          │   ├── post.html
-          │   ├── posts.html
-          │   ├── article.html       (optional per-kind template)
-          │   ├── note.html          (optional per-kind template)
-          │   ├── photo.html         (optional per-kind template)
-          │   ├── activity.html      (optional per-kind template)
-          │   ├── like.html          (optional per-kind template)
-          │   ├── reply.html         (optional per-kind template)
-          │   ├── repost.html        (optional per-kind template)
-          │   ├── event.html         (optional per-kind template)
-          │   ├── rsvp.html          (optional per-kind template)
-          │   ├── checkin.html       (optional per-kind template)
-          │   └── bookmark.html      (optional per-kind template)
-          ├── core/
-          │   ├── index.html
-          │   └── page.html
-          ├── indieauth/
-          │   ├── authorize.html
-          │   └── error.html
-          └── micropub/
-              └── indieauth_login.html
+<slug>/
+  ├── theme.json
+  ├── static/
+  └── templates/
+      ├── base.html
+      ├── 400.html
+      ├── 403.html
+      ├── 404.html
+      ├── 500.html
+      ├── blog/
+      │   ├── post.html
+      │   ├── posts.html
+      │   ├── article.html       (optional per-kind template)
+      │   ├── note.html          (optional per-kind template)
+      │   ├── photo.html         (optional per-kind template)
+      │   ├── activity.html      (optional per-kind template)
+      │   ├── like.html          (optional per-kind template)
+      │   ├── reply.html         (optional per-kind template)
+      │   ├── repost.html        (optional per-kind template)
+      │   ├── event.html         (optional per-kind template)
+      │   ├── rsvp.html          (optional per-kind template)
+      │   ├── checkin.html       (optional per-kind template)
+      │   └── bookmark.html      (optional per-kind template)
+      ├── core/
+      │   ├── index.html
+      │   └── page.html
+      ├── indieauth/
+      │   ├── authorize.html
+      │   └── error.html
+      └── micropub/
+          └── indieauth_login.html
 ```
 
-`static/` and `templates/` are required. Subdirectories are optional but recommended based on the features the theme supports.
+`static/` and `templates/` must each have at least one file, and nothing else may sit next to them except `theme.json`. Subdirectories are optional but recommended based on the features the theme supports.
 
 Per-kind post templates (`article.html`, `note.html`, etc.) are optional. The dispatcher in `blog/post.html` typically uses `{% include %}` to compose them; themes are free to structure this however they like.
 
 Error templates (`400.html`, `403.html`, `404.html`, `500.html`) should fail gracefully with minimal dependencies. Do not assume context processors run on error pages.
 
+## Checks
+
+A theme is checked as a whole before it is saved, and nothing is saved when a check fails:
+
+- Every template must compile. A template named by a plain string in `{% extends %}` or `{% include %}` must exist, in the theme or in the site's own templates.
+- `{% load %}` may only name `static`, `i18n`, `l10n`, `tz`, `humanize`, `cache`, `author`, `widgets`, or `theme`.
+- Files under `templates/` must be UTF-8 text ending in `.html`, `.htm`, `.txt`, `.xml`, `.md`, `.css`, `.js`, `.json`, or `.svg`, and at most 256 KB each.
+- Files under `static/` may also be `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.woff2`, or `.ico`, and at most 5 MB each.
+- A theme has at most 300 files and 25 MB.
+
+Files under `static/` are public and cached for a year. Every revision has its own URLs, so a change is never hidden by a cache. Refer to other static files with relative URLs in CSS. Templates and `theme.json` are not public.
+
 ## `theme.json` (Theme Metadata)
 
-`theme.json` lives at `themes/<slug>/theme.json` and must be a valid JSON object. It describes the theme for discovery, admin display, and template settings.
+`theme.json` lives at the root of the theme and must be a valid JSON object. It describes the theme for discovery, admin display, and template settings.
 
 ### Required fields
 
@@ -55,7 +66,7 @@ Error templates (`400.html`, `403.html`, `404.html`, `500.html`) should fail gra
 
 ### Optional fields
 
-- `slug` (string): If provided, it must slugify to a URL-safe lowercase value and must match the theme directory name.
+- `slug` (string): If provided, it must slugify to a URL-safe lowercase value and must match the theme's slug.
 - `version` (string): Theme version for display and installs.
 - `author` (string): Theme author for display.
 - `description` (string): Short description for display.
@@ -177,7 +188,7 @@ The `theme` template tag library is registered as a Django template builtin. You
 
 ##### What it does
 
-Builds a static URL using the active theme's `static_prefix` (the theme's static directory root). If no theme is active, it falls back to Django's standard `static()` behavior.
+Returns the URL of a file in the active theme's `static/` folder. A file that doesn't exist gets a URL that returns 404, not an error.
 
 ##### Usage
 
