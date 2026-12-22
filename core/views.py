@@ -86,7 +86,6 @@ def sitemap(request):
         "micropub-endpoint",
         "micropub-media",
         "webmention-endpoint",
-        "analytics-leave",
     ]
     if not (home_feed_mode == "home" and home_feed_redirect):
         static_route_names.insert(1, "posts")

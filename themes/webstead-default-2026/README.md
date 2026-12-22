@@ -160,7 +160,7 @@ Alpha-based colors use a color picker plus an opacity input in the theme setting
 - Delete any template you do not need. Django will fall back to the built-in app templates.
 - Keep `theme.json` at the root or the theme will not be discovered.
 - If you do not want external fonts, remove the `@import` line in `static/css/theme.css`.
-- This theme includes IndieWeb endpoints plus the combined analytics/admin bar script (`js/webstead.js`) in `base.html`.
+- This theme includes IndieWeb endpoints plus the admin bar script (`js/webstead.js`) in `base.html`.
 - The photo gallery is intentionally lightweight and scrollable for accessibility.
 
 ## Defaults and discovery

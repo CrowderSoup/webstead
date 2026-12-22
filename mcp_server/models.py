@@ -10,6 +10,9 @@ class McpRequestLog(models.Model):
     ERROR = "error"
     STATUS_CHOICES = [(OK, "OK"), (TOOL_ERROR, "Tool error"), (ERROR, "Protocol error")]
 
+    # Every call is logged; rows older than this are pruned daily.
+    RETENTION_DAYS = 90
+
     created_at = models.DateTimeField(auto_now_add=True)
     method = models.CharField(max_length=64, blank=True)
     tool = models.CharField(max_length=128, blank=True)
