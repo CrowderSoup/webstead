@@ -10,7 +10,14 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        # In two steps: adding an auto_now column would fill it with the time of
+        # the migration, also when it can be null.
         migrations.AddField(
+            model_name='page',
+            name='updated_at',
+            field=models.DateTimeField(null=True),
+        ),
+        migrations.AlterField(
             model_name='page',
             name='updated_at',
             field=models.DateTimeField(auto_now=True, null=True),

@@ -274,6 +274,25 @@ class HomeFeedTests(TestCase):
         self.assertTrue(self._sitemap_lists_blog())
 
 
+class PageUpdatedMigrationTests(TransactionTestCase):
+    before = [("core", "0055_remove_default_feed_kinds")]
+    after = [("core", "0056_page_updated_at")]
+
+    def test_existing_pages_do_not_count_as_just_updated(self):
+        executor = MigrationExecutor(connection)
+        self.addCleanup(lambda: MigrationExecutor(connection).migrate(executor.loader.graph.leaf_nodes()))
+        executor.migrate(self.before)
+        OldPage = executor.loader.project_state(self.before).apps.get_model("core", "Page")
+        published_on = timezone.now() - timedelta(days=30)
+        OldPage.objects.create(title="Now", slug="now", content="", published_on=published_on)
+
+        MigrationExecutor(connection).migrate(self.after)
+
+        page = Page.objects.get(slug="now")
+        self.assertIsNone(page.updated_at)
+        self.assertEqual(page.updated, published_on)
+
+
 class HomeFeedMigrationTests(TransactionTestCase):
     before = [("core", "0048_siteconfiguration_home_feed")]
     after = [("core", "0049_copy_home_feed_theme_settings")]
