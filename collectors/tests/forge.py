@@ -80,7 +80,7 @@ class ForgeTestCase(TestCase):
     def use_api(self, **answers):
         """Answer API calls from ``answers``; anything else is a 404."""
         client = FakeClient(**answers)
-        for module in ("commits",):
+        for module in ("commits", "releases"):
             patcher = mock.patch(f"collectors.forge.{module}.client_for", return_value=client)
             patcher.start()
             self.addCleanup(patcher.stop)

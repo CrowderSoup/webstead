@@ -334,4 +334,7 @@ def queue_webmentions_for_post(post: Post, source_url: str) -> None:
         Post.objects.filter(pk=post.pk, went_live_at__isnull=True).update(went_live_at=now)
         post.went_live_at = now
 
+    # Collected posts repeat something published elsewhere; they notify nobody.
+    if post.source != Post.MANUAL:
+        return
     dispatch_webmentions.delay(post.id, source_url)

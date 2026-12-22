@@ -1,10 +1,12 @@
 import logging
+from datetime import datetime
 
 from celery import shared_task
 from django.db import close_old_connections
 
 from .forge.api import ForgeAPIError
 from .forge.commits import collect_push
+from .forge.releases import collect_release_event, record_tag, remove_tag
 from .forge.repos import collectable_project
 from .models import CollectorState
 
@@ -23,9 +25,10 @@ def collect_forge_event(self, event: dict) -> None:
             project = collectable_project(event["forge"], event["repo"])
             if project is None:
                 return
-            push = event.get("push")
-            if push and push["after"] and push["ref"] == f"refs/heads/{project.default_branch}":
-                collect_push(project, push)
+            if event.get("push"):
+                _handle_push(project, event)
+            elif event.get("release"):
+                collect_release_event(project, event)
     except ForgeAPIError as exc:
         if exc.retriable and self.request.retries < self.max_retries:
             raise self.retry(exc=exc, countdown=60 * 4**self.request.retries)
@@ -33,3 +36,16 @@ def collect_forge_event(self, event: dict) -> None:
         logger.warning("collect_forge_event: %s", exc)
     finally:
         close_old_connections()
+
+
+def _handle_push(project, event):
+    push = event["push"]
+    if push["ref"].startswith("refs/tags/"):
+        tag = push["ref"].removeprefix("refs/tags/")
+        if not push["after"]:
+            remove_tag(project, tag)
+        elif push["head"]:
+            date = datetime.fromisoformat(push["head"]["authored_at"])
+            record_tag(project, tag, push["head"]["sha"], date, event["repo"]["url"])
+    elif push["after"] and push["ref"] == f"refs/heads/{project.default_branch}":
+        collect_push(project, push)

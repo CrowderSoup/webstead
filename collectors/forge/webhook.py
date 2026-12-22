@@ -12,7 +12,8 @@ from django.conf import settings
 from projects.models import Project
 
 from ..text import clean_text
-from .api import SHA, commit_data, repo_data
+from .api import SHA, commit_data, release_data, repo_data
+from .releases import GONE_ACTIONS
 
 
 def forge_of(headers) -> str:
@@ -49,6 +50,9 @@ def reduce_event(forge, name, payload: dict) -> dict | None:
     event = {"forge": str(forge), "repo": repo_data(repo)}
     if name == "push":
         event["push"] = _push(payload)
+    elif name == "release" and isinstance(payload.get("release"), dict):
+        event["release"] = release_data(payload["release"])
+        event["gone"] = payload.get("action") in GONE_ACTIONS
     return event
 
 
@@ -62,6 +66,8 @@ def _push(payload) -> dict:
         "forced": payload.get("forced"),  # Forgejo leaves this out
         "total": total if isinstance(total, int) else None,
         "commits": list(filter(None, map(_commit, commits))),
+        # The commit a pushed tag points to.
+        "head": _commit(payload["head_commit"]) if isinstance(payload.get("head_commit"), dict) else None,
     }
 
 
