@@ -102,13 +102,9 @@ class RequestErrorLog(models.Model):
         return f"{self.source} {self.method} {self.path} -> {self.status_code}"
 
 
-class ThemeInstallManager(models.Manager):
-    def expected_slugs(self) -> list[str]:
-        """Return the ordered list of slugs this site expects to exist."""
-        return list(self.get_queryset().order_by("slug").values_list("slug", flat=True))
-
-
 class ThemeInstall(models.Model):
+    """Themes installed before core.theme_store. Only theme_import reads it; drop it after the cutover."""
+
     SOURCE_UPLOAD = "upload"
     SOURCE_GIT = "git"
     SOURCE_STORAGE = "storage"
@@ -139,32 +135,11 @@ class ThemeInstall(models.Model):
     last_sync_status = models.CharField(max_length=16, choices=STATUS_CHOICES, blank=True, default="")
     last_sync_error = models.CharField(max_length=500, blank=True, default="")
 
-    objects = ThemeInstallManager()
-
     class Meta:
         ordering = ("slug",)
 
     def __str__(self) -> str:
         return self.slug
-
-    def safe_source_url(self) -> str:
-        if not self.source_url:
-            return ""
-        try:
-            from urllib.parse import urlsplit, urlunsplit
-        except ImportError:
-            return self.source_url
-        try:
-            parts = urlsplit(self.source_url)
-        except ValueError:
-            return self.source_url
-        netloc = parts.netloc
-        if "@" in netloc:
-            netloc = netloc.split("@", 1)[1]
-        return urlunsplit((parts.scheme, netloc, parts.path, "", ""))
-
-    def source_reference(self) -> str:
-        return self.source_ref or self.safe_source_url()
 
 
 class ThemeQuerySet(models.QuerySet):

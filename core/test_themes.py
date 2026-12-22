@@ -21,7 +21,7 @@ from django.utils import timezone
 
 from . import theme_bundle, theme_runtime, theme_storage, theme_store
 from .management.commands.bootstrap_storage import _bucket_policy
-from .models import SiteConfiguration, Theme, ThemeInstall, ThemeRevision
+from .models import Menu, SiteConfiguration, Theme, ThemeInstall, ThemeRevision
 from .template_loaders import ThemeAwareCachedLoader
 from .test_utils import build_test_theme, install_test_theme, theme_files
 from .theme_preview import make_token, preview_path
@@ -805,7 +805,7 @@ class ThemeImportTests(ThemeStorageMixin, TestCase):
             "not_a_field": "ignored",
         }
         source = (
-            "{% for name, value in theme.settings.items %}{{ name }}={{ value }};{% endfor %}"
+            "{% for name, value in theme.settings.items|dictsort:0 %}{{ name }}={{ value }};{% endfor %}"
             "{{ theme.settings.accent|default:'none' }} {{ theme.settings.blank|default:'fallback' }}"
             "{% if theme.settings.cursor %}CURSOR{% endif %}[{{ theme.settings.unset }}]"
         )
@@ -918,10 +918,18 @@ class ThemeImportTests(ThemeStorageMixin, TestCase):
         self.assertEqual(calls[:4], ["migrate", "bootstrap_storage", "theme_import", "collectstatic"])
         self.assertNotIn("theme_import", calls[4:])
 
-    def test_the_settings_form_keeps_an_active_theme_that_was_not_imported(self):
+    def test_saving_site_settings_keeps_an_active_theme_that_was_not_imported(self):
         self.activate("ink")
         self.client.force_login(
             get_user_model().objects.create_user(username="staff", password="x", is_staff=True)
         )
 
-        self.assertContains(self.client.get("/admin/settings/"), "ink (not available)")
+        form = self.client.get("/admin/settings/").context["form"]
+        menu = Menu.objects.create(title="Main").pk
+        data = {name: value for name, value in form.initial.items() if value is not None}
+        data |= {"title": "Renamed", "main_menu": menu, "footer_menu": menu}
+        response = self.client.post("/admin/settings/", data)
+
+        self.assertEqual(response.status_code, 302, response.context and response.context["form"].errors)
+        config = SiteConfiguration.objects.get()
+        self.assertEqual((config.title, config.active_theme), ("Renamed", "ink"))

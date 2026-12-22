@@ -33,9 +33,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Add git (and ssh client if you need SSH URLs)
-RUN apk add --no-cache git
-
 # Install uv once, no pip cache left behind
 RUN pip install --no-cache-dir uv
 

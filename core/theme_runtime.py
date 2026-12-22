@@ -28,12 +28,8 @@ from django.core.exceptions import SuspiciousOperation
 from django.templatetags.static import static
 
 from . import theme_storage
-from .theme_bundle import TEMPLATES, is_template, path_issue
-from .themes import (
-    DEFAULT_THEME_SLUG,
-    THEMES_DIRNAME,
-    get_theme,
-)
+from .theme_bundle import META, TEMPLATES, is_template, path_issue
+from .themes import DEFAULT_THEME_SLUG
 
 logger = logging.getLogger(__name__)
 
@@ -148,22 +144,36 @@ def default_settings(metadata: dict) -> dict:
 
 
 def builtin_theme() -> RenderTheme:
-    definition = get_theme(DEFAULT_THEME_SLUG, base_dir=builtin_root())
+    root = f"themes/{DEFAULT_THEME_SLUG}/"
+    metadata = json.loads((builtin_root() / DEFAULT_THEME_SLUG / META).read_text())
     return RenderTheme(
-        slug=definition.slug,
-        label=definition.label,
-        metadata=definition.metadata,
-        static_prefix=definition.static_prefix,
-        template_prefix=definition.template_prefix,
+        slug=DEFAULT_THEME_SLUG,
+        label=_label(DEFAULT_THEME_SLUG, metadata),
+        metadata=metadata,
+        static_prefix=f"{root}static/",
+        template_prefix=f"{root}{TEMPLATES}",
         key="builtin",
-        settings=default_settings(definition.metadata),
-        widget_areas=definition.widget_areas,
+        settings=default_settings(metadata),
+        widget_areas=_widget_areas(metadata),
     )
+
+
+def _label(slug: str, metadata: dict) -> str:
+    return str(metadata.get("label") or metadata.get("name") or slug.replace("-", " ").title())
+
+
+def _widget_areas(metadata: dict) -> list[dict]:
+    areas = metadata.get("widget_areas")
+    return [
+        area
+        for area in (areas if isinstance(areas, list) else [])
+        if isinstance(area, dict) and area.get("slug") and area.get("label")
+    ]
 
 
 def builtin_root() -> Path:
     # Not THEMES_ROOT, which can point at a directory without the built-in theme.
-    return Path(settings.BASE_DIR) / THEMES_DIRNAME
+    return Path(settings.BASE_DIR) / "themes"
 
 
 def builtin_files() -> dict[str, bytes]:
@@ -338,11 +348,9 @@ def forget_templates(revision_id: int) -> None:
 def _render_theme(slug: str, revision, templates: Mapping[str, str]) -> RenderTheme:
     metadata = revision.metadata
     prefix = theme_storage.revision_prefix(revision.theme_id, revision.pk)
-    label = metadata.get("label") or metadata.get("name") or slug.replace("-", " ").title()
-    areas = metadata.get("widget_areas")
     return RenderTheme(
         slug=slug,
-        label=str(label),
+        label=_label(slug, metadata),
         metadata=metadata,
         static_prefix=f"{prefix}static/",
         template_prefix=f"{prefix}{TEMPLATES}",
@@ -352,9 +360,5 @@ def _render_theme(slug: str, revision, templates: Mapping[str, str]) -> RenderTh
             path.removeprefix("static/") for path in revision.files if path.startswith("static/")
         ),
         settings=default_settings(metadata),
-        widget_areas=[
-            area
-            for area in (areas if isinstance(areas, list) else [])
-            if isinstance(area, dict) and area.get("slug") and area.get("label")
-        ],
+        widget_areas=_widget_areas(metadata),
     )

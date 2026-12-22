@@ -3,7 +3,7 @@ import re
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, SuspiciousOperation
-from django.test import Client, RequestFactory, TestCase
+from django.test import Client, RequestFactory, SimpleTestCase, TestCase
 from django.test.signals import template_rendered
 from django.urls import get_resolver, reverse
 from django.utils import timezone
@@ -14,6 +14,7 @@ from indieauth.models import IndieAuthClient
 from . import theme_bundle, theme_store
 from .models import Page, SiteConfiguration
 from .theme_contract import EVERY_PAGE, PAGES, contract
+from .theme_validation import theme_metadata_issues
 from .views import server_error
 
 
@@ -124,3 +125,21 @@ class ThemeContractTests(TestCase):
             reverse(name)
         available = {*found["templates"]["in_the_site"], *found["templates"]["in_the_builtin_theme"]}
         self.assertLessEqual(set(PAGES), available)
+
+
+class ThemeJsonTests(SimpleTestCase):
+    def test_what_is_refused(self):
+        for metadata, code in (
+            ({"version": "1"}, "missing_label"),
+            ({"version": 2}, "invalid_version"),
+            ({"settings": ["bad"]}, "invalid_settings"),
+            ({"settings": {"fields": []}}, "invalid_settings_fields"),
+            ({"settings": {"fields": {"a": 1}}}, "invalid_settings_field"),
+            ({"settings": {"fields": {"a": {"type": "font"}}}}, "invalid_settings_field"),
+            ({"settings": {"fields": {"a": {"type": "select", "choices": "x"}}}}, "invalid_settings_field"),
+        ):
+            with self.subTest(metadata=metadata):
+                if code != "missing_label":
+                    metadata = {"label": "x"} | metadata
+                self.assertEqual([issue.code for issue in theme_metadata_issues(metadata)], [code])
+        self.assertEqual(theme_metadata_issues({"name": "x", "version": "1", "settings": {"fields": {"a": {}}}}), [])

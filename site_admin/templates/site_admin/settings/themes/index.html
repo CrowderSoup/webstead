@@ -42,7 +42,7 @@
                 <p class="mt-1 text-(--admin-muted)">Saved {{ row.draft.created_at|date:"M j, Y H:i" }}{% if row.draft.note %}: {{ row.draft.note }}{% endif %}</p>
                 {% if row.published %}
                   {% for verb, paths in row.changes %}
-                    <details class="mt-1"><summary>{{ paths|length }} file{{ paths|length|pluralize }} {{ verb }}</summary><ul class="ml-4 mt-1 font-mono text-xs">{% for path in paths %}<li>{{ path }}</li>{% endfor %}</ul></details>
+                    <details class="mt-1"><summary>{{ paths|length }} file{{ paths|length|pluralize }} {{ verb }}</summary><ul class="mt-1 font-mono text-xs">{% for path in paths %}<li>{{ path }}</li>{% endfor %}</ul></details>
                   {% empty %}
                     <p class="mt-1">Same files as the published revision.</p>
                   {% endfor %}

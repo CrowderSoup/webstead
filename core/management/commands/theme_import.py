@@ -11,21 +11,17 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Iterator
 from pathlib import Path
 
+from django.conf import settings
+from django.core.files.storage import Storage, default_storage
 from django.core.management.base import BaseCommand
 
 from core.models import SiteConfiguration, Theme, ThemeInstall
 from core.theme_bundle import MAX_FILE_BYTES, MAX_FILES, META
 from core.theme_store import ThemeStoreError, import_theme
-from core.themes import (
-    DEFAULT_THEME_SLUG,
-    _is_missing_storage_key_error,
-    _iter_storage_files,
-    get_theme_storage,
-    get_theme_storage_prefix,
-    get_themes_root,
-)
+from core.themes import DEFAULT_THEME_SLUG
 
 logger = logging.getLogger(__name__)
 FOLDERS = ("templates", "static")
@@ -118,9 +114,37 @@ def read_legacy_theme(slug: str) -> tuple[dict[str, bytes], list[str]]:
     return files, skipped
 
 
+def get_theme_storage() -> Storage:
+    """Where the old copies are, which isn't the ``themes`` storage of revisions."""
+    return default_storage
+
+
+def _iter_storage_files(storage: Storage, prefix: str) -> Iterator[str]:
+    """Yield all file keys (recursively) under the given prefix."""
+    dirs, files = storage.listdir(prefix)
+    for filename in files:
+        yield f"{prefix.rstrip('/')}/{filename}".lstrip("/")
+    for directory in dirs:
+        next_prefix = f"{prefix.rstrip('/')}/{directory}".rstrip("/") + "/"
+        yield from _iter_storage_files(storage, next_prefix)
+
+
+def _is_missing_storage_key_error(exc: Exception) -> bool:
+    """
+    Return True when an exception from storage represents a missing key/prefix.
+    Handles S3 ClientError NoSuchKey responses which don't raise FileNotFoundError.
+    """
+    response = getattr(exc, "response", None)
+    if isinstance(response, dict):
+        code = response.get("Error", {}).get("Code")
+        if code == "NoSuchKey":
+            return True
+    return "NoSuchKey" in str(exc)
+
+
 def _read_storage(slug: str) -> tuple[dict[str, bytes], list[str]]:
     storage = get_theme_storage()
-    prefix = f"{get_theme_storage_prefix().rstrip('/')}/{slug}/"
+    prefix = f"{settings.THEME_STORAGE_PREFIX.rstrip('/')}/{slug}/"
     try:
         folders, names = storage.listdir(prefix)
     except Exception as exc:
@@ -135,7 +159,7 @@ def _read_storage(slug: str) -> tuple[dict[str, bytes], list[str]]:
 
 
 def _read_disk(slug: str) -> tuple[dict[str, bytes], list[str]]:
-    root = get_themes_root() / slug
+    root = Path(settings.THEMES_ROOT) / slug
     paths = [root / META]
     for folder in FOLDERS:
         paths.extend(sorted((root / folder).rglob("*")))

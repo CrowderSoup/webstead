@@ -26,10 +26,9 @@ if not FIELD_ENCRYPTION_KEY:
         "Generate one with: python -c \"from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())\""
     )
 
-# Themes
-THEMES_ROOT = env("THEMES_ROOT", default=str(BASE_DIR / "themes"))
-THEME_STORAGE_PREFIX = env("THEME_STORAGE_PREFIX", default="themes")
-THEMES_STARTUP_UPLOAD_MISSING = env.bool("THEMES_STARTUP_UPLOAD_MISSING", default=False)
+# Where themes from before core.theme_store are. Only theme_import reads them.
+THEMES_ROOT = env("THEMES_ROOT", default="") or str(BASE_DIR / "themes")
+THEME_STORAGE_PREFIX = env("THEME_STORAGE_PREFIX", default="") or "themes"
 
 # ---------------------------------------------------------------------------
 # Hosts and security
@@ -460,8 +459,6 @@ LOGGING = {
 if RUNNING_TESTS:
     LOGGING["loggers"].update(
         {
-            "core.themes": {"handlers": [], "level": "ERROR", "propagate": False},
-            "core.theme_sync": {"handlers": [], "level": "ERROR", "propagate": False},
             # Suppress 5xx request logs (e.g. intentional 502 in preview tests)
             "django.request": {"handlers": [], "level": "CRITICAL", "propagate": False},
             # Suppress expected warning logs from websub/subscribe tests
