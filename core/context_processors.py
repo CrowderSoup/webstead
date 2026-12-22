@@ -8,7 +8,8 @@ from django.db.models import Q
 
 from .models import HCard, SiteConfiguration
 from .og import default_image_url
-from .themes import get_active_theme, resolve_theme_settings, get_posts_index_url, get_active_theme_widget_areas
+from .theme_runtime import get_active_theme
+from .themes import get_posts_index_url, resolve_theme_settings
 from blog.models import Comment
 from micropub.models import Webmention
 
@@ -76,28 +77,19 @@ def site_configuration(request):
 
 def theme(request):
     active_theme = get_active_theme()
-    settings_obj = SiteConfiguration.get_solo()
-    theme_settings = {}
-    theme_settings_schema = {}
-    if active_theme:
-        theme_settings_schema = active_theme.settings_schema
-        stored_settings = (
-            settings_obj.theme_settings.get(active_theme.slug, {})
-            if isinstance(settings_obj.theme_settings, dict)
-            else {}
-        )
-        theme_settings = resolve_theme_settings(theme_settings_schema, stored_settings)
+    stored = SiteConfiguration.get_solo().theme_settings
+    stored_settings = stored.get(active_theme.slug, {}) if isinstance(stored, dict) else {}
     return {
         "active_theme": active_theme,
         "theme": {
-            "slug": active_theme.slug if active_theme else "",
-            "label": active_theme.label if active_theme else "Default",
-            "metadata": active_theme.metadata if active_theme else {},
-            "settings": theme_settings,
-            "settings_schema": theme_settings_schema,
-            "template_prefix": active_theme.template_prefix if active_theme else "",
-            "static_prefix": active_theme.static_prefix if active_theme else "",
-            "widget_areas": active_theme.widget_areas if active_theme else [],
+            "slug": active_theme.slug,
+            "label": active_theme.label,
+            "metadata": active_theme.metadata,
+            "settings": resolve_theme_settings(active_theme.settings_schema, stored_settings),
+            "settings_schema": active_theme.settings_schema,
+            "template_prefix": active_theme.template_prefix,
+            "static_prefix": active_theme.static_prefix,
+            "widget_areas": active_theme.widget_areas,
         },
     }
 

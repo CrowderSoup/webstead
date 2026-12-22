@@ -1,43 +1,18 @@
 """Theme tools. Writes touch inactive themes only; activation is a dry run."""
 from __future__ import annotations
 
-import json
-import re
-import shutil
-import tempfile
-from pathlib import Path
-
-from django.utils import timezone
-from django.utils.text import slugify
-
-from core.models import SiteConfiguration, ThemeInstall
+from core import theme_store
+from core.models import SiteConfiguration, Theme, ThemeInstall
+from core.theme_bundle import decode_templates, library_issues, path_issue, suffix_issue
 from core.theme_preview import preview_path
-from core.theme_validation import validate_theme_dir
-from core.themes import (
-    DEFAULT_THEME_SLUG,
-    ThemeUploadError,
-    _validate_safe_path,
-    clear_template_caches,
-    discover_themes,
-    get_theme,
-    get_themes_root,
-    list_theme_files,
-    resolve_theme_settings,
-    save_theme_file,
-    upload_theme_to_storage,
-)
+from core.theme_runtime import RenderTheme, builtin_root, builtin_theme, revision_theme
+from core.themes import DEFAULT_THEME_SLUG, resolve_theme_settings
 
 from . import DESTRUCTIVE, READ_ONLY, ToolError, WRITE, check_confirm_token, make_confirm_token, tool
 
 MAX_FILES = 30
 MAX_FILE_BYTES = 200_000
 MAX_LISTED_FILES = 200
-ALLOWED_SUFFIXES = (".html", ".htm", ".txt", ".xml", ".md", ".css", ".js", ".json")
-ALLOWED_TEMPLATE_LIBRARIES = frozenset(
-    {"static", "i18n", "l10n", "tz", "humanize", "cache", "author", "widgets", "theme"}
-)
-_SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
-_LOAD_RE = re.compile(r"\{%\s*load\s+(.*?)\s*%\}", re.DOTALL)
 _SCAFFOLD_BASE = """<!doctype html>
 <html>
 <head><title>{% block title %}{{ settings.title }}{% endblock %}</title></head>
@@ -53,166 +28,73 @@ def _active_slug() -> str:
     return config.active_theme or DEFAULT_THEME_SLUG
 
 
-def _clean_slug(value) -> str:
-    if not isinstance(value, str) or not _SLUG_RE.fullmatch(value) or value != slugify(value):
-        raise ToolError("slug must be lowercase letters, numbers, and hyphens.")
-    if len(value) > 64:
-        raise ToolError("slug must be 64 characters or fewer.")
-    return value
+def _find(slug: str):
+    """(theme, revision, metadata) for a slug: its draft if it has one, or what is published.
+
+    The live theme always reads as published. The built-in theme has no rows.
+    """
+    if slug == DEFAULT_THEME_SLUG:
+        return None, None, builtin_theme()
+    theme = (
+        Theme.objects.installed()
+        .select_related("draft_revision", "published_revision")
+        .filter(slug=slug)
+        .first()
+    )
+    if theme is None:
+        raise ToolError(f"No theme named {slug}. list_themes shows what is installed.")
+    if slug == _active_slug():
+        revision = theme.published_revision or theme.draft_revision
+    else:
+        revision = theme.draft_revision or theme.published_revision
+    return theme, revision, revision_theme(slug, revision)
 
 
-def _clean_path(relative: str) -> str:
-    if not isinstance(relative, str) or not relative or relative.startswith(("/", "\\")) or "\\" in relative or "\x00" in relative:
-        raise ToolError(f"Unsafe theme path: {relative!r}.")
-    parts = relative.split("/")
-    if any(part in ("", ".", "..") for part in parts):
-        raise ToolError(f"Unsafe theme path: {relative!r}.")
-    if len(relative) > 200:
-        raise ToolError(f"{relative} is too long.")
-    if Path(relative).suffix.lower() not in ALLOWED_SUFFIXES:
-        allowed = ", ".join(ALLOWED_SUFFIXES)
-        raise ToolError(f"{relative} must end in one of: {allowed}.")
-    return relative
-
-
-def _loaded_libraries(content: str) -> list[str]:
-    libraries = []
-    for match in _LOAD_RE.finditer(content):
-        body = " ".join(match.group(1).split())
-        parts = body.split()
-        if not parts:
-            raise ToolError("A {% load %} tag is empty.")
-        if "from" in parts:
-            index = parts.index("from")
-            if index == len(parts) - 1:
-                raise ToolError("A {% load %} tag is missing its library.")
-            libraries.append(parts[index + 1])
-        else:
-            libraries.extend(parts)
-    return libraries
-
-
-def _check_template_libraries(files: dict[str, str]) -> None:
-    for path, content in files.items():
-        if Path(path).suffix.lower() not in {".html", ".htm"}:
-            continue
-        blocked = sorted(set(_loaded_libraries(content)) - ALLOWED_TEMPLATE_LIBRARIES)
-        if blocked:
-            names = ", ".join(blocked)
-            raise ToolError(
-                f"{path} loads {names}, which isn't allowed. "
-                "Use only static, i18n, l10n, tz, humanize, cache, author, widgets, or theme."
-            )
-
-
-def _check_files(files) -> dict[str, str]:
+def _check_files(files) -> dict[str, bytes]:
     if not isinstance(files, dict) or not files:
         raise ToolError("files must be an object of path to text, with at least one file.")
     if len(files) > MAX_FILES:
         raise ToolError(f"Write at most {MAX_FILES} files at a time.")
     cleaned = {}
     for path, content in files.items():
-        relative = _clean_path(path)
+        issue = path_issue(path) or suffix_issue(path)
+        if issue:
+            raise ToolError(issue.message)
         if not isinstance(content, str):
-            raise ToolError(f"{relative} must be text.")
-        if len(content.encode()) > MAX_FILE_BYTES:
-            raise ToolError(f"{relative} is larger than {MAX_FILE_BYTES} bytes.")
-        cleaned[relative] = content
-    _check_template_libraries(cleaned)
+            raise ToolError(f"{path} must be text.")
+        cleaned[path] = content.encode()
+        if len(cleaned[path]) > MAX_FILE_BYTES:
+            raise ToolError(f"{path} is larger than {MAX_FILE_BYTES} bytes.")
+    blocked = library_issues(decode_templates(cleaned)[0])
+    if blocked:
+        raise ToolError(" ".join(issue.message for issue in blocked))
     return cleaned
 
 
-def _issues(result) -> list[dict]:
-    return [
-        {"code": issue.code, "message": issue.message, "field": issue.field}
-        for issue in result.errors
-    ]
+def _preview_url(ctx, revision) -> str:
+    return ctx.absolute(preview_path(revision))
 
 
-def _issue_message(result) -> str:
-    return result.summary(detailed=True) or "The theme is invalid."
-
-
-def _require_inactive(slug: str):
-    if slug == _active_slug():
-        raise ToolError(f"{slug} is the active theme. Write tools only change inactive themes.")
-    install = ThemeInstall.objects.filter(slug=slug).first()
-    if install and install.source_type == ThemeInstall.SOURCE_GIT:
-        raise ToolError("This server does not install or update themes from git.")
-    theme = get_theme(slug)
-    if theme is None:
-        raise ToolError(f"No theme named {slug}. list_themes shows what is installed.")
-    return theme
-
-
-def _record_install(slug: str, version: str) -> None:
-    ThemeInstall.objects.update_or_create(
-        slug=slug,
-        defaults={
-            "source_type": ThemeInstall.SOURCE_UPLOAD,
-            "source_url": "",
-            "source_ref": "",
-            "version": version or "",
-            "checksum": "",
-            "last_synced_at": timezone.now(),
-            "last_sync_status": ThemeInstall.STATUS_SUCCESS,
-            "last_sync_error": "",
-        },
-    )
-
-
-def _preview_url(ctx, slug: str) -> str:
-    return ctx.absolute(preview_path(slug))
-
-
-def _validation_failure(slug: str, result) -> dict:
+def _validation_failure(slug: str, exc: theme_store.ThemeInvalid) -> dict:
     return {
-        "message": f"Nothing changed. {slug} would be invalid: {_issue_message(result)}",
+        "message": f"Nothing changed. {slug} would be invalid: {exc}",
         "slug": slug,
         "changed": False,
         "valid": False,
-        "issues": _issues(result),
+        "issues": [
+            {"code": issue.code, "message": issue.message, "field": issue.field} for issue in exc.issues
+        ],
     }
 
 
-def _write_validated(slug: str, files: dict[str, str]) -> dict | None:
-    """Apply files on a copy. Return a failure result, or None when the copy is valid."""
-    source = get_themes_root() / slug
-    temporary = Path(tempfile.mkdtemp())
-    try:
-        copy_root = temporary / slug
-        shutil.copytree(source, copy_root)
-        for relative, content in files.items():
-            target = _validate_safe_path(copy_root, copy_root / relative)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(content)
-        result = validate_theme_dir(copy_root, expected_slug=slug)
-        if not result.is_valid:
-            return _validation_failure(slug, result)
-        return None
-    finally:
-        shutil.rmtree(temporary, ignore_errors=True)
-
-
-def _theme_row(theme, *, active: str, files: bool = False) -> dict:
-    result = validate_theme_dir(theme.path, expected_slug=theme.slug)
-    row = {
+def _summary(theme: RenderTheme, *, active: str) -> dict:
+    return {
         "slug": theme.slug,
         "label": theme.label,
         "author": theme.author,
         "version": theme.version,
-        "description": theme.description,
         "active": theme.slug == active,
-        "valid": result.is_valid,
-        "issues": _issues(result),
-        "settings_schema": theme.settings_schema,
-        "widget_areas": theme.widget_areas,
     }
-    if files:
-        paths = list_theme_files(theme.slug)
-        row["files"] = paths[:MAX_LISTED_FILES]
-        row["files_truncated"] = len(paths) > MAX_LISTED_FILES
-    return row
 
 
 @tool(
@@ -225,16 +107,10 @@ def _theme_row(theme, *, active: str, files: bool = False) -> dict:
 )
 def list_themes(ctx, arguments):
     active = _active_slug()
-    rows = [
-        {
-            "slug": theme.slug,
-            "label": theme.label,
-            "author": theme.author,
-            "version": theme.version,
-            "active": theme.slug == active,
-        }
-        for theme in discover_themes()
-    ]
+    themes = Theme.objects.installed().select_related("draft_revision", "published_revision")
+    found = [builtin_theme()]
+    found += [revision_theme(theme.slug, theme.published_revision or theme.draft_revision) for theme in themes]
+    rows = [_summary(theme, active=active) for theme in found]
     return {
         "message": f"{len(rows)} theme(s). {active} is active.",
         "active_theme": active,
@@ -246,7 +122,7 @@ def list_themes(ctx, arguments):
     name="get_theme",
     title="Get a theme",
     description=(
-        "One theme's metadata, settings schema, and validation. "
+        "One theme's metadata and settings schema. "
         "Pass files=true to list paths. File contents stay on read_theme_file."
     ),
     input_schema={
@@ -262,17 +138,25 @@ def list_themes(ctx, arguments):
     annotations=READ_ONLY,
 )
 def get_theme_tool(ctx, arguments):
-    slug = _clean_slug(arguments["slug"])
-    theme = get_theme(slug)
-    if theme is None:
-        raise ToolError(f"No theme named {slug}. list_themes shows what is installed.")
-    row = _theme_row(theme, active=_active_slug(), files=bool(arguments.get("files")))
-    row["preview_url"] = _preview_url(ctx, slug)
-    state = "the live theme" if row["active"] else "inactive"
-    row["message"] = f"{slug} is {state}."
-    if not row["valid"]:
-        row["message"] += f" It is invalid: {_issue_message(validate_theme_dir(theme.path, expected_slug=slug))}."
+    slug = arguments["slug"]
+    _theme, revision, details = _find(slug)
+    row = _summary(details, active=_active_slug()) | {
+        "description": details.description,
+        "settings_schema": details.settings_schema,
+        "widget_areas": details.widget_areas,
+        "preview_url": _preview_url(ctx, revision),
+    }
+    if arguments.get("files"):
+        paths = sorted(revision.files) if revision else _builtin_files()
+        row["files"] = paths[:MAX_LISTED_FILES]
+        row["files_truncated"] = len(paths) > MAX_LISTED_FILES
+    row["message"] = f"{slug} is {'the live theme' if row['active'] else 'inactive'}."
     return row
+
+
+def _builtin_files() -> list[str]:
+    root = builtin_root() / DEFAULT_THEME_SLUG
+    return sorted(path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file())
 
 
 @tool(
@@ -295,21 +179,24 @@ def get_theme_tool(ctx, arguments):
     annotations=READ_ONLY,
 )
 def read_theme_file_tool(ctx, arguments):
-    slug = _clean_slug(arguments["slug"])
-    relative = _clean_path(arguments["path"])
-    theme = get_theme(slug)
-    if theme is None:
-        raise ToolError(f"No theme named {slug}. list_themes shows what is installed.")
+    slug = arguments["slug"]
+    relative = arguments["path"]
+    _theme, revision, _details = _find(slug)
+    if revision is None:
+        if relative not in _builtin_files():
+            raise ToolError(f"{relative} isn't in {slug}.")
+        body = (builtin_root() / slug / relative).read_bytes()
+    else:
+        if relative not in revision.files:
+            raise ToolError(f"{relative} isn't in {slug}.")
+        if revision.files[relative]["size"] > MAX_FILE_BYTES:
+            raise ToolError(f"{relative} is too large to read here.")
+        try:
+            body = theme_store.read_file(revision, relative)
+        except theme_store.ThemeStoreError as exc:
+            raise ToolError(str(exc)) from exc
     try:
-        target = _validate_safe_path(theme.path, theme.path / relative)
-    except ThemeUploadError as exc:
-        raise ToolError(str(exc)) from exc
-    if not target.is_file():
-        raise ToolError(f"{relative} isn't in {slug}.")
-    if target.stat().st_size > MAX_FILE_BYTES:
-        raise ToolError(f"{relative} is too large to read here.")
-    try:
-        content = target.read_text(encoding="utf-8")
+        content = body.decode()
     except UnicodeDecodeError as exc:
         raise ToolError(f"{relative} is not text.") from exc
     return {
@@ -325,7 +212,8 @@ def read_theme_file_tool(ctx, arguments):
     title="Write inactive theme files",
     description=(
         "Replace files on an inactive theme. Refuses the live theme, a git-installed theme, "
-        "an invalid result, and {% load %} of anything outside the site's libraries. "
+        "an invalid result (including a template that doesn't compile), and {% load %} of "
+        "anything outside the site's libraries. "
         "Returns a preview_url. Nothing goes live until activate_theme."
     ),
     input_schema={
@@ -341,33 +229,32 @@ def read_theme_file_tool(ctx, arguments):
     annotations=WRITE,
 )
 def write_theme_files(ctx, arguments):
-    slug = _clean_slug(arguments["slug"])
+    slug = arguments["slug"]
     files = _check_files(arguments["files"])
-    _require_inactive(slug)
-    failure = _write_validated(slug, files)
-    if failure:
-        return failure
+    if slug == _active_slug():
+        raise ToolError(f"{slug} is the active theme. Write tools only change inactive themes.")
+    if slug == DEFAULT_THEME_SLUG:
+        raise ToolError(f"{slug} is the built-in theme and can't be changed.")
+    if ThemeInstall.objects.filter(slug=slug, source_type=ThemeInstall.SOURCE_GIT).exists():
+        raise ToolError("This server does not install or update themes from git.")
+    theme, _revision, _details = _find(slug)
     try:
-        for relative, content in files.items():
-            save_theme_file(slug, relative, content)
-        upload_theme_to_storage(slug)
-    except ThemeUploadError as exc:
+        draft = theme_store.save_draft(theme, files)
+    except theme_store.ThemeInvalid as exc:
+        return _validation_failure(slug, exc)
+    except theme_store.ThemeStoreError as exc:
         raise ToolError(str(exc)) from exc
-    theme = get_theme(slug)
-    _record_install(slug, (theme.version if theme else "") or "")
-    clear_template_caches()
-    count = len(files)
+    preview = _preview_url(ctx, draft)
     return {
         "message": (
-            f"Updated {count} file(s) on inactive theme {slug}. It is not live. "
-            f"Preview: {_preview_url(ctx, slug)}"
+            f"Updated {len(files)} file(s) on inactive theme {slug}. It is not live. Preview: {preview}"
         ),
         "slug": slug,
         "changed": True,
         "valid": True,
         "issues": [],
         "files": sorted(files),
-        "preview_url": _preview_url(ctx, slug),
+        "preview_url": preview,
     }
 
 
@@ -392,78 +279,48 @@ def write_theme_files(ctx, arguments):
     annotations=WRITE,
 )
 def create_theme(ctx, arguments):
-    slug = _clean_slug(arguments["slug"])
-    if slug == _active_slug():
-        raise ToolError(f"{slug} is the active theme. Create uses a new slug.")
-    if get_theme(slug) is not None or (get_themes_root() / slug).exists():
-        raise ToolError(f"A theme named {slug} already exists.")
+    slug = arguments["slug"]
     label = " ".join(str(arguments["name"]).split())[:200]
     if not label:
         raise ToolError("name is required.")
     files = _check_files(arguments["files"]) if arguments.get("files") else {}
-    files.setdefault(
-        "theme.json",
-        json.dumps({"slug": slug, "label": label, "version": "0.1.0"}, indent=2) + "\n",
-    )
-    files.setdefault("templates/base.html", _SCAFFOLD_BASE)
-    files.setdefault("static/theme.css", "/* theme */\n")
-    _check_template_libraries(files)
-
-    temporary = Path(tempfile.mkdtemp())
+    files.setdefault("templates/base.html", _SCAFFOLD_BASE.encode())
+    files.setdefault("static/theme.css", b"/* theme */\n")
+    if slug == _active_slug():
+        raise ToolError(f"{slug} is the active theme. Create uses a new slug.")
     try:
-        theme_dir = temporary / slug
-        theme_dir.mkdir()
-        for relative, content in files.items():
-            target = _validate_safe_path(theme_dir, theme_dir / relative)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(content)
-        result = validate_theme_dir(theme_dir, expected_slug=slug)
-        if not result.is_valid:
-            return _validation_failure(slug, result)
-        shutil.copytree(theme_dir, get_themes_root() / slug)
-    except ThemeUploadError as exc:
+        theme = theme_store.create_theme(slug, label, files)
+    except theme_store.ThemeInvalid as exc:
+        return _validation_failure(slug, exc)
+    except theme_store.ThemeStoreError as exc:
         raise ToolError(str(exc)) from exc
-    finally:
-        shutil.rmtree(temporary, ignore_errors=True)
-
-    try:
-        upload_theme_to_storage(slug)
-    except ThemeUploadError as exc:
-        shutil.rmtree(get_themes_root() / slug, ignore_errors=True)
-        raise ToolError(str(exc)) from exc
-    theme = get_theme(slug)
-    _record_install(slug, (theme.version if theme else "") or "")
-    clear_template_caches()
+    preview = _preview_url(ctx, theme.draft_revision)
     return {
-        "message": (
-            f"Created inactive theme {slug} ({label}). It is not live. "
-            f"Preview: {_preview_url(ctx, slug)}"
-        ),
+        "message": f"Created inactive theme {slug} ({label}). It is not live. Preview: {preview}",
         "slug": slug,
         "label": label,
         "active": False,
         "valid": True,
         "issues": [],
-        "preview_url": _preview_url(ctx, slug),
+        "preview_url": preview,
     }
 
 
-def _activation_plan(slug: str) -> dict:
+def _activation_plan(theme: RenderTheme) -> dict:
     config = SiteConfiguration.get_solo()
     current = _active_slug()
     stored = config.theme_settings if isinstance(config.theme_settings, dict) else {}
     current_stored = stored.get(current, {})
     if not isinstance(current_stored, dict):
         current_stored = {}
-    theme = get_theme(slug)
-    incoming = stored.get(slug, {})
+    incoming = stored.get(theme.slug, {})
     if not isinstance(incoming, dict):
         incoming = {}
-    resolved = resolve_theme_settings(theme.settings_schema if theme else {}, incoming)
+    resolved = resolve_theme_settings(theme.settings_schema, incoming)
     return {
         "action": "activate",
         "from": current,
-        "to": slug,
+        "to": theme.slug,
         "settings_that_stop_applying": sorted(current_stored),
         "settings_that_will_apply": resolved,
     }
@@ -491,27 +348,19 @@ def _activation_plan(slug: str) -> dict:
     annotations=DESTRUCTIVE,
 )
 def activate_theme(ctx, arguments):
-    slug = _clean_slug(arguments["slug"])
-    install = ThemeInstall.objects.filter(slug=slug).first()
-    if install and install.source_type == ThemeInstall.SOURCE_GIT and get_theme(slug) is None:
-        raise ToolError("This server does not install themes from git.")
-    theme = get_theme(slug)
-    if theme is None:
-        raise ToolError(f"No theme named {slug}. list_themes shows what is installed.")
-    result = validate_theme_dir(theme.path, expected_slug=slug)
-    if not result.is_valid:
-        raise ToolError(f"{slug} isn't valid, so it can't be activated: {_issue_message(result)}")
+    slug = arguments["slug"]
+    theme, revision, details = _find(slug)
     current = _active_slug()
     if slug == current:
         return {"message": f"{slug} is already the active theme. Nothing changed.", "slug": slug, "active": True}
 
-    plan = _activation_plan(slug)
-    preview = _preview_url(ctx, slug)
+    plan = _activation_plan(details)
+    preview = _preview_url(ctx, revision)
     if not check_confirm_token(ctx, "activate_theme", arguments):
         stopped = ", ".join(plan["settings_that_stop_applying"]) or "none"
         return {
             "message": (
-                f"Nothing changed yet. This would make {theme.label} ({slug}) the live theme, "
+                f"Nothing changed yet. This would make {details.label} ({slug}) the live theme, "
                 f"replacing {current}. Saved settings that would stop applying: {stopped}. "
                 f"Preview it first: {preview}. To go ahead, call activate_theme again with confirm_token."
             ),
@@ -520,10 +369,14 @@ def activate_theme(ctx, arguments):
             "confirm_token": make_confirm_token(ctx, "activate_theme", arguments),
         }
 
+    if theme is not None and theme.draft_revision_id:
+        try:
+            theme_store.publish_draft(theme, expected_draft=revision.pk)
+        except theme_store.ThemeStoreError as exc:
+            raise ToolError(f"{slug} can't be activated: {exc}") from exc
     config = SiteConfiguration.get_solo()
     config.active_theme = slug
     config.save(update_fields=["active_theme"])
-    clear_template_caches()
     return {
         "message": (
             f"{slug} is now the live theme. {current}'s saved settings are still stored "

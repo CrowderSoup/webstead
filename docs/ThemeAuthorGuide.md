@@ -27,18 +27,15 @@ If something affects how data is fetched, stored, or processed, it does not belo
 
 ## Theme Directory Basics
 
-Every theme lives in its own directory under `themes/`:
+Every theme has this layout:
 
 ```
-themes/
-  └── my-theme/
-      ├── theme.json
-      ├── static/
-      └── templates/
+theme.json
+static/
+templates/
 ```
 
-- The directory name is the theme's **slug**
-- The theme is identified and discovered via `theme.json`
+- The theme's **slug** is set when it is created, and `theme.json` must not name another one
 - Templates and static assets are only used when the theme is active
 
 You can safely assume:
@@ -186,14 +183,13 @@ Provided by the `core.context_processors.site_configuration` context processor:
 
 Provided by the `core.context_processors.theme` context processor:
 
-- `active_theme` — the active `ThemeDefinition` object, or `None`
+- `active_theme` — the active theme (`slug`, `label`, `metadata`, `widget_areas`, `static_prefix`)
 - `theme.slug` — the theme slug
 - `theme.label` — the human-friendly label
 - `theme.metadata` — all extra keys from `theme.json`
 - `theme.settings` — resolved settings dict with defaults applied
 - `theme.settings_schema` — raw settings schema from `theme.json`
-- `theme.template_prefix` — prefix for `{% include %}` paths
-- `theme.static_prefix` — prefix for static assets
+- `theme.static_prefix` — where the theme's static files are stored; use `{% theme_static %}` for URLs
 
 ### `SiteConfiguration` fields
 

@@ -52,23 +52,28 @@ def load_theme_metadata(meta_path: Path) -> tuple[dict, list[ThemeValidationIssu
         ]
 
     try:
-        with meta_path.open() as handle:
-            metadata = json.load(handle)
-    except json.JSONDecodeError:
-        return {}, [
-            ThemeValidationIssue(
-                code="invalid_meta",
-                field="theme.json",
-                message="theme.json is not valid JSON.",
-                hint="Ensure theme.json contains a valid JSON object.",
-            )
-        ]
-    except OSError as exc:
+        text = meta_path.read_text()
+    except (OSError, UnicodeDecodeError) as exc:
         return {}, [
             ThemeValidationIssue(
                 code="meta_unreadable",
                 field="theme.json",
                 message=f"theme.json could not be read: {exc}",
+            )
+        ]
+    return parse_theme_metadata(text)
+
+
+def parse_theme_metadata(text: str) -> tuple[dict, list[ThemeValidationIssue]]:
+    try:
+        metadata = json.loads(text)
+    except json.JSONDecodeError as exc:
+        return {}, [
+            ThemeValidationIssue(
+                code="invalid_meta",
+                field="theme.json",
+                message="theme.json is not valid JSON.",
+                hint=f"Ensure theme.json contains a valid JSON object. {exc}",
             )
         ]
 
@@ -93,19 +98,9 @@ def load_theme_metadata(meta_path: Path) -> tuple[dict, list[ThemeValidationIssu
     return metadata, []
 
 
-def validate_theme_dir(
-    theme_dir: Path,
-    *,
-    expected_slug: Optional[str] = None,
-    meta_filename: str = "theme.json",
-    require_static: bool = True,
-    require_directory_slug: bool = True,
-) -> ThemeValidationResult:
+def theme_metadata_issues(metadata: dict) -> list[ThemeValidationIssue]:
+    """Check a parsed theme.json, apart from its slug."""
     errors: list[ThemeValidationIssue] = []
-    meta_path = theme_dir / meta_filename
-    metadata, meta_errors = load_theme_metadata(meta_path)
-    errors.extend(meta_errors)
-
     label = (metadata.get("label") or metadata.get("name")) if metadata else None
     if metadata and not label:
         errors.append(
@@ -115,44 +110,6 @@ def validate_theme_dir(
                 message="theme.json must include a 'label' or 'name'.",
             )
         )
-
-    metadata_slug = metadata.get("slug") if metadata else None
-    slug = slugify(metadata_slug) if metadata_slug else ""
-    if metadata_slug is not None and not slug:
-        errors.append(
-            ThemeValidationIssue(
-                code="invalid_slug",
-                field="slug",
-                message="theme.json must include a slug that slugifies to a value.",
-            )
-        )
-    if not slug:
-        if expected_slug:
-            slug = slugify(expected_slug)
-        else:
-            slug = slugify(theme_dir.name)
-    dir_slug = slugify(theme_dir.name)
-    if require_directory_slug and metadata_slug and dir_slug and slug != dir_slug:
-        errors.append(
-            ThemeValidationIssue(
-                code="slug_mismatch_directory",
-                field="slug",
-                message=f"Theme slug '{slug}' does not match directory name '{dir_slug}'.",
-                hint="Rename the directory or update the slug in theme.json.",
-            )
-        )
-
-    if expected_slug:
-        expected = slugify(expected_slug)
-        if metadata_slug and slug != expected:
-            errors.append(
-                ThemeValidationIssue(
-                    code="slug_mismatch_expected",
-                    field="slug",
-                    message=f"Theme slug '{slug}' does not match expected slug '{expected}'.",
-                )
-            )
-        slug = expected
 
     version = metadata.get("version") if metadata else None
     if version is not None and not isinstance(version, str):
@@ -213,6 +170,61 @@ def validate_theme_dir(
                                 message="Theme setting choices must be a list when provided.",
                             )
                         )
+
+    return errors
+
+
+def validate_theme_dir(
+    theme_dir: Path,
+    *,
+    expected_slug: Optional[str] = None,
+    meta_filename: str = "theme.json",
+    require_static: bool = True,
+    require_directory_slug: bool = True,
+) -> ThemeValidationResult:
+    errors: list[ThemeValidationIssue] = []
+    meta_path = theme_dir / meta_filename
+    metadata, meta_errors = load_theme_metadata(meta_path)
+    errors.extend(meta_errors)
+    errors.extend(theme_metadata_issues(metadata))
+
+    metadata_slug = metadata.get("slug") if metadata else None
+    slug = slugify(metadata_slug) if metadata_slug else ""
+    if metadata_slug is not None and not slug:
+        errors.append(
+            ThemeValidationIssue(
+                code="invalid_slug",
+                field="slug",
+                message="theme.json must include a slug that slugifies to a value.",
+            )
+        )
+    if not slug:
+        if expected_slug:
+            slug = slugify(expected_slug)
+        else:
+            slug = slugify(theme_dir.name)
+    dir_slug = slugify(theme_dir.name)
+    if require_directory_slug and metadata_slug and dir_slug and slug != dir_slug:
+        errors.append(
+            ThemeValidationIssue(
+                code="slug_mismatch_directory",
+                field="slug",
+                message=f"Theme slug '{slug}' does not match directory name '{dir_slug}'.",
+                hint="Rename the directory or update the slug in theme.json.",
+            )
+        )
+
+    if expected_slug:
+        expected = slugify(expected_slug)
+        if metadata_slug and slug != expected:
+            errors.append(
+                ThemeValidationIssue(
+                    code="slug_mismatch_expected",
+                    field="slug",
+                    message=f"Theme slug '{slug}' does not match expected slug '{expected}'.",
+                )
+            )
+        slug = expected
 
     templates_dir = theme_dir / "templates"
     if not templates_dir.exists() or not templates_dir.is_dir():

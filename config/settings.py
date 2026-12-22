@@ -2,7 +2,6 @@ from pathlib import Path
 import sys
 
 import environ
-from core.themes import get_theme_static_dirs
 
 # ---------------------------------------------------------------------------
 # Paths and environment
@@ -30,8 +29,6 @@ if not FIELD_ENCRYPTION_KEY:
 # Themes
 THEMES_ROOT = env("THEMES_ROOT", default=str(BASE_DIR / "themes"))
 THEME_STORAGE_PREFIX = env("THEME_STORAGE_PREFIX", default="themes")
-THEME_STARTUP_SYNC_ENABLED = env.bool("THEME_STARTUP_SYNC_ENABLED", default=True)
-THEMES_STARTUP_RECONCILE = env.bool("THEMES_STARTUP_RECONCILE", default=True)
 THEMES_STARTUP_UPLOAD_MISSING = env.bool("THEMES_STARTUP_UPLOAD_MISSING", default=False)
 
 # ---------------------------------------------------------------------------
@@ -144,7 +141,7 @@ MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "analytics.middleware.AnalyticsMiddleware",
-    "core.middleware.ThemePreviewMiddleware",
+    "core.middleware.ThemeMiddleware",
     "django.middleware.common.CommonMiddleware",
     "core.middleware.RedirectMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -356,6 +353,10 @@ if RUNNING_TESTS:
             "BACKEND": "django.core.files.storage.FileSystemStorage",
             "OPTIONS": {"location": MEDIA_ROOT},
         },
+        "themes": {
+            "BACKEND": "django.core.files.storage.FileSystemStorage",
+            "OPTIONS": {"location": MEDIA_ROOT},
+        },
         "staticfiles": {
             "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
         },
@@ -390,6 +391,11 @@ else:
             "BACKEND": "storages.backends.s3.S3Storage",
             "OPTIONS": _S3_OPTIONS,
         },
+        # Theme revisions: same bucket, but templates are private.
+        "themes": {
+            "BACKEND": "core.theme_storage.ThemeS3Storage",
+            "OPTIONS": _S3_OPTIONS,
+        },
     }
 
     if not DEBUG:
@@ -403,7 +409,14 @@ else:
 
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
-STATICFILES_DIRS = [BASE_DIR / "static", *get_theme_static_dirs(BASE_DIR)]
+STATICFILES_DIRS = [
+    BASE_DIR / "static",
+    # The built-in theme. Other themes' static files are part of their revisions.
+    (
+        "themes/webstead-default-2026/static",
+        BASE_DIR / "themes" / "webstead-default-2026" / "static",
+    ),
+]
 
 WHITENOISE_MAX_AGE = 31536000
 

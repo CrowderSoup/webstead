@@ -14,17 +14,15 @@ For Docker + GHCR deployment instructions (including automatic DB wait, bucket b
 
 ## Themes
 
-The blog supports drop-in themes discovered from the `themes/` directory. Each theme must contain a `theme.json` metadata file plus `templates/` and `static/` folders:
+A theme is a bundle of files: a `theme.json` metadata file plus `templates/` and `static/` folders:
 
 ```
-themes/
-  cool-theme/
-    theme.json
-    templates/
-      core/index.html
-      blog/post.html
-    static/
-      css/theme.css
+theme.json
+templates/
+  core/index.html
+  blog/post.html
+static/
+  css/theme.css
 ```
 
 `theme.json` can include `label`, `author`, `version`, and any extra metadata you want to surface. Example:
@@ -40,28 +38,21 @@ themes/
 
 How it works:
 
-- Themes are discovered at runtime; adding a new folder under `themes/` makes it show up in the **Site Configuration** admin dropdown immediately.
-- Selecting an active theme in admin clears template caches so overrides apply without restarting the app.
-- Templates first resolve from `themes/<slug>/templates/` (matching the same relative paths as the default templates) and automatically fall back to the built-in app templates when missing.
-- Static assets are collected from each theme under the `themes/<slug>/static/` prefix, so you can reference them with `{% static theme.static_prefix|add:"css/theme.css" %}`. Run `collectstatic` after adding new theme assets.
+- Themes live in object storage as immutable revisions, under `theme-revisions/<theme id>/<revision id>/`. Publishing a revision takes effect on the next request in every process, with no cache clearing or `collectstatic`.
+- Templates resolve from the active theme first (using the same relative paths as the default templates) and fall back to the built-in app templates when missing.
+- Reference static assets with `{% theme_static 'css/theme.css' %}`. Files under `static/` are public; templates and `theme.json` are private.
+- The built-in theme, `themes/webstead-default-2026`, stays on disk and is read-only. The site uses it when no theme is active, or when the active theme can't be read from storage.
 - The `theme` context processor exposes:
   - `theme.slug` / `theme.label`
-  - `theme.template_prefix` (e.g., `themes/cool-theme/templates/`) for `{% include theme.template_prefix|add:"blog/post.html" ignore missing %}`
-  - `theme.static_prefix` (e.g., `themes/cool-theme/static/`) for building asset URLs
   - `theme.metadata` for any extra fields defined in `theme.json`
 
-To create a new theme:
+Create and edit themes with the MCP theme tools (`create_theme`, `write_theme_files`, `activate_theme`). Each change is checked, including that every template compiles, and can be previewed before it goes live.
 
-1. Create `themes/<your-slug>/theme.json` with at least a `label`.
-2. Add any template overrides under `themes/<your-slug>/templates/` using the same paths as the default templates.
-3. Add theme assets under `themes/<your-slug>/static/` and reference them via `theme.static_prefix`.
-4. Choose the theme from **Core → Site Configuration** in the admin.
+### Themes from before revisions
 
-### Uploading themes
+`manage.py theme_import` runs at startup and imports the active theme, and every theme with an install record, from the old locations: `themes/<slug>/` in the bucket, or `themes/<slug>/` on disk. It never changes the old copies and skips themes it has already imported. Set `THEME_IMPORT=false` to skip it. `THEMES_ROOT` and `THEME_STORAGE_PREFIX` say where the old copies are.
 
-Uploaded themes are unpacked to the container and mirrored to the configured static bucket (MinIO locally, DigitalOcean Spaces in production). Upload a `.zip` that contains `theme.json`, `templates/`, and optionally `static/` from **Themes → Theme manager** in the Django admin. After uploading you can edit any text-based theme file (HTML, CSS, JS, JSON, etc.) from the same section; updates are saved back to the bucket.
-
-You can override where themes are stored on disk or in the bucket with `THEMES_ROOT` and `THEME_STORAGE_PREFIX` environment variables (defaults are `BASE_DIR/themes` and `themes/` respectively).
+The theme pages in the admin still edit those old copies, which no longer affect the site.
 
 ## Micropub and Webmention
 

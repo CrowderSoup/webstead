@@ -7,6 +7,8 @@ from botocore.exceptions import ClientError
 from django.conf import settings
 from django.core.management.base import BaseCommand
 
+from core.theme_storage import ROOT as THEME_REVISIONS
+
 
 def _env_bool(name: str, default: bool) -> bool:
     value = os.getenv(name)
@@ -16,6 +18,9 @@ def _env_bool(name: str, default: bool) -> bool:
 
 
 def _bucket_policy(bucket_name: str) -> dict:
+    """Public read for everything except theme sources, which only their ACL
+    would otherwise protect: a policy grant wins over a private ACL."""
+    revisions = f"arn:aws:s3:::{bucket_name}/{THEME_REVISIONS}"
     return {
         "Version": "2012-10-17",
         "Statement": [
@@ -24,7 +29,7 @@ def _bucket_policy(bucket_name: str) -> dict:
                 "Effect": "Allow",
                 "Principal": "*",
                 "Action": ["s3:GetObject"],
-                "Resource": [f"arn:aws:s3:::{bucket_name}/*"],
+                "NotResource": [f"{revisions}/*/templates/*", f"{revisions}/*/theme.json"],
             }
         ],
     }

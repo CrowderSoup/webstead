@@ -1,56 +1,56 @@
-"""Signed preview links that render one theme for a single request.
+"""Signed preview links that render one theme revision for a single request.
 
-The token is the theme slug, signed with ``TimestampSigner``. Middleware sets
-a request-scoped override that ``get_active_theme_slug()`` reads, so templates
-and theme static URLs resolve that theme without changing the live one.
+The token signs a theme and a revision, so it keeps showing exactly what was
+previewed. Once that revision is gone (each change to a draft replaces the
+revision), the link shows the live theme.
 """
 from __future__ import annotations
 
 import re
-from contextvars import ContextVar, Token
 from datetime import timedelta
 from urllib.parse import urlencode
 
 from django.core import signing
 from django.template.loader import render_to_string
 
+from .theme_runtime import RenderTheme, ThemeUnavailable, builtin_theme, load_revision
+
 PREVIEW_MAX_AGE = timedelta(days=7)
-_SALT = "core.theme-preview"
-_SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+_SALT = "core.theme-preview.revision"
+_BUILTIN = "builtin"
 _BODY_OPEN_RE = re.compile(rb"<body\b[^>]*>", re.IGNORECASE)
-_preview_slug: ContextVar[str | None] = ContextVar("theme_preview_slug", default=None)
 
 
-def make_token(slug: str) -> str:
-    return signing.TimestampSigner(salt=_SALT).sign(slug)
+def make_token(revision=None) -> str:
+    """Sign a ThemeRevision, or the built-in theme when there is none."""
+    value = f"{revision.theme_id}.{revision.pk}" if revision else _BUILTIN
+    return signing.TimestampSigner(salt=_SALT).sign(value)
 
 
-def token_slug(token: str, *, max_age: timedelta = PREVIEW_MAX_AGE) -> str | None:
-    if not token:
-        return None
+def preview_path(revision=None) -> str:
+    return f"/?{urlencode({'theme_preview': make_token(revision)})}"
+
+
+def theme_for_token(token: str, *, max_age: timedelta = PREVIEW_MAX_AGE) -> RenderTheme | None:
+    """The theme to preview, or None when the token is no good any more."""
+    from .models import ThemeRevision
+
     try:
-        slug = signing.TimestampSigner(salt=_SALT).unsign(token, max_age=max_age)
+        value = signing.TimestampSigner(salt=_SALT).unsign(token, max_age=max_age)
     except signing.BadSignature:
         return None
-    if not isinstance(slug, str) or not _SLUG_RE.fullmatch(slug):
+    if value == _BUILTIN:
+        return builtin_theme()
+    theme_id, revision_id = value.split(".")
+    revision = (
+        ThemeRevision.objects.select_related("theme").filter(pk=revision_id, theme_id=theme_id).first()
+    )
+    if revision is None:
         return None
-    return slug
-
-
-def preview_path(slug: str) -> str:
-    return f"/?{urlencode({'theme_preview': make_token(slug)})}"
-
-
-def current_preview_slug() -> str | None:
-    return _preview_slug.get()
-
-
-def set_preview_slug(slug: str) -> Token:
-    return _preview_slug.set(slug)
-
-
-def reset_preview_slug(token: Token) -> None:
-    _preview_slug.reset(token)
+    try:
+        return load_revision(revision)
+    except ThemeUnavailable:
+        return None
 
 
 def mark_preview_response(response, slug: str):
