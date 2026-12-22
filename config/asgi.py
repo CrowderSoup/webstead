@@ -1,9 +1,10 @@
 """One ASGI app for everything: Django, plus the MCP server at /mcp.
 
 /mcp goes to the MCP app (mcp_server/server.py, wrapped by
-mcp_server/asgi.py); every other path goes to Django, including the IndieAuth
+mcp_server/asgi.py), and /mcp/uploads/ to the app that receives theme files
+(mcp_server/uploads.py); every other path goes to Django, including the IndieAuth
 server that issues MCP tokens and the OAuth protected-resource metadata,
-which depends on the request's host. With MCP_ENABLED off, /mcp goes to
+which depends on the request's host. With MCP_ENABLED off, they go to
 Django too, which answers 404. Lifespan events go to the MCP app, which needs
 them to start its session manager; Django doesn't take them.
 
@@ -23,6 +24,7 @@ from django.conf import settings  # noqa: E402
 from mcp.server.transport_security import TransportSecuritySettings  # noqa: E402
 
 from mcp_server import asgi as mcp_edge  # noqa: E402
+from mcp_server import uploads  # noqa: E402
 from mcp_server.server import server  # noqa: E402
 
 MCP_PATHS = ("/mcp", "/mcp/")
@@ -51,14 +53,15 @@ def build(mcp_app):
         if scope["type"] == "lifespan":
             await mcp_app(scope, receive, send)
             return
-        if (
-            scope["type"] == "http"
-            and scope.get("path", "") in MCP_PATHS
-            and getattr(settings, "MCP_ENABLED", False)
-        ):
-            # The SDK routes on the exact path; send /mcp/ there too.
-            await edge({**scope, "path": "/mcp", "raw_path": b"/mcp"}, receive, send)
-            return
+        if scope["type"] == "http" and getattr(settings, "MCP_ENABLED", False):
+            path = scope.get("path", "")
+            if path in MCP_PATHS:
+                # The SDK routes on the exact path; send /mcp/ there too.
+                await edge({**scope, "path": "/mcp", "raw_path": b"/mcp"}, receive, send)
+                return
+            if path.startswith(uploads.PATH):
+                await uploads.app(scope, receive, send)
+                return
         await _serve_django(scope, receive, send)
 
     return application

@@ -329,6 +329,10 @@ CELERY_BEAT_SCHEDULE = {
         "task": "mcp_server.tasks.prune_mcp_request_logs",
         "schedule": 86400,  # daily; keeps the agent activity log to 90 days
     },
+    "delete-expired-theme-uploads": {
+        "task": "mcp_server.tasks.delete_expired_theme_uploads",
+        "schedule": 600,
+    },
     "purge-old-visits": {
         "task": "analytics.tasks.purge_old_visits",
         "schedule": 86400,  # daily; honors SiteConfiguration.analytics_retention_days
