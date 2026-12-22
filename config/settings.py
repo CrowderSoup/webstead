@@ -107,6 +107,7 @@ INSTALLED_APPS = [
     # Local apps
     "core.apps.CoreConfig",
     "blog.apps.BlogConfig",
+    "projects.apps.ProjectsConfig",
     "files.apps.FilesConfig",
     "micropub.apps.MicropubConfig",
     "indieauth.apps.IndieauthConfig",
