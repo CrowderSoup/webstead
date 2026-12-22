@@ -6,6 +6,8 @@ The rules, in one place:
   even permanently, is never imported again.
 - A thread by the owner becomes one post: replies to their own post within a
   day join it. A later one becomes its own post, so that it isn't missed.
+- The same post on both networks is one post here (see crossposts.py). The copy
+  only adds its link and its reactions.
 - Editing the title, text, tags or kind of a collected post here makes it the
   owner's: later edits and deletions on the network no longer change it.
 - A post deleted on the network within DELETE_WINDOW is (soft) deleted here
@@ -28,6 +30,7 @@ from core.canonical import build_canonical_url
 from core.models import SiteConfiguration
 from mastodon_integration.models import MastodonPost
 
+from .crossposts import find_original
 from .models import SocialPost
 from .remote import SocialError
 
@@ -38,6 +41,7 @@ MAX_REMOVALS = 5  # more than this at once looks like a fault, not a decision
 # Outcomes of looking at a post, besides the reasons in remote.py.
 IMPORTED = "imported as a post"
 JOINED = "joined to the thread it continues"
+MERGED = "same as a post from the other network"
 LINKED = "copy of a post on this blog, linked for its reactions"
 ALREADY = "already collected"
 COPY_GONE = "copy of a blog post that isn't here"
@@ -207,6 +211,8 @@ class Importer:
             return UNDER_COPY, None, None
         if parent and self.deleted_here(parent):
             return DELETED_HERE, SocialPost.THREAD, parent
+        if original := find_original(remote, self.planned.values()):
+            return MERGED, SocialPost.CROSSPOST, original
         if (
             parent
             and parent.role in SocialPost.PARTS
@@ -227,6 +233,7 @@ class Importer:
                 url=remote.url,
                 role=role,
                 post=other.post if other else None,
+                copy_of=other if role == SocialPost.CROSSPOST else None,
                 published_on=remote.published_on,
                 title=remote.title,
                 content=remote.content,
