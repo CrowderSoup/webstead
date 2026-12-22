@@ -39,3 +39,62 @@ jobs:
 
       - name: Run tests
         run: uv run python manage.py test --verbosity 2
+
+  test-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        # Match the production major version.
+        image: postgres:18
+        env:
+          POSTGRES_USER: webstead
+          POSTGRES_PASSWORD: webstead
+          POSTGRES_DB: webstead
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U webstead"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+          allow-prereleases: true
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v2
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      - name: Create test environment
+        run: |
+          cat <<'ENV' > .env
+          DEBUG=False
+          SECRET_KEY=test-secret-key
+          FIELD_ENCRYPTION_KEY=d2Vic3RlYWQtdGVzdC1maWVsZC1rZXktMTIzNDU2Nzg=
+          DB_ENGINE=django.db.backends.postgresql
+          TEST_DB_ENGINE=django.db.backends.postgresql
+          DB_NAME=webstead
+          DB_USER=webstead
+          DB_PASS=webstead
+          DB_HOST=127.0.0.1
+          DB_PORT=5432
+          AWS_ACCESS_KEY_ID=test
+          AWS_SECRET_ACCESS_KEY=test
+          AWS_STORAGE_BUCKET_NAME=test-bucket
+          AWS_S3_ENDPOINT_URL=http://localhost:9000
+          AWS_S3_REGION_NAME=us-east-1
+          ENV
+
+      - name: Check for missing migrations
+        run: uv run python manage.py makemigrations --check --dry-run
+
+      - name: Run tests
+        run: uv run python manage.py test --verbosity 2
