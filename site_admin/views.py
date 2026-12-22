@@ -18,7 +18,6 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.db import transaction
 from django.db.models import Avg, Count, Max, Q
-from django.db.models.functions import TruncDate
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.forms import inlineformset_factory
@@ -29,18 +28,22 @@ from blog import services as content_service
 from indieauth.tokens import mint_personal_token
 from blog.models import Comment, InvalidTransition, Post
 from blog.previews import preview_path
-from analytics.bot_detection import evaluate_user_agent_against_pattern, validate_bot_pattern
+from analytics.bot_detection import (
+    evaluate_user_agent_against_pattern,
+    mark_false_positive,
+    unmark_false_positive,
+)
 from analytics.models import (
     UserAgentBotRule,
     UserAgentFalsePositive,
     UserAgentIgnore,
     Visit,
 )
+from analytics.reports import InvalidDateRange, daily_counts, date_range
 
 from files.models import Attachment, File
 from files.gpx import GpxAnonymizeError, GpxAnonymizeOptions, anonymize_gpx
 from mcp_server.models import McpRequestLog
-from mcp_server.tasks import RETENTION_DAYS
 from mastodon_integration.models import MastodonAccount, MastodonSyndicationDefault
 from mastodon_integration.tasks import poll_mastodon_timeline, poll_mastodon_notifications
 from strava_integration.models import StravaAccount, StravaActivity
@@ -478,40 +481,6 @@ def _redact_token_hash(token_hash):
     return f"{prefix}...{suffix}"
 
 
-def _build_daily_counts(qs, start_date, end_date):
-    day_rows = (
-        qs.annotate(day=TruncDate("started_at"))
-        .values("day")
-        .annotate(count=Count("id"))
-    )
-    day_map = {row["day"]: row["count"] for row in day_rows}
-    labels = []
-    counts = []
-    current = start_date
-    while current <= end_date:
-        labels.append(current.strftime("%b %d"))
-        counts.append(day_map.get(current, 0))
-        current += timedelta(days=1)
-    return labels, counts
-
-
-def _build_daily_unique_sessions(qs, start_date, end_date):
-    day_rows = (
-        qs.annotate(day=TruncDate("started_at"))
-        .values("day")
-        .annotate(count=Count("session_key", distinct=True))
-    )
-    day_map = {row["day"]: row["count"] for row in day_rows}
-    labels = []
-    counts = []
-    current = start_date
-    while current <= end_date:
-        labels.append(current.strftime("%b %d"))
-        counts.append(day_map.get(current, 0))
-        current += timedelta(days=1)
-    return labels, counts
-
-
 def _redirect_path_suggestions():
     pages = Page.objects.values_list("slug", flat=True)
     posts = Post.objects.filter(deleted=False, published_on__isnull=False).values_list(
@@ -716,25 +685,25 @@ def interaction_bulk_action(request):
     return redirect(return_url)
 
 
-def _parse_analytics_date_range(request, default_days=30):
-    end_date = timezone.localdate()
-    start_date = end_date - timedelta(days=default_days - 1)
-    start_param = request.GET.get("start") or request.POST.get("start")
-    end_param = request.GET.get("end") or request.POST.get("end")
-    if start_param:
-        try:
-            start_date = date.fromisoformat(start_param)
-        except ValueError:
-            start_date = start_date
-    if end_param:
-        try:
-            end_date = date.fromisoformat(end_param)
-        except ValueError:
-            end_date = end_date
-    if end_date < start_date:
-        start_date, end_date = end_date, start_date
-    window_days = (end_date - start_date).days + 1
+def _parse_analytics_day(request, name):
+    value = request.GET.get(name) or request.POST.get(name)
+    if not value:
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def _parse_analytics_date_range(request):
+    start_date = _parse_analytics_day(request, "start")
+    end_date = _parse_analytics_day(request, "end")
     today = timezone.localdate()
+    try:
+        days = date_range(start_date, end_date)
+    except InvalidDateRange:
+        days = date_range(end_date or today, start_date)
+    start_date, end_date, window_days = days.since, days.until, days.days
     month_start = today.replace(day=1)
     presets = {
         "last_7": {
@@ -767,13 +736,7 @@ def analytics_dashboard(request):
         return guard
 
     start_date, end_date, window_days, presets = _parse_analytics_date_range(request)
-    qs = (
-        Visit.objects.filter(
-            started_at__date__gte=start_date, started_at__date__lte=end_date
-        )
-        .exclude(path__startswith="/admin")
-        .exclude(path__startswith="/analytics")
-    )
+    qs = Visit.objects.tracked().between(start_date, end_date)
     stats = qs.aggregate(
         total_page_views=Count("id"),
         unique_sessions=Count("session_key", distinct=True),
@@ -781,8 +744,12 @@ def analytics_dashboard(request):
         unique_ips=Count("ip_address", distinct=True),
         avg_duration=Avg("duration_seconds"),
     )
-    daily_labels, daily_views = _build_daily_counts(qs, start_date, end_date)
-    _, daily_sessions = _build_daily_unique_sessions(qs, start_date, end_date)
+    views_by_day = daily_counts(qs, start_date, end_date)
+    daily_labels = [day.strftime("%b %d") for day, _ in views_by_day]
+    daily_views = [count for _, count in views_by_day]
+    daily_sessions = [
+        count for _, count in daily_counts(qs, start_date, end_date, distinct="session_key")
+    ]
 
     top_paths = list(
         qs.values("path")
@@ -801,11 +768,7 @@ def analytics_dashboard(request):
         .annotate(count=Count("id"))
         .order_by("-count")[:10]
     )
-    ignored_user_agents = set(
-        UserAgentIgnore.objects.filter(
-            user_agent__in=[row["user_agent"] for row in top_user_agents]
-        ).values_list("user_agent", flat=True)
-    )
+    ignored_user_agents = UserAgentIgnore.ignored_among(row["user_agent"] for row in top_user_agents)
     countries = list(
         qs.exclude(country="")
         .values("country")
@@ -848,14 +811,7 @@ def analytics_user_agents(request):
 
     start_date, end_date, window_days, presets = _parse_analytics_date_range(request)
     query = (request.GET.get("q") or "").strip()
-    qs = (
-        Visit.objects.filter(
-            started_at__date__gte=start_date, started_at__date__lte=end_date
-        )
-        .exclude(path__startswith="/admin")
-        .exclude(path__startswith="/analytics")
-        .exclude(user_agent="")
-    )
+    qs = Visit.objects.tracked().between(start_date, end_date).exclude(user_agent="")
     if query:
         qs = qs.filter(user_agent__icontains=query)
 
@@ -864,11 +820,7 @@ def analytics_user_agents(request):
         .annotate(count=Count("id"), last_seen=Max("started_at"))
         .order_by("-count", "-last_seen")[:100]
     )
-    ignored_user_agents = set(
-        UserAgentIgnore.objects.filter(
-            user_agent__in=[row["user_agent"] for row in user_agents]
-        ).values_list("user_agent", flat=True)
-    )
+    ignored_user_agents = UserAgentIgnore.ignored_among(row["user_agent"] for row in user_agents)
 
     return render(
         request,
@@ -937,43 +889,30 @@ def analytics_bot_detection(request):
         elif action == "test_rule":
             form = UserAgentBotRuleForm(request.POST, instance=rule)
             test_user_agent = (request.POST.get("test_user_agent") or "").strip()
-            pattern = (request.POST.get("pattern") or "")
-            if not pattern.strip():
+            if not (request.POST.get("pattern") or "").strip():
                 messages.error(request, "Provide a regex pattern to test.")
             elif not test_user_agent:
                 messages.error(request, "Provide a user agent string to test.")
-            else:
-                try:
-                    validate_bot_pattern(pattern)
-                    test_result = evaluate_user_agent_against_pattern(
-                        pattern, test_user_agent
-                    )
-                except ValueError as exc:
-                    messages.error(request, f"Invalid regex: {exc}")
+            elif form.is_valid():
+                test_result = evaluate_user_agent_against_pattern(
+                    form.cleaned_data["pattern"], test_user_agent
+                )
         else:
             form = UserAgentBotRuleForm(instance=rule)
     else:
         form = UserAgentBotRuleForm(instance=rule)
 
     flagged_user_agents = list(
-        Visit.objects.filter(
-            started_at__date__gte=start_date,
-            started_at__date__lte=end_date,
-            is_suspected_bot=True,
-        )
-        .exclude(path__startswith="/admin")
-        .exclude(path__startswith="/analytics")
+        Visit.objects.tracked()
+        .between(start_date, end_date)
+        .filter(is_suspected_bot=True)
         .exclude(user_agent="")
         .values("user_agent")
         .annotate(count=Count("id"), last_seen=Max("started_at"))
         .order_by("-count", "-last_seen")[:100]
     )
     flagged_values = [row["user_agent"] for row in flagged_user_agents]
-    ignored_user_agents = set(
-        UserAgentIgnore.objects.filter(user_agent__in=flagged_values).values_list(
-            "user_agent", flat=True
-        )
-    )
+    ignored_user_agents = UserAgentIgnore.ignored_among(flagged_values)
     false_positive_user_agents = set(
         UserAgentFalsePositive.objects.filter(user_agent__in=flagged_values).values_list(
             "user_agent", flat=True
@@ -1011,12 +950,7 @@ def analytics_mark_false_positive_user_agent(request):
     if not user_agent:
         messages.error(request, "Provide a user agent to mark as false positive.")
     else:
-        _, created = UserAgentFalsePositive.objects.get_or_create(user_agent=user_agent)
-        Visit.objects.filter(user_agent=user_agent).update(
-            is_suspected_bot=False,
-            suspected_bot_pattern_version=None,
-        )
-        if created:
+        if mark_false_positive(user_agent):
             messages.success(request, "User agent marked as false positive.")
         else:
             messages.info(request, "User agent is already marked as false positive.")
@@ -1035,25 +969,10 @@ def analytics_unmark_false_positive_user_agent(request):
         messages.error(request, "Provide a user agent to remove from false positives.")
         return redirect("site_admin:analytics_bot_detection")
 
-    deleted, _ = UserAgentFalsePositive.objects.filter(user_agent=user_agent).delete()
-    if not deleted:
+    if not unmark_false_positive(user_agent):
         messages.info(request, "User agent was not marked as false positive.")
         return redirect("site_admin:analytics_bot_detection")
 
-    rule = UserAgentBotRule.get_current()
-    if (
-        rule.enabled
-        and rule.pattern
-        and not UserAgentIgnore.objects.filter(user_agent=user_agent).exists()
-    ):
-        try:
-            if evaluate_user_agent_against_pattern(rule.pattern, user_agent):
-                Visit.objects.filter(user_agent=user_agent).update(
-                    is_suspected_bot=True,
-                    suspected_bot_pattern_version=rule.version,
-                )
-        except Exception:
-            pass
     messages.success(request, "User agent removed from false positives.")
     return redirect("site_admin:analytics_bot_detection")
 
@@ -1068,11 +987,8 @@ def analytics_errors_by_user_agent(request):
     if status_class not in {"all", "4xx", "5xx"}:
         status_class = "all"
     qs = (
-        Visit.objects.filter(
-            started_at__date__gte=start_date, started_at__date__lte=end_date
-        )
-        .exclude(path__startswith="/admin")
-        .exclude(path__startswith="/analytics")
+        Visit.objects.tracked()
+        .between(start_date, end_date)
         .exclude(user_agent="")
         .filter(response_status_code__gte=400)
     )
@@ -1098,11 +1014,7 @@ def analytics_errors_by_user_agent(request):
     for ua, rows in status_map.items():
         rows.sort(key=lambda item: item["count"], reverse=True)
 
-    ignored_user_agents = set(
-        UserAgentIgnore.objects.filter(
-            user_agent__in=[row["user_agent"] for row in user_agent_counts]
-        ).values_list("user_agent", flat=True)
-    )
+    ignored_user_agents = UserAgentIgnore.ignored_among(row["user_agent"] for row in user_agent_counts)
 
     for row in user_agent_counts:
         row["status_list"] = status_map.get(row["user_agent"], [])
@@ -1132,13 +1044,11 @@ def analytics_ignore_user_agent(request):
     if not user_agent:
         messages.error(request, "Provide a user agent to ignore.")
     else:
-        _, created = UserAgentIgnore.objects.get_or_create(user_agent=user_agent)
-        UserAgentFalsePositive.objects.filter(user_agent=user_agent).delete()
+        created, deleted = UserAgentIgnore.ignore(user_agent)
         if created:
             messages.success(request, "User agent added to ignore list.")
         else:
             messages.info(request, "User agent is already ignored.")
-        deleted, _ = Visit.objects.filter(user_agent=user_agent).delete()
         if deleted:
             messages.success(
                 request,
@@ -1181,14 +1091,7 @@ def analytics_ignore_user_agents_bulk(request):
 
     user_agents = selected
     if ignore_all:
-        qs = (
-            Visit.objects.filter(
-                started_at__date__gte=start_date, started_at__date__lte=end_date
-            )
-            .exclude(path__startswith="/admin")
-            .exclude(path__startswith="/analytics")
-            .exclude(user_agent="")
-        )
+        qs = Visit.objects.tracked().between(start_date, end_date).exclude(user_agent="")
         if query:
             qs = qs.filter(user_agent__icontains=query)
         user_agents = list(
@@ -1201,11 +1104,8 @@ def analytics_ignore_user_agents_bulk(request):
         created_count = 0
         deleted_total = 0
         for user_agent in user_agents:
-            _, created = UserAgentIgnore.objects.get_or_create(user_agent=user_agent)
-            UserAgentFalsePositive.objects.filter(user_agent=user_agent).delete()
-            if created:
-                created_count += 1
-            deleted, _ = Visit.objects.filter(user_agent=user_agent).delete()
+            created, deleted = UserAgentIgnore.ignore(user_agent)
+            created_count += created
             deleted_total += deleted
 
         if created_count:
@@ -2081,7 +1981,7 @@ def mcp_activity_list(request):
         "status": status,
         "tool": tool,
         "statuses": McpRequestLog.STATUS_CHOICES,
-        "retention_days": RETENTION_DAYS,
+        "retention_days": McpRequestLog.RETENTION_DAYS,
     }
     if request.headers.get("HX-Request"):
         return render(request, "site_admin/settings/agent_activity/_list.html", context)
@@ -2101,7 +2001,7 @@ def mcp_activity_detail(request, log_id):
         {
             "log": log,
             "arguments_text": json.dumps(log.arguments or {}, indent=2, sort_keys=True),
-            "retention_days": RETENTION_DAYS,
+            "retention_days": McpRequestLog.RETENTION_DAYS,
         },
     )
 
