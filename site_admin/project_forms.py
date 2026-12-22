@@ -35,7 +35,6 @@ class ProjectForm(forms.ModelForm):
             "repo_name",
             "bench_blurb",
             "bench_target",
-            "vtodo_project_id",
         ]
         widgets = {
             "description": EasyMDETextarea(),
@@ -49,7 +48,7 @@ class ProjectForm(forms.ModelForm):
         ("Basics", ["name", "slug", "family", "status", "started_on", "stack_text", "runs_on", "live_url"]),
         ("Repository", ["repo_url", "default_branch", "forge", "repo_name"]),
         ("Display", ["color", "sort_order", "related_projects", "featured"]),
-        ("Bench", ["bench_blurb", "bench_target", "vtodo_project_id"]),
+        ("Bench", ["bench_blurb", "bench_target"]),
     ]
 
     def __init__(self, *args, **kwargs):

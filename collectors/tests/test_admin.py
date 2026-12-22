@@ -27,10 +27,10 @@ class CollectorPageTests(TestCase):
     def test_shows_runs_flags_and_the_bench_but_no_secrets(self):
         CollectorState.objects.create(name="mastodon", last_success_at=timezone.now())
         CollectorState.objects.create(name="github-webhook", last_error="<b>Down</b>", last_error_at=timezone.now())
-        project = Project.objects.create(name="App", is_public=True, is_on_bench=True, vtodo_project_id="1")
+        project = Project.objects.create(name="App", is_public=True, is_on_bench=True)
         HiddenRepo.objects.create(project=project)
         HiddenRepo.objects.create(project=Project.objects.create(name="Settled"))
-        BenchSnapshot.objects.create(project=project, vtodo_project_id="1", done=1, total=3, synced_at=timezone.now())
+        BenchSnapshot.objects.create(done=1, total=3, synced_at=timezone.now())
 
         response = self.client.get(self.url)
         for text in ("mastodon", "Working", "Failing", "&lt;b&gt;Down&lt;/b&gt;", "1 of 3 tasks done"):
