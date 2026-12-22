@@ -1,0 +1,1 @@
+{% if profile.kind == "other" %}{{ profile.value|cut:"https://"|cut:"http://"|cut:"www."|truncatechars:32 }}{% elif profile.kind == "x" %}X{% elif profile.kind == "bsky" %}Bluesky{% elif profile.kind == "mastodon" %}Mastodon{% else %}{{ profile.get_kind_display }}{% endif %}
