@@ -10,6 +10,7 @@ import json
 import posixpath
 from collections.abc import Iterable, Mapping
 
+from django.conf import settings
 from django.template import Origin, TemplateDoesNotExist, TemplateSyntaxError, engines
 from django.template.base import Lexer, Template, TokenType
 from django.template.engine import Engine
@@ -224,10 +225,7 @@ def _checking_engine() -> Engine:
         debug=True,
         libraries=site.libraries,
         builtins=site.builtins,
-        loaders=[
-            "django.template.loaders.filesystem.Loader",
-            "django.template.loaders.app_directories.Loader",
-        ],
+        loaders=settings.FALLBACK_TEMPLATE_LOADERS,
     )
 
 

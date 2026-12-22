@@ -477,6 +477,18 @@ class ThemeRenderingTests(ThemeStorageMixin, TestCase):
                 self.assertEqual(response.context["theme"]["slug"], "webstead-default-2026")
                 self.assertContains(response, "/static/themes/webstead-default-2026/static/css/theme.css")
 
+    def test_a_page_the_theme_leaves_out_comes_from_the_builtin_theme(self):
+        """Its consent screen, sign-in page and feed items have no copy among the app templates."""
+        from blog.models import Post
+
+        Post.objects.create(title="Hi", slug="hi", content="FEED-BODY", kind="note", published_on=timezone.now())
+        theme_store.save_draft(self.theme, {"templates/base.html": b"MINE {% block content %}{% endblock %}"})
+        theme_store.publish_draft(self.theme)
+
+        self.assertContains(self.client.get("/blog/feed/"), "FEED-BODY")
+        self.assertContains(self.client.get("/indieauth/login"), "MINE")
+        self.assertContains(self.client.get("/indieauth/authorize"), "MINE", status_code=400)
+
     def test_a_warm_request_reads_no_storage_and_resolves_the_theme_once(self):
         self.client.get("/")
         for forget in (lambda: None, theme_runtime.forget_loaded):
