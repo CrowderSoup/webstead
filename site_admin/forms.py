@@ -1228,29 +1228,6 @@ class IndieAuthClientForm(forms.ModelForm):
         return super().save(commit=commit)
 
 
-class PluginGitInstallForm(forms.Form):
-    FIELD_CLASS = "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)"
-
-    git_url = forms.URLField(
-        label="Git URL",
-        help_text="Public git repository URL containing a plugin.json file.",
-    )
-    slug = forms.SlugField(
-        label="Plugin slug",
-        help_text="Unique identifier for this plugin (used as directory name).",
-    )
-    ref = forms.CharField(
-        required=False,
-        label="Branch / tag / commit",
-        help_text="Leave blank to use the default branch.",
-    )
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        for field in self.fields.values():
-            field.widget.attrs.setdefault("class", self.FIELD_CLASS)
-
-
 class WidgetInstanceForm(forms.Form):
     FIELD_CLASS = "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)"
 
@@ -1263,9 +1240,8 @@ class WidgetInstanceForm(forms.Form):
         super().__init__(*args, **kwargs)
         self.instance = instance
 
-        # Populate widget type choices from registry
-        from core.plugins import registry
-        self.fields["widget_type"].choices = registry.widget_choices()
+        from widgets.widget_types import get_widget_type, widget_choices
+        self.fields["widget_type"].choices = widget_choices()
 
         # Populate area choices from active theme
         from core.themes import get_active_theme_widget_areas
@@ -1284,7 +1260,7 @@ class WidgetInstanceForm(forms.Form):
 
         self._config_field_keys = []
         if selected_type:
-            cls = registry.get_widget_type(selected_type)
+            cls = get_widget_type(selected_type)
             if cls:
                 schema_fields = (cls.config_schema or {}).get("fields", {})
                 for key, field_def in schema_fields.items():

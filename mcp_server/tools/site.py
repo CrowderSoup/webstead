@@ -133,7 +133,6 @@ def _theme_payload():
 
 def _integrations(config):
     from django.conf import settings
-    from core.plugins import registry
     from mastodon_integration.models import MastodonAccount
     from strava_integration.models import StravaAccount
 
@@ -149,7 +148,6 @@ def _integrations(config):
             "auto_post": bool(strava and strava.auto_post_enabled),
         },
         "akismet": bool(settings.AKISMET_API_KEY),
-        "plugins": sorted(plugin.name for plugin in registry.all_plugins()),
         "comments_enabled": config.comments_enabled,
     }
 

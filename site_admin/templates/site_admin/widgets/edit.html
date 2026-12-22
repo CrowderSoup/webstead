@@ -7,7 +7,7 @@
     {% include "site_admin/_section_subnav.html" with section="settings" %}
     <section class="flex flex-wrap items-center justify-between gap-4">
       <div>
-        <div class="text-xs font-semibold uppercase tracking-[0.24em] text-(--admin-muted)">Site settings &rsaquo; <a href="{% url 'site_admin:plugin_list' %}" class="hover:text-(--admin-ink)">Plugins</a> &rsaquo; <a href="{% url 'site_admin:widget_list' %}" class="hover:text-(--admin-ink)">Widgets</a></div>
+        <div class="text-xs font-semibold uppercase tracking-[0.24em] text-(--admin-muted)">Site settings &rsaquo; <a href="{% url 'site_admin:widget_list' %}" class="hover:text-(--admin-ink)">Widgets</a></div>
         <h1 class="text-2xl font-semibold">{% if widget %}Edit Widget{% else %}Add Widget{% endif %}</h1>
       </div>
       <a

@@ -1856,7 +1856,6 @@ class McpSiteToolTests(McpTestCase):
         self.assertIn("accent_color", site["theme"]["settings"])
         self.assertIn("mastodon", site["integrations"])
         self.assertIn("strava", site["integrations"])
-        self.assertIn("plugins", site["integrations"])
         self.assertFalse(site["integrations"]["strava"]["connected"])
         self.assertIn("title", site["settings"])
         self.assertIsNone(site["author_hcard"])
