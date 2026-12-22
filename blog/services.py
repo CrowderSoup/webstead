@@ -27,6 +27,7 @@ from django.utils.text import slugify
 from blog.models import Post, PostRevision, Tag
 from core.canonical import build_canonical_url
 from files.models import Attachment, File
+from projects.models import Project
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import AbstractBaseUser
@@ -39,6 +40,10 @@ DELETED = "deleted"
 GEO_URI_RE = re.compile(
     r"^geo:(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(?:,(-?\d+(?:\.\d+)?))?(?:;.*)?$"
 )
+
+
+# update_post's default for project: leave it alone (None clears it).
+UNCHANGED = object()
 
 
 class ContentError(ValueError):
@@ -244,6 +249,7 @@ def _snapshot(post: Post) -> dict:
     """Everything ``_restore`` needs to put the post back the way it is now."""
     snapshot = {field: getattr(post, field) for field in SNAPSHOT_FIELDS}
     snapshot["published_on"] = post.published_on.isoformat() if post.published_on else None
+    snapshot["project"] = post.project_id
     snapshot["tags"] = sorted(post.tags.values_list("tag", flat=True))
     snapshot["attachments"] = [
         {"asset_id": a.asset_id, "role": a.role, "sort_order": a.sort_order}
@@ -279,6 +285,8 @@ def _restore(post: Post, snapshot: dict) -> list[int]:
     """Put a snapshot back onto the post. Returns asset ids that no longer exist.
 
     Old snapshots can hold fields that have since been removed; those are ignored.
+    Ones from before posts had projects leave the project alone, and a project
+    that has since been deleted can't come back.
     """
     if Post.objects.exclude(pk=post.pk).filter(slug=snapshot["slug"]).exists():
         raise ContentError(f"another post now uses the slug {snapshot['slug']!r}")
@@ -286,6 +294,8 @@ def _restore(post: Post, snapshot: dict) -> list[int]:
     for field in SNAPSHOT_FIELDS:
         setattr(post, field, snapshot[field])
     post.published_on = parse_datetime(snapshot["published_on"]) if snapshot["published_on"] else None
+    if "project" in snapshot:
+        post.project = Project.objects.filter(pk=snapshot["project"]).first()
     post.save()
 
     post.tags.set([Tag.objects.get_or_create(tag=slug)[0] for slug in snapshot["tags"]])
@@ -365,6 +375,10 @@ def create_post(
     bookmark_of: str = "",
     mf2: dict | None = None,
     slug: str | None = None,
+    project: Project | None = None,
+    source: str = Post.MANUAL,
+    source_id: str = "",
+    source_url: str = "",
 ) -> Post:
     """Create a post. A draft unless ``status="published"``.
 
@@ -372,6 +386,10 @@ def create_post(
     ``photos`` are URLs (or {"url", "alt"} dicts) to download; ``photo_files``
     are uploaded files. ``slug`` is optional; blank or all-punctuation input
     leaves the usual title-and-timestamp slug.
+
+    ``source``, ``source_id``, and ``source_url`` are for collectors. A second
+    post with the same source and source_id raises IntegrityError, so a
+    collector that loses a race can treat that as "already collected".
     """
     if kind not in dict(Post.KIND_CHOICES):
         raise ContentError(f"kind must be one of: {', '.join(dict(Post.KIND_CHOICES))}")
@@ -394,6 +412,10 @@ def create_post(
             in_reply_to=in_reply_to or "",
             bookmark_of=bookmark_of or "",
             mf2=mf2 or {},
+            project=project,
+            source=source,
+            source_id=source_id,
+            source_url=source_url,
         )
         _set_author(actor, post)
         chosen = _requested_slug(post, slug)
@@ -409,13 +431,16 @@ def create_post(
     return post
 
 
-def update_post(actor: Actor, post: Post, *, replace=None, add=None, delete=None, photo_files=()) -> Post:
+def update_post(actor: Actor, post: Post, *, replace=None, add=None, delete=None, photo_files=(), project=UNCHANGED) -> Post:
     """Apply a Micropub-style update.
 
     ``replace`` and ``add`` map property names to lists of values; ``delete``
     maps them to values to remove (an empty list removes the property).
     Supported properties: content, name, category, location (check-ins only),
     photo, and post-status (replace only).
+
+    ``project`` is an argument, not a property, so that Micropub clients can't
+    set it or use it to find out which private projects exist.
     """
     replace = replace or {}
     add = add or {}
@@ -429,7 +454,10 @@ def update_post(actor: Actor, post: Post, *, replace=None, add=None, delete=None
         raise ContentError(f"post-status must be one of: {DRAFT}, {PUBLISHED}")
 
     with transaction.atomic():
-        _record(actor, post, PostRevision.UPDATE, _summarize_update(replace, add, delete))
+        changed = {**replace, "project": []} if project is not UNCHANGED else replace
+        _record(actor, post, PostRevision.UPDATE, _summarize_update(changed, add, delete))
+        if project is not UNCHANGED:
+            post.project = project
 
         if "content" in replace:
             new_content = _first(replace["content"])

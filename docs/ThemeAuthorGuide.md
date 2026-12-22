@@ -257,14 +257,18 @@ The single post template lives at `blog/post.html` and receives the following co
 Core fields:
 
 - `post.title`, `post.slug`, `post.content`
-- `post.kind` — one of `article`, `note`, `photo`, `activity`, `like`, `repost`, `reply`, `event`, `rsvp`, `checkin`, `bookmark`
+- `post.kind` — one of `article`, `note`, `photo`, `activity`, `like`, `repost`, `reply`, `event`, `rsvp`, `checkin`, `bookmark`, `release`, `digest`. End a switch on kind with an `{% else %}` that renders the title and body, so kinds added later still show
 - `post.published_on` — datetime, or `None` if draft
 - `post.deleted` — boolean
 - `post.like_of`, `post.repost_of`, `post.in_reply_to`, `post.bookmark_of` — URLs for interaction posts (empty string if not applicable)
 - `post.mf2` — microformats2 JSON payload dict (may be empty)
 
+- `post.source` — where the post came from: `manual`, `strava`, `forgejo`, `github`, `mastodon`, or `bluesky`
+- `post.source_url` — the original on that service (empty string for manual posts)
+
 Relations and helpers:
 
+- `post.public_project` — the project the post is about if that project is public, else `None`. Always use this one: `post.project` can be a private project, and a theme must never show it
 - `post.author` — user; may be `None`
 - `post.author.hcards` — prefetched; use for author display (access name via `{% author_hcard_name post.author %}`)
 - `post.tags` — many-to-many; use `post.tags.all` in templates
@@ -354,7 +358,7 @@ All OG values default gracefully in `base.html` via the `{% with %}` tag if not 
 - `og_image` — absolute image URL
 - `og_image_alt` — image alt text
 - `og_url` — canonical URL
-- `og_type` — `"article"` for articles, `"website"` for other post kinds
+- `og_type` — `"article"` for articles, releases, and digests, `"website"` for other post kinds
 
 ---
 
@@ -602,7 +606,7 @@ Before sharing or publishing a theme:
 - Test with no settings changed
 - Test with extreme setting values
 - Test missing content (no title, no author, no menu items)
-- Test all post kinds: article, note, photo, activity, like, reply, repost, event, rsvp, checkin, bookmark
+- Test all post kinds: article, note, photo, activity, like, reply, repost, event, rsvp, checkin, bookmark, release, digest
 - Test with comments enabled and disabled
 - Test with no site author configured
 - Switch between themes to confirm isolation

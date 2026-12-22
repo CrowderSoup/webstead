@@ -287,7 +287,7 @@ def _post_context(request, post, *, comment_form=None):
         "og_image": absolute_url(request, og_image),
         "og_image_alt": og_image_alt or post.title,
         "og_url": request.build_absolute_uri(post.get_absolute_url()),
-        "og_type": "article" if post.kind == Post.ARTICLE else "website",
+        "og_type": "article" if post.kind in (Post.ARTICLE, Post.RELEASE, Post.DIGEST) else "website",
     }
     context.update(_comment_context(request, post, comment_form=comment_form))
     return context
@@ -346,7 +346,7 @@ def build_posts_listing_context(request, *, include_og=True):
     has_active_filters = bool(requested_kinds or selected_tags)
 
     query_set = (
-        Post.objects.select_related("author")
+        Post.objects.select_related("author", "project")
         .prefetch_related("author__hcards", "tags")
         .live()
         .order_by("-published_on")
@@ -471,7 +471,7 @@ def suggest_tags_for_content(request):
 
 def post(request, slug):
     post = get_object_or_404(
-        Post.objects.select_related("author").prefetch_related(
+        Post.objects.select_related("author", "project").prefetch_related(
             "author__hcards",
             "tags",
             "attachments__asset",
@@ -491,7 +491,7 @@ def post(request, slug):
 @require_POST
 def comment_create(request, slug):
     post = get_object_or_404(
-        Post.objects.select_related("author").prefetch_related(
+        Post.objects.select_related("author", "project").prefetch_related(
             "author__hcards",
             "tags",
             "attachments__asset",

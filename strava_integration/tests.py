@@ -521,3 +521,30 @@ class AdminPageRenderTests(TestCase):
         )
         self.assertEqual(mock_delay.call_count, 2)
         mock_delay.assert_any_call("1001", skip_if_private=False)
+
+
+@patch("strava_integration.importer.client.list_activity_photos", return_value=[])
+@patch("strava_integration.importer.client.get_activity_streams", return_value={})
+@patch("strava_integration.importer.client.get_activity", return_value=_activity_payload())
+class PostSourceTests(TestCase):
+    def setUp(self):
+        self.account = _make_account()
+
+    def test_the_post_and_the_link_carry_the_same_id(self, *mocks):
+        post = import_activity(self.account, 1001)
+        self.assertEqual((post.source, post.source_id), (Post.STRAVA, post.strava_activity.strava_activity_id))
+        self.assertEqual(post.source_url, "https://www.strava.com/activities/1001")
+
+    def test_losing_a_race_on_the_post_imports_nothing(self, get_activity, *mocks):
+        def other_import_wins(*args):
+            Post.objects.create(title="Other", content="", source=Post.STRAVA, source_id="1001")
+            return _activity_payload()
+
+        get_activity.side_effect = other_import_wins
+        self.assertIsNone(import_activity(self.account, 1001))
+        self.assertEqual(Post.objects.count(), 1)
+
+    def test_deleting_the_post_for_good_frees_the_activity(self, *mocks):
+        import_activity(self.account, 1001).delete()
+        self.assertFalse(StravaActivity.objects.exists())
+        self.assertIsNotNone(import_activity(self.account, 1001))

@@ -1,12 +1,16 @@
 from django.contrib.auth import get_user_model
-from django.test import TestCase, RequestFactory
+from django.db import IntegrityError, connection, transaction
+from django.db.migrations.executor import MigrationExecutor
+from django.test import TestCase, RequestFactory, TransactionTestCase
 from django.test.utils import override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from . import services
 from .models import Comment, Post, Tag
 from core.models import SiteConfiguration
 from micropub.models import Webmention
+from projects.models import Project
 from .views import _interaction_payload
 import copy
 import json
@@ -1665,3 +1669,118 @@ class PublicDeletePostTests(TestCase):
         revision = post.revisions.get()
         self.assertEqual(revision.action, PostRevision.DELETE)
         self.assertEqual(revision.actor_user, staff)
+
+
+class PostSourceTests(TestCase):
+    def test_a_source_id_is_unique_within_its_source(self):
+        actor = services.Actor()
+        services.create_post(actor, kind=Post.RELEASE, name="v1", source=Post.GITHUB, source_id="1")
+        services.create_post(actor, kind=Post.RELEASE, name="v1", source=Post.FORGEJO, source_id="1")
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            services.create_post(actor, kind=Post.RELEASE, name="v1", source=Post.GITHUB, source_id="1")
+
+    def test_posts_people_write_have_no_source_id(self):
+        first = services.create_post(services.Actor(), kind=Post.NOTE, content="a")
+        second = services.create_post(services.Actor(), kind=Post.NOTE, content="b")
+        self.assertEqual([(p.source, p.source_id) for p in (first, second)], [(Post.MANUAL, "")] * 2)
+
+
+class ReleaseAndDigestKindTests(TestCase):
+    def test_they_render_with_their_title_and_body(self):
+        for kind, label in ((Post.RELEASE, "Release"), (Post.DIGEST, "Digest")):
+            with self.subTest(kind=kind):
+                post = Post.objects.create(kind=kind, content="**Changes**", published_on=timezone.now())
+                self.assertTrue(post.title.startswith(f"{label}: "))
+                response = self.client.get(post.get_absolute_url())
+                self.assertContains(response, post.title)
+                self.assertContains(response, "<strong>Changes</strong>")
+                self.assertEqual(response.context["og_type"], "article")
+                self.assertContains(self.client.get(reverse("posts"), {"kind": kind}, follow=True), post.title)
+                self.assertContains(self.client.get(reverse("posts_feed"), {"kind": kind}), post.title)
+
+
+class PostProjectTests(TestCase):
+    def setUp(self):
+        self.actor = services.Actor()
+        self.public = Project.objects.create(name="Shown", is_public=True)
+        self.secret = Project.objects.create(name="Skunkworks")
+        self.post = services.create_post(
+            self.actor, kind=Post.NOTE, content="Hi", status="published", project=self.public
+        )
+
+    def test_public_project_hides_a_private_project(self):
+        self.assertEqual(self.post.public_project, self.public)
+        services.update_post(self.actor, self.post, project=self.secret)
+        self.assertIsNone(self.post.public_project)
+
+    def test_revert_restores_the_project(self):
+        services.update_post(self.actor, self.post, project=self.secret)
+        services.update_post(self.actor, self.post, replace={"content": ["Bye"]})
+        self.assertEqual(self.post.project, self.secret)
+        self.assertEqual(self.post.revisions.all()[1].change_summary, "replace project")
+
+        services.revert_to(self.actor, self.post, self.post.revisions.all()[1])
+        self.post.refresh_from_db()
+        self.assertEqual(self.post.project, self.public)
+
+    def test_reverting_to_a_deleted_project_leaves_none(self):
+        services.update_post(self.actor, self.post, project=None)
+        revision = self.post.revisions.first()
+        self.public.delete()
+        services.revert_to(self.actor, self.post, revision)
+        self.post.refresh_from_db()
+        self.assertIsNone(self.post.project)
+
+    def test_a_snapshot_from_before_projects_still_restores(self):
+        services.update_post(self.actor, self.post, replace={"content": ["Bye"]})
+        revision = self.post.revisions.first()
+        del revision.snapshot["project"]
+        revision.save()
+        services.revert_to(self.actor, self.post, revision)
+        self.post.refresh_from_db()
+        self.assertEqual((self.post.content, self.post.project), ("Hi", self.public))
+
+    def test_a_private_project_is_not_named_in_public(self):
+        services.update_post(self.actor, self.post, project=self.secret)
+        for url in (self.post.get_absolute_url(), reverse("posts"), reverse("posts_feed"), reverse("sitemap"), "/"):
+            with self.subTest(url=url):
+                body = self.client.get(url, follow=True).content.decode().lower()
+                self.assertNotIn("skunkworks", body)
+
+    def test_micropub_can_neither_set_nor_probe_a_project(self):
+        from micropub.views import _build_properties_response
+
+        services.update_post(self.actor, self.post, replace={"project": ["skunkworks"]})
+        self.assertEqual(self.post.project, self.public)
+        self.assertNotIn("project", _build_properties_response(self.post))
+
+
+class StravaSourceMigrationTests(TransactionTestCase):
+    before = [("blog", "0022_post_project_source_and_kinds"), ("strava_integration", "0001_initial")]
+    after = [("blog", "0023_backfill_strava_source"), ("strava_integration", "0001_initial")]
+
+    def _migrate_to_latest(self):
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes())
+
+    def test_only_imported_posts_get_the_strava_source(self):
+        self.addCleanup(self._migrate_to_latest)
+        executor = MigrationExecutor(connection)
+        executor.migrate(self.before)
+        apps = executor.loader.project_state(self.before).apps
+        OldPost = apps.get_model("blog", "Post")
+        imported = OldPost.objects.create(title="Run", slug="run", kind="activity", content="")
+        by_hand = OldPost.objects.create(title="Hike", slug="hike", kind="activity", content="")
+        apps.get_model("strava_integration", "StravaActivity").objects.create(
+            post=imported, strava_activity_id="123"
+        )
+
+        MigrationExecutor(connection).migrate(self.after)
+
+        imported.refresh_from_db()
+        by_hand.refresh_from_db()
+        self.assertEqual(
+            (imported.source, imported.source_id, imported.source_url),
+            ("strava", "123", "https://www.strava.com/activities/123"),
+        )
+        self.assertEqual((by_hand.source, by_hand.source_id, by_hand.source_url), ("manual", "", ""))

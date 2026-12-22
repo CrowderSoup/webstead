@@ -38,7 +38,7 @@ class PostQuerySet(models.QuerySet):
 
 
 class Post(models.Model):
-    ARTICLE = "article"; NOTE = "note"; PHOTO = "photo"; ACTIVITY = "activity"; LIKE = "like"; REPOST = "repost"; REPLY = "reply"; EVENT = "event"; RSVP = "rsvp"; CHECKIN = "checkin"; BOOKMARK = "bookmark"
+    ARTICLE = "article"; NOTE = "note"; PHOTO = "photo"; ACTIVITY = "activity"; LIKE = "like"; REPOST = "repost"; REPLY = "reply"; EVENT = "event"; RSVP = "rsvp"; CHECKIN = "checkin"; BOOKMARK = "bookmark"; RELEASE = "release"; DIGEST = "digest"
     KIND_CHOICES = [
         (ARTICLE, "Article"),
         (NOTE, "Note"),
@@ -51,6 +51,18 @@ class Post(models.Model):
         (RSVP, "RSVP"),
         (CHECKIN, "Check-in"),
         (BOOKMARK, "Bookmark"),
+        (RELEASE, "Release"),
+        (DIGEST, "Digest"),
+    ]
+
+    MANUAL = "manual"; STRAVA = "strava"; FORGEJO = "forgejo"; GITHUB = "github"; MASTODON = "mastodon"; BLUESKY = "bluesky"
+    SOURCE_CHOICES = [
+        (MANUAL, "Manual"),
+        (STRAVA, "Strava"),
+        (FORGEJO, "Forgejo"),
+        (GITHUB, "GitHub"),
+        (MASTODON, "Mastodon"),
+        (BLUESKY, "Bluesky"),
     ]
 
     title = models.CharField(max_length=512)
@@ -67,6 +79,15 @@ class Post(models.Model):
     repost_of = models.URLField(blank=True)
     in_reply_to = models.URLField(blank=True)
     bookmark_of = models.URLField(blank=True)
+    # May be private: public templates must use public_project instead.
+    project = models.ForeignKey(
+        "projects.Project", null=True, blank=True, on_delete=models.SET_NULL, related_name="posts"
+    )
+    # Where a collected post came from. Set by collectors, never by people.
+    # db_default lets code from before these columns keep inserting mid-deploy.
+    source = models.CharField(max_length=16, choices=SOURCE_CHOICES, default=MANUAL, db_default=MANUAL, editable=False)
+    source_id = models.CharField(max_length=255, blank=True, default="", db_default="", editable=False)
+    source_url = models.URLField(max_length=2000, blank=True, default="", db_default="", editable=False)
     went_live_at = models.DateTimeField(
         null=True,
         blank=True,
@@ -90,19 +111,8 @@ class Post(models.Model):
             self.slug = self._unique_slug(f"{base}-{timestamp}")
 
         if not self.title:
-            base_titles = {
-                Post.NOTE: "Note",
-                Post.PHOTO: "Photo",
-                Post.ACTIVITY: "Activity",
-                Post.LIKE: "Like",
-                Post.REPOST: "Repost",
-                Post.REPLY: "Reply",
-                Post.EVENT: "Event",
-                Post.RSVP: "RSVP",
-                Post.CHECKIN: "Check-in",
-                Post.BOOKMARK: "Bookmark",
-            }
-            self.title = f"{base_titles.get(self.kind, 'Article')}: {timestamp}"
+            label = dict(self.KIND_CHOICES).get(self.kind, "Article")
+            self.title = f"{label}: {timestamp}"
 
         super().save(*args, **kwargs)
 
@@ -146,6 +156,11 @@ class Post(models.Model):
         )
 
     @property
+    def public_project(self):
+        """The post's project if the public may see it, else None."""
+        return self.project if self.project and self.project.is_public else None
+
+    @property
     def photo_attachments(self):
         return self.attachments.select_related("asset").filter(role="photo")
 
@@ -155,6 +170,13 @@ class Post(models.Model):
     
     class Meta:
         ordering = ['-published_on']
+        constraints = [
+            models.UniqueConstraint(
+                fields=["source", "source_id"],
+                condition=~models.Q(source_id=""),
+                name="blog_post_unique_source",
+            ),
+        ]
 
 
 class PostRevision(models.Model):
