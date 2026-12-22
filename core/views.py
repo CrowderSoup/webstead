@@ -8,17 +8,16 @@ from django.views.decorators.csrf import csrf_exempt
 
 from .models import Page, SiteConfiguration
 from .og import absolute_url, first_attachment_image_url, summarize_markdown
+from blog import placement
 from blog.models import Post, Tag
 from blog.views import build_posts_listing_context
 from core.themes import should_redirect_posts_index
 
 def index(request):
-    recent_blog_posts = (
-        Post.objects.live()
-        .filter(kind=Post.ARTICLE)
-        .order_by("-published_on")[:5]
-    )
     settings_obj = SiteConfiguration.get_solo()
+    recent_blog_posts = Post.objects.live().filter(kind=Post.ARTICLE).order_by("-published_on")[:5]
+    if Post.ARTICLE not in placement.visible_kinds(settings_obj.feed_placement):
+        recent_blog_posts = Post.objects.none()
     home_page = settings_obj.home_page if settings_obj.home_page_id else None
     feed_context = {}
     if settings_obj.home_feed_mode == SiteConfiguration.HOME_FEED_HOME:

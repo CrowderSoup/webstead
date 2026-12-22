@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import goal_views, views
+from . import goal_views, project_views, views
 
 app_name = "site_admin"
 
@@ -136,6 +136,11 @@ urlpatterns = [
     path("pages/new/", views.page_edit, name="page_create"),
     path("pages/<slug:slug>/delete/", views.page_delete, name="page_delete"),
     path("pages/<slug:slug>/", views.page_edit, name="page_edit"),
+    path("projects/", project_views.project_list, name="project_list"),
+    path("projects/new/", project_views.project_edit, name="project_create"),
+    path("projects/<slug:slug>/", project_views.project_edit, name="project_edit"),
+    path("projects/<slug:slug>/delete/", project_views.project_delete, name="project_delete"),
+    path("projects/<slug:slug>/bench/", project_views.project_bench, name="project_bench"),
     path("posts/upload-photo/", views.upload_post_photo, name="post_upload_photo"),
     path("posts/delete-photo/", views.delete_post_photo, name="post_delete_photo"),
     path("posts/nearby-places/", views.nearby_checkin_places, name="nearby_checkin_places"),

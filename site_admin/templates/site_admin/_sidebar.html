@@ -29,6 +29,7 @@
         <div class="px-3 text-[11px] font-semibold uppercase tracking-[0.24em] text-(--admin-muted)">Content</div>
         <a href="{% url 'site_admin:post_list' %}" class="site-admin-side-link {% nav_active 'posts' %}">Posts</a>
         <a href="{% url 'site_admin:page_list' %}" class="site-admin-side-link {% nav_active 'pages' %}">Pages</a>
+        <a href="{% url 'site_admin:project_list' %}" class="site-admin-side-link {% nav_active 'projects' %}">Projects</a>
         <a href="{% url 'site_admin:file_list' %}" class="site-admin-side-link {% nav_active 'files' %}">Files</a>
         <a href="{% url 'site_admin:goal_list' %}" class="site-admin-side-link {% nav_active 'goals' %}">Goals</a>
       </div>

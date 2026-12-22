@@ -295,8 +295,17 @@ def import_activity(account, strava_activity_id, *, skip_if_private=False):
             published_on=start_date,
             # imported activities send no webmentions; keep publish_due_posts away
             went_live_at=dj_timezone.now(),
+            source=Post.STRAVA,
+            source_id=strava_activity_id,
+            source_url=f"https://www.strava.com/activities/{strava_activity_id}",
         )
-        post.save()
+        try:
+            with transaction.atomic():
+                post.save()
+        except IntegrityError:
+            if Post.objects.filter(source=Post.STRAVA, source_id=strava_activity_id).exists():
+                return None  # lost a race with another import of the same activity
+            raise
 
         track_url = _attach_gpx(post, account, strava_activity_id, activity, start_date)
         mf2 = _build_mf2(activity, track_url)

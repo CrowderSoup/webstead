@@ -54,6 +54,9 @@ _NAV_SECTIONS = {
     "pages": {
         "page_list", "page_create", "page_edit", "page_delete",
     },
+    "projects": {
+        "project_list", "project_create", "project_edit",
+    },
     "files": {
         "file_list", "file_create", "file_edit", "file_delete",
     },

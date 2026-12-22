@@ -7,6 +7,7 @@ from django.utils.text import slugify
 
 from analytics.bot_detection import validate_bot_pattern
 from analytics.models import UserAgentBotRule
+from blog import placement
 from blog.models import Comment, Post, Tag
 from indieauth.models import IndieAuthClient
 from indieauth.tokens import PERSONAL_TOKEN_SCOPES
@@ -23,6 +24,7 @@ from core.models import (
 )
 from files.models import File
 from micropub.models import Webmention
+from projects.models import Project
 from core.theme_runtime import builtin_theme
 from core.widgets import EasyMDETextarea
 
@@ -178,6 +180,7 @@ class PostForm(forms.ModelForm):
             "repost_of",
             "in_reply_to",
             "bookmark_of",
+            "project",
         ]
         widgets = {
             "content": EasyMDETextarea(),
@@ -191,6 +194,18 @@ class PostForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         self.primary_kind_choices = self.PRIMARY_KIND_CHOICES
         self.more_kind_groups = self.MORE_KIND_GROUPS
+        project_kinds = [(Post.RELEASE, "Release"), (Post.DIGEST, "Digest")]
+        # Sites without projects see none of this.
+        has_projects = Project.objects.exists()
+        if has_projects:
+            self.fields["project"].empty_label = "No project"
+            self.fields["project"].label_from_instance = lambda project: (
+                project.name if project.is_public else f"{project.name} (private)"
+            )
+        else:
+            del self.fields["project"]
+        if has_projects or self.instance.kind in dict(project_kinds):
+            self.more_kind_groups = [*self.MORE_KIND_GROUPS, ("Projects", project_kinds)]
         if not self.instance.pk and not self.is_bound:
             self.initial["kind"] = Post.NOTE
         self.fields["title"].required = False
@@ -625,7 +640,6 @@ class SiteConfigurationForm(forms.ModelForm):
             "active_theme",
             "main_menu",
             "footer_menu",
-            "default_feed_kinds",
             "activity_units",
             "comments_enabled",
             "developer_tools_enabled",
@@ -650,6 +664,11 @@ class SiteConfigurationForm(forms.ModelForm):
             "-created_at"
         )
         self.fields["home_page"].queryset = Page.objects.order_by("title")
+        placements = placement.resolve(self.instance.feed_placement)
+        for kind, label in Post.KIND_CHOICES:
+            self.fields[f"placement_{kind}"] = forms.ChoiceField(
+                choices=placement.PLACEMENT_CHOICES, initial=placements[kind], required=False, label=label
+            )
         for field in self.fields.values():
             if isinstance(field.widget, forms.CheckboxInput):
                 field.widget.attrs.setdefault(
@@ -661,6 +680,23 @@ class SiteConfigurationForm(forms.ModelForm):
                     "class",
                     "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)",
                 )
+
+    @property
+    def placement_fields(self):
+        return [self[f"placement_{kind}"] for kind, _label in Post.KIND_CHOICES]
+
+    @property
+    def placement_help(self):
+        return SiteConfiguration._meta.get_field("feed_placement").help_text
+
+    def clean(self):
+        cleaned_data = super().clean()
+        # A kind the request leaves out keeps its placement.
+        chosen = {kind: cleaned_data.get(f"placement_{kind}") for kind, _label in Post.KIND_CHOICES}
+        self.instance.feed_placement = placement.merge(
+            self.instance.feed_placement, {kind: value for kind, value in chosen.items() if value}
+        )
+        return cleaned_data
 
 
 class ThemeUploadForm(forms.Form):

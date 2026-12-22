@@ -90,6 +90,10 @@ class StravaActivity(models.Model):
     The unique `strava_activity_id` is the idempotency guard that prevents
     the same activity from being imported twice, whether via the historical
     import page, the webhook, or the reconciliation safety net.
+
+    The post carries the same id as its source_id. The importer writes both in
+    one transaction and nothing edits either, so they always agree. Permanently
+    deleting the post deletes this row too, which frees the id for a new import.
     """
 
     post = models.OneToOneField(
