@@ -73,7 +73,8 @@ reply to, like, repost, or bookmark.
 ## Insights
 analytics groups visits by path, referrer, country, or day. Bots are left out
 unless you pass include_bots. The range is at most 90 days, and a future date
-is moved to today. Paths under /admin and /analytics are left out.
+is moved to today. Paths under /admin, /analytics, /mcp, and /strava/webhook
+are left out.
 strava_recent lists activities already imported and whether each has a post.
 Do not draft a second post for one that already has one.
 

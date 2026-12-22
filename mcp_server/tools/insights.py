@@ -59,8 +59,8 @@ def _groups(qs, group_by, since, until, limit):
         "Count visits, grouped by path, referrer, country, or day. Bots "
         "(is_suspected_bot) are excluded unless include_bots is true. The range "
         "defaults to the last 30 days, future dates move to today, and a range "
-        "longer than 90 days is clamped. Paths under /admin and /analytics are "
-        "left out, same as the admin dashboard. limit caps path, referrer, and "
+        "longer than 90 days is clamped. Paths under /admin, /analytics, /mcp, "
+        "and /strava/webhook are left out, same as the admin dashboard. limit caps path, referrer, and "
         "country groups (default 20); day returns every day in the range. "
         "Needs the analytics scope."
     ),
