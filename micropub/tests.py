@@ -1289,3 +1289,15 @@ class WebmentionStateMachineTests(TestCase):
             status=Webmention.PENDING, is_incoming=False,
         )
         self.assertEqual(list(Webmention.objects.awaiting_moderation()), [incoming])
+
+
+class DownloadPostPhotoTests(TestCase):
+    def test_a_photo_that_never_arrives_is_linked_in_the_post(self):
+        from micropub.tasks import download_post_photo
+
+        post = Post.objects.create(title="Photo", content="Hello")
+        with patch("micropub.views._download_and_attach_photo", return_value=False):
+            download_post_photo.apply(args=[post.id, "https://photos.example/a.jpg", "A cat"], retries=3)
+
+        post.refresh_from_db()
+        self.assertIn("![A cat](https://photos.example/a.jpg)", post.content)
