@@ -9,12 +9,14 @@ from django.utils import timezone as django_timezone
 from mastodon import MastodonNotFoundError
 
 from collectors.models import CollectorState
+from collectors.social.bluesky import BlueskyClient
 from collectors.social.collect import poll_posts, run_step
 from collectors.social.mastodon import MastodonClient
 from core.models import SiteConfiguration
 from mastodon_integration.models import MastodonAccount, MastodonApp
 
 HOST = "social.example"
+DID = "did:plc:alice"
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 20
 
 
@@ -61,6 +63,55 @@ class FakeMastodon:
         return self.statuses[str(id)]
 
 
+def at_uri(key, did=DID):
+    return f"at://{did}/app.bsky.feed.post/{key}"
+
+
+class FakeBluesky:
+    """Stands in for the public API."""
+
+    def __init__(self):
+        self.posts = {}
+        self.reposts = []
+        self.requests = []
+
+    def add(self, key, words="Hello", *, minutes_ago=0, did=DID, view=None, reply_to=None, root=None, **record):
+        when = (django_timezone.now() - timedelta(minutes=minutes_ago)).isoformat()
+        record = {"text": words, "createdAt": when, **record}
+        if reply_to:
+            record["reply"] = {"parent": {"uri": reply_to}, "root": {"uri": root or reply_to}}
+        post = {
+            "uri": at_uri(key, did),
+            "author": {"did": did, "handle": "alice.example" if did == DID else f"{did[-3:]}.example"},
+            "record": record,
+            "indexedAt": when,
+            "likeCount": 0,
+            "repostCount": 0,
+            "replyCount": 0,
+        }
+        if view:
+            post["embed"] = view
+        self.posts[post["uri"]] = post
+        return post
+
+    def __call__(self, method, params, wait=False):
+        method = method.rpartition(".")[2]
+        self.requests.append(method)
+        return getattr(self, method)(**params)
+
+    def resolveHandle(self, handle):
+        assert handle == "alice.example"
+        return {"did": DID}
+
+    def getAuthorFeed(self, actor, **params):
+        mine = [{"post": post} for post in self.posts.values() if post["author"]["did"] == actor]
+        items = sorted(self.reposts + mine, key=lambda i: (i.get("reason") or i["post"])["indexedAt"], reverse=True)
+        return {"feed": items}
+
+    def getPosts(self, uris):
+        return {"posts": [self.posts[uri] for uri in uris if uri in self.posts]}
+
+
 @override_settings(SITE_BASE_URL="https://blog.example", AKISMET_API_KEY="")
 class SocialTestCase(TestCase):
     def setUp(self):
@@ -86,6 +137,15 @@ class SocialTestCase(TestCase):
         self.mastodon = FakeMastodon()
         self.patch("collectors.social.mastodon.get_client", return_value=self.mastodon)
         self.start("mastodon", f"{HOST}/10")
+
+    def connect_bluesky(self):
+        self.enterContext(override_settings(BLUESKY_HANDLE="@Alice.example"))
+        self.bluesky = FakeBluesky()
+        self.patch("collectors.social.bluesky._get", self.bluesky)
+        self.start("bluesky", DID)
+
+    def poll_bluesky(self):
+        return self.poll(BlueskyClient)
 
     def start(self, network, account):
         """As if the collector had first run two days ago."""

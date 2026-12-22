@@ -57,6 +57,10 @@ TURNSTILE_SECRET_KEY = env("TURNSTILE_SECRET_KEY", default="")
 STRAVA_CLIENT_ID = env("STRAVA_CLIENT_ID", default="")
 STRAVA_CLIENT_SECRET = env("STRAVA_CLIENT_SECRET", default="")
 
+# Bluesky account whose public posts are collected (collectors/social). A handle
+# or a DID; empty turns it off.
+BLUESKY_HANDLE = "" if RUNNING_TESTS else env("BLUESKY_HANDLE", default="")
+
 # MCP server at /mcp (see mcp_server). Off unless enabled per site.
 MCP_ENABLED = env.bool("MCP_ENABLED", default=False)
 MCP_RATE_LIMIT = env.int("MCP_RATE_LIMIT", default=60)  # tool calls per minute per token

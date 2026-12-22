@@ -9,6 +9,7 @@ from django.utils import timezone
 
 from collectors.models import CollectorState
 
+from .bluesky import BlueskyClient
 from .images import fetch_pending
 from .mastodon import MastodonClient
 from .models import SocialPost
@@ -17,7 +18,7 @@ from .remote import SocialError
 
 logger = logging.getLogger(__name__)
 
-CLIENTS = [MastodonClient]
+CLIENTS = [MastodonClient, BlueskyClient]
 LOCK = "collectors.social.lock"
 LOCK_SECONDS = 15 * 60
 OVERLAP = timedelta(hours=1)  # looked at again, for posts that show up late
