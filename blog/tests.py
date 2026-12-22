@@ -395,6 +395,20 @@ class Mf2ParsingTests(TestCase):
 
 
 class Mf2NormalizationTests(TestCase):
+    def test_only_web_addresses_are_taken_from_other_sites(self):
+        for bad in ("javascript:alert(1)", " JavaScript:alert(1)", "data:text/html,x", "http://[bad", "https:"):
+            target = normalize_interaction_properties(
+                {
+                    "url": [bad],
+                    "content": ["Hi"],
+                    "author": [{"type": ["h-card"], "properties": {"name": ["Eve"], "url": [bad], "photo": [bad]}}],
+                },
+                target_url="https://example.com/post",
+            )
+            self.assertEqual(target["original_url"], "https://example.com/post")
+            self.assertEqual((target["author_name"], target["author_url"]), ("Eve", ""))
+            self.assertEqual(target["author_photo"], DEFAULT_AVATAR_URL)
+
     def test_normalize_sample_one(self):
         sample = json.loads(
             """
