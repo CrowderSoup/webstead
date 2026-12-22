@@ -274,6 +274,8 @@ class SiteConfiguration(SingletonModel):
         help_text="Default author for the site.",
     )
     active_theme = models.CharField(max_length=255, default="", blank=True)
+    # Deprecated: only theme_import reads this, to write each theme's saved values
+    # into its theme.json. Drop it after the cutover, with ThemeInstall.
     theme_settings = models.JSONField(default=dict, blank=True)
     robots_txt = models.TextField(default="", blank=True)
     main_menu = models.ForeignKey(Menu, null=True, on_delete=models.SET_NULL)

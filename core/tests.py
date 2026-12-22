@@ -44,7 +44,6 @@ from .themes import (
     ThemeUploadError,
     ingest_theme_archive,
     install_theme_from_git,
-    resolve_theme_settings,
     theme_storage_healthcheck,
     theme_exists_in_storage,
     update_theme_from_git,
@@ -893,19 +892,6 @@ class ThemeValidationTests(TestCase):
         result = validate_theme_dir(fixture_dir)
 
         self.assertTrue(result.is_valid)
-
-    def test_resolve_theme_settings_merges_defaults(self):
-        schema = {
-            "fields": {
-                "accent": {"type": "color", "default": "#111111"},
-                "layout": {"type": "string", "default": "wide"},
-            }
-        }
-        stored = {"layout": "narrow"}
-
-        resolved = resolve_theme_settings(schema, stored)
-
-        self.assertEqual(resolved, {"accent": "#111111", "layout": "narrow"})
 
 
 class ThemeTestHelperTests(TestCase):

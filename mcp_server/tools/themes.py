@@ -6,7 +6,7 @@ from core.models import SiteConfiguration, Theme, ThemeInstall
 from core.theme_bundle import decode_templates, library_issues, path_issue, suffix_issue
 from core.theme_preview import preview_path
 from core.theme_runtime import RenderTheme, builtin_root, builtin_theme, revision_theme
-from core.themes import DEFAULT_THEME_SLUG, resolve_theme_settings
+from core.themes import DEFAULT_THEME_SLUG
 
 from . import DESTRUCTIVE, READ_ONLY, ToolError, WRITE, check_confirm_token, make_confirm_token, tool
 
@@ -122,7 +122,7 @@ def list_themes(ctx, arguments):
     name="get_theme",
     title="Get a theme",
     description=(
-        "One theme's metadata and settings schema. "
+        "One theme's metadata and settings. "
         "Pass files=true to list paths. File contents stay on read_theme_file."
     ),
     input_schema={
@@ -142,7 +142,7 @@ def get_theme_tool(ctx, arguments):
     _theme, revision, details = _find(slug)
     row = _summary(details, active=_active_slug()) | {
         "description": details.description,
-        "settings_schema": details.settings_schema,
+        "settings": details.settings,
         "widget_areas": details.widget_areas,
         "preview_url": _preview_url(ctx, revision),
     }
@@ -307,23 +307,7 @@ def create_theme(ctx, arguments):
 
 
 def _activation_plan(theme: RenderTheme) -> dict:
-    config = SiteConfiguration.get_solo()
-    current = _active_slug()
-    stored = config.theme_settings if isinstance(config.theme_settings, dict) else {}
-    current_stored = stored.get(current, {})
-    if not isinstance(current_stored, dict):
-        current_stored = {}
-    incoming = stored.get(theme.slug, {})
-    if not isinstance(incoming, dict):
-        incoming = {}
-    resolved = resolve_theme_settings(theme.settings_schema, incoming)
-    return {
-        "action": "activate",
-        "from": current,
-        "to": theme.slug,
-        "settings_that_stop_applying": sorted(current_stored),
-        "settings_that_will_apply": resolved,
-    }
+    return {"action": "activate", "from": _active_slug(), "to": theme.slug}
 
 
 @tool(
@@ -331,7 +315,7 @@ def _activation_plan(theme: RenderTheme) -> dict:
     title="Activate a theme",
     description=(
         "Make an installed theme the live one. Two steps: call without confirm_token to get "
-        "the plan, the settings that will change, a preview_url, and a confirm_token. "
+        "the plan, a preview_url, and a confirm_token. "
         "Nothing changes on the first call. Call again with the same arguments plus "
         "confirm_token to apply. Does not install from git."
     ),
@@ -357,11 +341,10 @@ def activate_theme(ctx, arguments):
     plan = _activation_plan(details)
     preview = _preview_url(ctx, revision)
     if not check_confirm_token(ctx, "activate_theme", arguments):
-        stopped = ", ".join(plan["settings_that_stop_applying"]) or "none"
         return {
             "message": (
                 f"Nothing changed yet. This would make {details.label} ({slug}) the live theme, "
-                f"replacing {current}. Saved settings that would stop applying: {stopped}. "
+                f"replacing {current}. "
                 f"Preview it first: {preview}. To go ahead, call activate_theme again with confirm_token."
             ),
             "plan": plan,
@@ -379,8 +362,7 @@ def activate_theme(ctx, arguments):
     config.save(update_fields=["active_theme"])
     return {
         "message": (
-            f"{slug} is now the live theme. {current}'s saved settings are still stored "
-            "and apply again if you switch back. This did not unsend anything."
+            f"{slug} is now the live theme, replacing {current}."
         ),
         "slug": slug,
         "active": True,

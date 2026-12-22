@@ -1451,12 +1451,10 @@ class McpThemeToolTests(McpTestCase):
         )
         install_test_theme(
             "next",
-            metadata={"settings": {"fields": {"accent": {"type": "color", "default": "#000000"}}}},
             extra_files=[("templates/core/index.html", page.format("NEXT-MARKER"))],
         )
         self.config = SiteConfiguration.get_solo()
         self.config.active_theme = "live"
-        self.config.theme_settings = {"live": {"accent": "#111111"}, "next": {"accent": "#222222"}}
         self.config.save()
 
     def _text(self, slug, relative):
@@ -1612,15 +1610,13 @@ class McpThemeToolTests(McpTestCase):
         self.assertIn("now the live theme", done["message"])
         self.assertIn("already the active theme", self.ok("activate_theme", {"slug": "fresh"})["message"])
 
-    def test_activate_reports_settings_and_refuses_an_invalid_theme(self):
+    def test_activate_plans_first_and_refuses_an_invalid_theme(self):
         from core.theme_validation import ThemeValidationIssue
 
         plan = self.ok("activate_theme", {"slug": "next"})
 
         self.assertEqual(plan["plan"]["from"], "live")
         self.assertEqual(plan["plan"]["to"], "next")
-        self.assertEqual(plan["plan"]["settings_that_stop_applying"], ["accent"])
-        self.assertEqual(plan["plan"]["settings_that_will_apply"]["accent"], "#222222")
         self.config.refresh_from_db()
         self.assertEqual(self.config.active_theme, "live")
 
@@ -1853,9 +1849,8 @@ class McpSiteToolTests(McpTestCase):
         self.assertEqual(site["menus"][0]["title"], "Main")
         self.assertEqual(site["menus"][0]["roles"], ["main"])
         self.assertEqual(site["menus"][0]["items"][0]["text"], "About")
-        self.assertIn("fields", site["theme"]["settings_schema"])
-        self.assertIn("accent_color", site["theme"]["settings_schema"]["fields"])
-        self.assertIn("accent_color", site["theme"]["settings"])
+        self.assertEqual(site["active_theme"], "webstead-default-2026")
+        self.assertNotIn("theme_settings", site["settings"])
         self.assertIn("mastodon", site["integrations"])
         self.assertIn("strava", site["integrations"])
         self.assertFalse(site["integrations"]["strava"]["connected"])
@@ -1993,7 +1988,7 @@ class McpSiteToolTests(McpTestCase):
         self.assertIn("http(s)", self.error("upsert_redirect", {"from": "/old", "to": "javascript:alert(1)"}))
         self.assertFalse(Redirect.objects.exists())
 
-    def test_update_settings_confirms_allowlisted_fields_and_theme_settings(self):
+    def test_update_settings_confirms_allowlisted_fields(self):
         from core.models import Page, SiteConfiguration
 
         Page.objects.create(title="About", slug="about", content="Hi", published_on=timezone.now())
@@ -2009,7 +2004,6 @@ class McpSiteToolTests(McpTestCase):
             "activity_units": "metric",
             "default_feed_kinds": ["article", "note"],
             "comments_enabled": True,
-            "theme_settings": {"accent_color": "#112233", "show_background_pattern": False},
         }
         plan = self.ok("update_settings", {"changes": changes})
 
@@ -2017,7 +2011,6 @@ class McpSiteToolTests(McpTestCase):
         config = SiteConfiguration.get_solo()
         self.assertNotEqual(config.title, "Crowder Soup")
         self.assertIsNone(config.home_page_id)
-        self.assertEqual(plan["plan"]["changes"]["theme_settings"]["accent_color"]["to"], "#112233")
 
         done = self.ok("update_settings", {"changes": changes, "confirm_token": plan["confirm_token"]})
 
@@ -2028,15 +2021,12 @@ class McpSiteToolTests(McpTestCase):
         self.assertEqual(config.activity_units, "metric")
         self.assertEqual(config.default_feed_kinds, "article,note")
         self.assertTrue(config.comments_enabled)
-        stored = config.theme_settings["webstead-default-2026"]
-        self.assertEqual(stored["accent_color"], "#112233")
-        self.assertFalse(stored["show_background_pattern"])
         self.assertEqual(config.home_feed_mode, "home")
         self.assertTrue(config.home_feed_redirect)
         self.assertEqual(done["settings"]["home_feed_mode"], "home")
         self.assertEqual(done["settings"]["title"], "Crowder Soup")
 
-        same = self.ok("update_settings", {"changes": {"theme_settings": {"accent_color": "#112233"}}})
+        same = self.ok("update_settings", {"changes": {"title": "Crowder Soup"}})
         self.assertIn("Nothing would change", same["message"])
 
     def test_update_settings_rejects_unknown_and_invalid_values(self):
@@ -2047,19 +2037,9 @@ class McpSiteToolTests(McpTestCase):
         self.assertIn("Unknown post kind", self.error("update_settings", {"changes": {"default_feed_kinds": ["nope"]}}))
         self.assertIn("No page", self.error("update_settings", {"changes": {"home_page": "missing"}}))
         self.assertIn("No menu", self.error("update_settings", {"changes": {"footer_menu": "Missing"}}))
-        self.assertIn("accent_color", self.error("update_settings", {"changes": {"theme_settings": {"accent_color": "blue"}}}))
-        self.assertIn("not_a_field", self.error("update_settings", {"changes": {"theme_settings": {"not_a_field": "x"}}}))
+        self.assertIn("theme_settings", self.error("update_settings", {"changes": {"theme_settings": {"accent": "#fff"}}}))
         self.assertIn("home_feed_mode", self.error("update_settings", {"changes": {"home_feed_mode": "nope"}}))
         self.assertEqual(SiteConfiguration.get_solo().title, "")
-
-    def test_update_settings_rejects_a_theme_select_value_outside_its_choices(self):
-        from core.test_utils import install_test_theme
-
-        fields = {"layout": {"type": "select", "default": "wide", "choices": ["wide", "narrow"]}}
-        install_test_theme("demo", activate=True, metadata={"settings": {"fields": fields}})
-        error = self.error("update_settings", {"changes": {"theme_settings": {"layout": "nope"}}})
-
-        self.assertIn("layout must be one of: wide, narrow", error)
 
     def test_clearing_home_page_and_menu(self):
         from core.models import Menu, Page, SiteConfiguration

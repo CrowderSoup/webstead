@@ -1,5 +1,6 @@
 """The theme store, how it renders, and the import of older themes."""
 import io
+import json
 import tempfile
 import threading
 from datetime import timedelta
@@ -12,7 +13,7 @@ from django.core.cache import cache
 from django.core.files.storage import FileSystemStorage
 from django.core.management import call_command
 from django.db import connection
-from django.template import TemplateDoesNotExist
+from django.template import TemplateDoesNotExist, engines
 from django.template.engine import Engine
 from django.test import SimpleTestCase, TestCase, TransactionTestCase, skipUnlessDBFeature
 from django.test.utils import override_settings
@@ -764,6 +765,74 @@ class ThemeImportTests(ThemeStorageMixin, TestCase):
         self.assertIn("left out hidden file static/.DS_Store", output)
         self.assertEqual(self.snapshot(), before)
         self.assertContains(response, "IMPORTED")
+
+    def test_saved_settings_become_constants_that_render_the_same(self):
+        fields = {
+            "accent": {"type": "color", "default": "#000000"},
+            "kept": {"type": "color", "default": "#123456"},
+            "user": {"type": "string", "default": "guest", "label": "Usér"},
+            "blank": {"type": "string", "default": "x"},
+            "cursor": {"type": "boolean", "default": True},
+            "width": {"type": "number", "default": 3},
+            "layout": {"type": "select", "choices": ["wide", "narrow"], "default": "wide"},
+            "odd": {"type": "number", "default": 1},
+            "no_default": {"type": "string"},
+            "unset": {"type": "string"},
+            "cleared": {"type": "string", "default": "x"},
+        }
+        saved = {
+            "accent": "#4ade80",
+            "user": 'a "quoted" <é>',
+            "blank": "",
+            "cursor": False,
+            "width": 0.0,
+            "layout": "narrow",
+            "odd": "not a number",
+            "no_default": "now set",
+            "cleared": None,
+            "not_a_field": "ignored",
+        }
+        source = (
+            "{% for name, value in theme.settings.items %}{{ name }}={{ value }};{% endfor %}"
+            "{{ theme.settings.accent|default:'none' }} {{ theme.settings.blank|default:'fallback' }}"
+            "{% if theme.settings.cursor %}CURSOR{% endif %}[{{ theme.settings.unset }}]"
+        )
+        # How templates got their settings when they were saved in the database.
+        before = {
+            name: saved[name] if name in saved else definition["default"]
+            for name, definition in fields.items()
+            if name in saved or "default" in definition
+        }
+        expected = engines["django"].from_string(source).render({"theme": {"settings": before}})
+        self.legacy_theme("ink", metadata={"settings": {"fields": fields}}, extra_files=[(INDEX, source)])
+        self.legacy_theme("plain", metadata={"settings": {"fields": fields}})
+        self.activate("ink")
+        SiteConfiguration.objects.update(theme_settings={"ink": saved, "webstead-default-2026": {"radius_sm": "1px"}})
+
+        output = self.run_import()
+
+        self.assertEqual(self.client.get("/").content.decode(), expected)
+        self.assertIn("accent=#4ade80", expected)
+        revision = Theme.objects.get(slug="ink").published_revision
+        self.assertEqual(revision.metadata["settings"]["fields"]["user"]["label"], "Usér")
+        self.assertNotIn("not_a_field", revision.metadata["settings"]["fields"])
+        self.assertEqual(json.loads(theme_store.read_file(revision, "theme.json")), revision.metadata)
+        # No saved values: theme.json is copied byte for byte.
+        plain = Theme.objects.get(slug="plain").published_revision
+        original = (Path(self.legacy.name) / "themes/plain/theme.json").read_bytes()
+        self.assertEqual(theme_store.read_file(plain, "theme.json"), original)
+        self.assertIn("webstead-default-2026 no longer apply", output)
+
+    def test_settings_that_are_not_declared_properly_do_not_stop_an_import(self):
+        for number, declared in enumerate((None, [], {"fields": []}, {"fields": {"a": "x"}}, {})):
+            slug = f"odd-{number}"
+            self.legacy_theme(slug, metadata={"settings": declared})
+            self.activate(slug)
+            SiteConfiguration.objects.update(theme_settings={slug: {"a": 1}})
+            with self.subTest(declared=declared):
+                self.run_import()
+                self.assertEqual(theme_runtime.get_active_theme().slug, slug)
+                self.assertEqual(theme_runtime.get_active_theme().settings, {})
 
     def test_falls_back_to_disk_and_needs_no_install_record_for_the_active_theme(self):
         self.legacy_theme("ink", root=self.disk.name, install=False)

@@ -1744,27 +1744,6 @@ class SiteAdminThemeInstallTests(TestCase):
         update.assert_called_once_with(install, ref="main")
         self.assertEqual(response.status_code, 302)
 
-    def test_theme_settings_save_persists_values(self):
-        self.client.force_login(self.staff)
-        fields = {
-            "accent_color": {"type": "color", "default": "#111111"},
-            "show_banner": {"type": "boolean", "default": True},
-        }
-        install_test_theme("demo", activate=True, metadata={"settings": {"fields": fields}})
-
-        response = self.client.post(
-            reverse("site_admin:theme_settings"),
-            {"action": "save_theme_settings", "accent_color": "#222222", "show_banner": "on"},
-        )
-
-        settings_obj = SiteConfiguration.get_solo()
-        self.assertEqual(response.status_code, 302)
-        settings_obj.refresh_from_db()
-        self.assertEqual(
-            settings_obj.theme_settings.get("demo"),
-            {"accent_color": "#222222", "show_banner": True},
-        )
-
     def test_settings_form_offers_published_themes_and_keeps_a_missing_one(self):
         from site_admin.forms import SiteConfigurationForm
 

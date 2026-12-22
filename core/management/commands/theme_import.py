@@ -2,9 +2,14 @@
 
 Reads the old copies (object storage under THEME_STORAGE_PREFIX, or THEMES_ROOT
 on disk) and never changes them: a rollback still needs them.
+
+Settings used to be saved per theme in SiteConfiguration.theme_settings. They
+are now constants in theme.json, so an imported theme gets its saved values
+written there as the defaults.
 """
 from __future__ import annotations
 
+import json
 import logging
 from pathlib import Path
 
@@ -33,7 +38,9 @@ class Command(BaseCommand):
         # Startup must go on whatever happens here: the site then uses the
         # built-in theme, and the next startup tries again.
         try:
-            active = SiteConfiguration.get_solo().active_theme
+            config = SiteConfiguration.get_solo()
+            active = config.active_theme
+            saved = config.theme_settings if isinstance(config.theme_settings, dict) else {}
             wanted = {*ThemeInstall.objects.values_list("slug", flat=True), active}
             wanted -= {"", DEFAULT_THEME_SLUG}
             wanted -= set(Theme.objects.installed().values_list("slug", flat=True))
@@ -41,12 +48,19 @@ class Command(BaseCommand):
             logger.exception("Couldn't look for themes to import.")
             self.stderr.write("Couldn't look for themes to import.")
             return
+        if saved.get(DEFAULT_THEME_SLUG):
+            self.stdout.write(
+                f"Saved settings for the built-in theme {DEFAULT_THEME_SLUG} no longer apply: it is read-only. "
+                "To use them, create a theme from a copy of it and edit theme.json."
+            )
         for slug in sorted(wanted, key=lambda slug: (slug != active, slug)):
-            self._import(slug, is_active=slug == active)
+            self._import(slug, saved.get(slug), is_active=slug == active)
 
-    def _import(self, slug: str, *, is_active: bool) -> None:
+    def _import(self, slug: str, saved, *, is_active: bool) -> None:
         try:
             files, skipped = read_legacy_theme(slug)
+            if META in files:
+                files[META] = bake_settings(files[META], saved)
             theme, warnings = import_theme(slug, files, note="Imported from the previous theme storage")
         except Exception as exc:
             if is_active:
@@ -66,6 +80,27 @@ class Command(BaseCommand):
             logger.warning("Theme %s: %s", slug, warning)
             self.stdout.write(f"  {slug}: {warning}")
         self.stdout.write(f"Imported theme {slug} as revision 1 ({len(files)} files).")
+
+
+def bake_settings(theme_json: bytes, saved) -> bytes:
+    """theme.json with the site's saved values as the defaults.
+
+    As when settings were editable, a value is used as it was saved, and one
+    for a field the theme doesn't declare is ignored.
+    """
+    try:
+        metadata = json.loads(theme_json)
+        fields = metadata["settings"]["fields"].items()
+    except (ValueError, RecursionError, KeyError, TypeError, AttributeError):
+        return theme_json  # it has no settings, or the import will report it
+    names = [
+        name for name, definition in fields if isinstance(definition, dict) and name in saved
+    ] if isinstance(saved, dict) else []
+    if not names:
+        return theme_json
+    for name in names:
+        metadata["settings"]["fields"][name]["default"] = saved[name]
+    return (json.dumps(metadata, indent=2, ensure_ascii=False) + "\n").encode()
 
 
 def read_legacy_theme(slug: str) -> tuple[dict[str, bytes], list[str]]:
