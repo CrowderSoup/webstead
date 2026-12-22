@@ -1,10 +1,14 @@
 from datetime import date, datetime, timedelta, timezone as dt_timezone
 from unittest import mock
 
+from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.test import TestCase, override_settings
+from django.urls import reverse
 from django.utils import timezone
+
+from blog.models import Post
 
 from . import stats
 from .models import ForgeCommit, Project
@@ -205,3 +209,110 @@ class StatsTests(TestCase):
             weekly = stats.weekly_counts(projects)
             stats.latest_commit()
         self.assertEqual((len(projects), len(daily), len(weekly)), (11, 11, 11))
+
+
+class ProjectAdminTests(TestCase):
+    def setUp(self):
+        self.staff = get_user_model().objects.create_user(username="editor", password="password", is_staff=True)
+        self.client.force_login(self.staff)
+
+    def save(self, project=None, **data):
+        url = (
+            reverse("site_admin:project_edit", kwargs={"slug": project.slug})
+            if project
+            else reverse("site_admin:project_create")
+        )
+        data = {"name": "vTodo", "status": "active", "sort_order": 0, "default_branch": "main", **data}
+        return self.client.post(url, data, follow=True)
+
+    def test_every_view_requires_staff(self):
+        project = Project.objects.create(name="Skunkworks")
+        kwargs = {"slug": project.slug}
+        self.client.force_login(get_user_model().objects.create_user(username="reader", password="password"))
+        for method, url in (
+            (self.client.get, reverse("site_admin:project_list")),
+            (self.client.get, reverse("site_admin:project_create")),
+            (self.client.get, reverse("site_admin:project_edit", kwargs=kwargs)),
+            (self.client.post, reverse("site_admin:project_delete", kwargs=kwargs)),
+            (self.client.post, reverse("site_admin:project_bench", kwargs=kwargs)),
+        ):
+            with self.subTest(url=url):
+                response = method(url)
+                self.assertEqual(response.status_code, 403)
+        self.assertTrue(Project.objects.filter(is_on_bench=False).exists())
+
+    def test_create_and_edit(self):
+        related = Project.objects.create(name="vNotes")
+        response = self.save(stack_text="Django, Postgres, ", related_projects=[related.pk])
+        self.assertContains(response, "It is private.")
+        project = Project.objects.get(slug="vtodo")
+        self.assertEqual(project.stack, ["Django", "Postgres"])
+        self.assertEqual(list(project.related_projects.all()), [related])
+        self.assertContains(response, 'value="Django, Postgres"')
+
+        self.save(project, name="vTodo 2", slug="vtodo", forge="github")
+        project.refresh_from_db()
+        self.assertEqual(project.name, "vTodo")  # a forge without a repository is an error
+
+        self.save(project, name="vTodo 2", slug="vtodo", forge="github", repo_name="me/vtodo")
+        project.refresh_from_db()
+        self.assertEqual((project.name, project.repo_name), ("vTodo 2", "me/vtodo"))
+
+    def test_making_a_project_public_needs_confirming_once(self):
+        project = Project.objects.create(name="vTodo")
+        response = self.save(project, slug="vtodo", is_public="on")
+        self.assertContains(response, "Make this project public?")
+        project.refresh_from_db()
+        self.assertFalse(project.is_public)
+
+        self.save(project, slug="vtodo", is_public="on", confirm_public="on")
+        project.refresh_from_db()
+        self.assertTrue(project.is_public)
+
+        self.assertContains(self.save(project, slug="vtodo", is_public="on"), "It is public.")
+
+    def test_bench_swap_and_list(self):
+        old = Project.objects.create(name="Old", is_on_bench=True, is_public=True)
+        new = Project.objects.create(name="New")
+        url = reverse("site_admin:project_bench", kwargs={"slug": new.slug})
+        self.assertContains(self.client.post(url, follow=True), "New is on the bench. It replaced Old.")
+        old.refresh_from_db()
+        self.assertFalse(old.is_on_bench)
+        response = self.client.post(url, {"action": "remove"}, follow=True)
+        self.assertContains(response, "New is off the bench.")
+        self.assertContains(response, ">Public<")
+        self.assertContains(response, ">Private<")
+        self.assertIsNone(Project.objects.on_bench())
+
+    def test_delete_keeps_the_posts(self):
+        project = Project.objects.create(name="Old")
+        post = Post.objects.create(title="Hi", content="x", project=project)
+        self.client.post(reverse("site_admin:project_delete", kwargs={"slug": project.slug}))
+        post.refresh_from_db()
+        self.assertIsNone(post.project)
+
+    def test_the_post_editor_offers_projects_only_when_there_are_some(self):
+        url = reverse("site_admin:post_create")
+        response = self.client.get(url)
+        self.assertNotContains(response, 'name="project"')
+        self.assertNotContains(response, 'data-kind-value="release"')
+
+        project = Project.objects.create(name="Skunkworks")
+        response = self.client.get(url)
+        self.assertContains(response, "Skunkworks (private)")
+        self.assertContains(response, 'data-kind-value="release"')
+
+        self.client.post(url, {"kind": "release", "title": "v1", "content": "x", "project": project.pk})
+        post = Post.objects.get(title="v1")
+        self.assertEqual((post.kind, post.project), ("release", project))
+        self.assertContains(self.client.get(reverse("site_admin:post_list")), "Skunkworks (private)")
+
+    def test_the_post_editor_shows_the_source_but_does_not_change_it(self):
+        post = Post.objects.create(
+            title="Run", kind=Post.NOTE, content="x", source=Post.STRAVA, source_id="77", source_url="https://s.test/77"
+        )
+        url = reverse("site_admin:post_edit", kwargs={"slug": post.slug})
+        self.assertContains(self.client.get(url), "Collected from Strava")
+        self.client.post(url, {"kind": "note", "title": "Jog", "content": "x", "source": "manual", "source_id": "1"})
+        post.refresh_from_db()
+        self.assertEqual((post.title, post.source, post.source_id), ("Jog", "strava", "77"))

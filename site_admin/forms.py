@@ -23,6 +23,7 @@ from core.models import (
 )
 from files.models import File
 from micropub.models import Webmention
+from projects.models import Project
 from core.themes import discover_themes
 from core.widgets import EasyMDETextarea
 
@@ -178,6 +179,7 @@ class PostForm(forms.ModelForm):
             "repost_of",
             "in_reply_to",
             "bookmark_of",
+            "project",
         ]
         widgets = {
             "content": EasyMDETextarea(),
@@ -191,6 +193,18 @@ class PostForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         self.primary_kind_choices = self.PRIMARY_KIND_CHOICES
         self.more_kind_groups = self.MORE_KIND_GROUPS
+        project_kinds = [(Post.RELEASE, "Release"), (Post.DIGEST, "Digest")]
+        # Sites without projects see none of this.
+        has_projects = Project.objects.exists()
+        if has_projects:
+            self.fields["project"].empty_label = "No project"
+            self.fields["project"].label_from_instance = lambda project: (
+                project.name if project.is_public else f"{project.name} (private)"
+            )
+        else:
+            del self.fields["project"]
+        if has_projects or self.instance.kind in dict(project_kinds):
+            self.more_kind_groups = [*self.MORE_KIND_GROUPS, ("Projects", project_kinds)]
         if not self.instance.pk and not self.is_bound:
             self.initial["kind"] = Post.NOTE
         self.fields["title"].required = False

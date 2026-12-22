@@ -1565,7 +1565,7 @@ def page_delete(request, slug):
 
 def _filtered_posts(request):
     form = PostFilterForm(request.GET)
-    posts = Post.objects.order_by("-published_on", "-id")
+    posts = Post.objects.select_related("project").order_by("-published_on", "-id")
     if form.is_valid():
         query = form.cleaned_data.get("q")
         kind = form.cleaned_data.get("kind")
@@ -3012,7 +3012,7 @@ def post_edit(request, slug=None):
                 errors.append("Provide a URL for the reply.")
             if selected_kind == Post.BOOKMARK and not bookmark_of_value:
                 errors.append("Provide a URL to bookmark.")
-            if selected_kind in (Post.ARTICLE, Post.NOTE) and not content_value:
+            if selected_kind in (Post.ARTICLE, Post.NOTE, Post.RELEASE, Post.DIGEST) and not content_value:
                 errors.append("Content is required for this post type.")
             if selected_kind == Post.EVENT:
                 if not form.cleaned_data.get("event_start"):
