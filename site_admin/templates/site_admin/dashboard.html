@@ -22,6 +22,21 @@
       </a>
     {% endif %}
 
+    {% if unwritten %}
+      <section class="rounded-3xl border border-(--admin-border) bg-(--admin-surface) p-6 shadow-xs">
+        <h2 class="text-lg font-semibold">Unwritten</h2>
+        <p class="mt-1 text-sm text-(--admin-muted)">Busy weeks you haven’t written about.</p>
+        <div class="mt-4 divide-y divide-(--admin-border)">
+          {% for item in unwritten %}
+            <div class="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0">
+              <div class="min-w-0"><div class="truncate font-semibold">{{ item.project.name }}</div><div class="mt-1 text-xs text-(--admin-muted)">{{ item.commit_count }} commits the week of {{ item.week|date:"M j" }}</div></div>
+              <a href="{{ item.draft_url }}" class="shrink-0 text-sm font-semibold text-(--admin-accent)">Draft a write-up</a>
+            </div>
+          {% endfor %}
+        </div>
+      </section>
+    {% endif %}
+
     <section class="grid gap-4 sm:grid-cols-3" aria-label="Publishing overview">
       <a href="{% url 'site_admin:post_list' %}?status=draft" class="rounded-2xl border border-(--admin-border) bg-(--admin-surface) p-5 transition hover:border-(--admin-accent)">
         <div class="text-sm text-(--admin-muted)">Drafts</div>

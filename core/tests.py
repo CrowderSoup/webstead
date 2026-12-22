@@ -178,7 +178,10 @@ class SitemapTests(TestCase):
         self.assertIn(f"http://testserver{reverse('posts')}", body)
         self.assertIn(f"http://testserver{reverse('page', kwargs={'slug': page.slug})}", body)
         self.assertIn(f"http://testserver{post.get_absolute_url()}", body)
-        self.assertIn(f"http://testserver{reverse('posts_by_tag', kwargs={'tag': tag.tag})}", body)
+        # These redirect, or aren't for people.
+        self.assertNotIn(reverse("posts_by_tag", kwargs={"tag": tag.tag}), body)
+        for name in ("micropub-endpoint", "micropub-media", "webmention-endpoint", "robots_txt", "sitemap"):
+            self.assertNotIn(f"<loc>http://testserver{reverse(name)}</loc>", body)
         self.assertNotIn("/admin/", body)
 
 

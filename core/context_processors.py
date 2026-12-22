@@ -1,3 +1,5 @@
+from functools import cache as run_once
+
 import markdown
 
 from django.core.cache import cache
@@ -9,10 +11,11 @@ from django.db.models import Q
 from .models import HCard, SiteConfiguration
 from .og import default_image_url
 from .theme_runtime import get_active_theme
-from .themes import get_posts_index_url
+from .theme_pages import get_posts_index_url, home_feed_mode, page_urls
 from blog.models import Comment
 from collectors.models import SocialResponse
 from micropub.models import Webmention
+from projects.stats import latest_commit
 
 def site_configuration(request):
     settings = SiteConfiguration.get_solo()
@@ -67,7 +70,7 @@ def site_configuration(request):
         "menu_items": menu_items,
         "footer_menu_items": footer_menu_items,
         "feed_url": feed_url,
-        "home_feed_mode": settings.home_feed_mode,
+        "home_feed_mode": home_feed_mode(),
         "posts_index_url": posts_index_url,
         "site_author_hcard": site_author_hcard,
         "site_author_display_name": site_author_display_name,
@@ -79,6 +82,8 @@ def site_configuration(request):
 def theme(request):
     active_theme = get_active_theme()
     return {
+        "theme_pages": page_urls(),
+        "live_commit": run_once(latest_commit),
         "active_theme": active_theme,
         "theme": {
             "slug": active_theme.slug,

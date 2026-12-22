@@ -1645,6 +1645,10 @@ class McpSiteToolTests(McpTestCase):
         done = self.ok("upsert_page", {**arguments, "confirm_token": plan["confirm_token"]})
 
         self.assertIn("/page/about/", done["page"]["url"])
+        # A theme with its own about page serves it there.
+        with patch("core.theme_pages.is_on", return_value=True):
+            (listed,) = [page for page in self.ok("list_pages")["pages"] if page["slug"] == "about"]
+        self.assertTrue(listed["url"].endswith("//testserver/about/"), listed["url"])
         self.assertEqual(done["page"]["content"], "Hello *there*")
         page = Page.objects.get()
         self.assertEqual(page.author, self.user)

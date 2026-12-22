@@ -4,6 +4,7 @@ from typing import Optional, Sequence, Tuple, Union
 
 from core import theme_store
 from core.models import SiteConfiguration, Theme
+from core.theme_pages import TEMPLATES
 
 
 def theme_files(
@@ -49,3 +50,11 @@ def build_test_theme(
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(content)
     return theme_dir
+
+
+def install_pages_theme(slug: str = "pages", *, without: Sequence[str] = (), templates: Optional[dict] = None) -> Theme:
+    """Activate a theme with every page of core.theme_pages. ``templates`` replaces or adds sources."""
+    sources = {name: f"<html><body>{name}</body></html>" for name in TEMPLATES.values() if name not in without}
+    sources.update(templates or {})
+    files = [(f"templates/{name}", source) for name, source in sources.items()]
+    return install_test_theme(slug, activate=True, extra_files=files)

@@ -20,6 +20,8 @@ from core.models import SiteConfiguration
 from .importer import FEET_PER_METER, METERS_PER_MILE
 from .models import StravaActivity
 
+FOOT_TYPES = ("Run", "TrailRun", "VirtualRun", "Walk", "Hike", "Snowshoe")
+
 
 @dataclass
 class TypeTotal:
@@ -76,7 +78,8 @@ def activities_between(start: date, end: date):
     )
 
 
-def _fill(totals: Totals, activities) -> Totals:
+def fill(totals: Totals, activities) -> Totals:
+    """Add StravaActivity objects to an empty Totals and return it."""
     types = defaultdict(lambda: TypeTotal(""))
     for activity in activities:
         distance = activity.distance_m or 0.0
@@ -104,17 +107,20 @@ def _split_weeks(activities, start: date, end: date) -> list[Totals]:
     monday = week_start(start)
     while monday <= end:
         week = Totals(start=max(monday, start), end=min(monday + timedelta(days=6), end))
-        weeks.append(_fill(week, by_week[monday]))
+        weeks.append(fill(week, by_week[monday]))
         monday += timedelta(days=7)
     return weeks
 
 
-def month_totals(year: int, month: int) -> MonthTotals:
-    """One month's totals with its weeks. One query."""
+def month_totals(year: int, month: int, *, activity_types=None) -> MonthTotals:
+    """One month's totals with its weeks, of some activity types or all. One query."""
     start = date(year, month, 1)
     end = (start + timedelta(days=31)).replace(day=1) - timedelta(days=1)
-    activities = list(activities_between(start, end))
-    totals = _fill(MonthTotals(start=start, end=end), activities)
+    activities = activities_between(start, end)
+    if activity_types is not None:
+        activities = activities.filter(activity_type__in=activity_types)
+    activities = list(activities)
+    totals = fill(MonthTotals(start=start, end=end), activities)
     totals.weeks = _split_weeks(activities, start, end)
     return totals
 

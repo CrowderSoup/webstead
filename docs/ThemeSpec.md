@@ -17,6 +17,8 @@ This is the directory structure and base set of files for a theme:
       ├── blog/
       │   ├── post.html
       │   ├── posts.html
+      │   ├── stream.html        (optional, switches on /stream/)
+      │   ├── archive.html       (optional, switches on /writing/)
       │   ├── article.html       (optional per-kind template)
       │   ├── note.html          (optional per-kind template)
       │   ├── photo.html         (optional per-kind template)
@@ -30,7 +32,12 @@ This is the directory structure and base set of files for a theme:
       │   └── bookmark.html      (optional per-kind template)
       ├── core/
       │   ├── index.html
-      │   └── page.html
+      │   ├── page.html
+      │   ├── now.html           (optional, switches on /now/)
+      │   └── about.html         (optional, switches on /about/)
+      ├── projects/
+      │   ├── index.html         (optional, switches on /projects/)
+      │   └── detail.html        (optional, switches on /projects/<slug>/)
       ├── indieauth/
       │   ├── authorize.html
       │   └── error.html
@@ -38,7 +45,7 @@ This is the directory structure and base set of files for a theme:
           └── indieauth_login.html
 ```
 
-No single template is required: a page that a theme leaves out comes from the site's plain templates, then from the built-in theme. `static/` and `templates/` must each have at least one file, and nothing else may sit next to them except `theme.json`. Subdirectories are optional but recommended based on the features the theme supports.
+No single template is required: a page that a theme leaves out comes from the site's plain templates, then from the built-in theme. The templates that switch a page on are the exception: without one, its address is a 404, or for `/stream/` a redirect to the posts listing. `static/` and `templates/` must each have at least one file, and nothing else may sit next to them except `theme.json`. Subdirectories are optional but recommended based on the features the theme supports.
 
 Per-kind post templates (`article.html`, `note.html`, etc.) are optional. The dispatcher in `blog/post.html` typically uses `{% include %}` to compose them; themes are free to structure this however they like.
 

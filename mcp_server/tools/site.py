@@ -10,11 +10,11 @@ from urllib.parse import urlparse
 from django.core.exceptions import ValidationError
 from django.core.validators import URLValidator, validate_slug
 from django.db import transaction
-from django.urls import reverse
 from django.utils import timezone
 
 from blog import placement
 from core.models import Menu, MenuItem, Page, Redirect, SiteConfiguration
+from core.theme_pages import url_for_page
 from core.theme_runtime import configured_theme
 
 from . import DESTRUCTIVE, READ_ONLY, ToolError, check_confirm_token, make_confirm_token, tool
@@ -190,7 +190,7 @@ def _page_row(ctx, page, *, home_id):
         "id": page.pk,
         "slug": page.slug,
         "title": page.title,
-        "url": ctx.absolute(reverse("page", kwargs={"slug": page.slug})),
+        "url": ctx.absolute(url_for_page(page.slug)),
         "is_gallery": page.is_gallery,
         "published_on": page.published_on.isoformat() if page.published_on else None,
         "is_home": home_id == page.pk,
@@ -331,7 +331,7 @@ def upsert_page(ctx, arguments):
             existing.title = title
             existing.content = content
             existing.is_gallery = is_gallery
-            existing.save(update_fields=["title", "content", "is_gallery"])
+            existing.save(update_fields=["title", "content", "is_gallery", "updated_at"])
             page = existing
             verb = "Updated"
     row = _page_row(ctx, page, home_id=_config().home_page_id)

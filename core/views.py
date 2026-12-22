@@ -1,17 +1,23 @@
-import markdown
+from functools import cache
 
-from django.http import HttpResponse
-from django.shortcuts import render, get_object_or_404, redirect
+from django.http import Http404, HttpResponse
+from django.shortcuts import render, redirect
 from django.templatetags.static import static
 from django.urls import reverse
 from django.views.decorators.csrf import csrf_exempt
 
+from . import theme_pages
+from .home import bench, goals, home_context
 from .models import Page, SiteConfiguration
 from .og import absolute_url, first_attachment_image_url, summarize_markdown
 from blog import placement
-from blog.models import Post, Tag
+from blog.archive import start_here
+from blog.models import Post
 from blog.views import build_posts_listing_context
-from core.themes import should_redirect_posts_index
+from core.theme_pages import home_feed_mode, should_redirect_posts_index
+from projects.cards import public_cards
+from projects.models import Project
+
 
 def index(request):
     settings_obj = SiteConfiguration.get_solo()
@@ -20,7 +26,7 @@ def index(request):
         recent_blog_posts = Post.objects.none()
     home_page = settings_obj.home_page if settings_obj.home_page_id else None
     feed_context = {}
-    if settings_obj.home_feed_mode == SiteConfiguration.HOME_FEED_HOME:
+    if home_feed_mode() == SiteConfiguration.HOME_FEED_HOME:
         feed_context = build_posts_listing_context(request, include_og=False)
 
     return render(
@@ -29,6 +35,7 @@ def index(request):
         {
             "recent_posts": recent_blog_posts,
             "home_page": home_page,
+            **home_context(settings_obj),
             **feed_context,
         },
     )
@@ -40,26 +47,52 @@ def microsub_gone(request, subscription_id=None):
     return HttpResponse("Microsub is no longer available on this site.\n", status=410, content_type="text/plain")
 
 
-def page(request, slug):
-    page = get_object_or_404(
-        Page.objects.select_related("author").prefetch_related("author__hcards", "attachments__asset"),
-        slug=slug,
+def _page(slug):
+    return (
+        Page.objects.select_related("author")
+        .prefetch_related("author__hcards", "attachments__asset")
+        .filter(slug=slug)
+        .first()
     )
-    og_image, og_image_alt = first_attachment_image_url(page.attachments.all())
 
-    return render(
-        request,
-        "core/page.html",
-        {
-            "page": page,
-            "og_title": page.title,
-            "og_description": summarize_markdown(page.content, length=200),
-            "og_image": absolute_url(request, og_image),
-            "og_image_alt": og_image_alt or page.title,
-            "og_url": request.build_absolute_uri(reverse("page", kwargs={"slug": page.slug})),
-            "og_type": "article",
-        },
-    )
+
+def _page_context(request, page, *, title, url):
+    """The variables of a page. ``page`` can be None on /now/ and /about/."""
+    og_image, og_image_alt = first_attachment_image_url(page.attachments.all()) if page else ("", "")
+    return {
+        "page": page,
+        "og_title": page.title if page else title,
+        "og_description": summarize_markdown(page.content, length=200) if page else "",
+        "og_image": absolute_url(request, og_image),
+        "og_image_alt": og_image_alt or (page.title if page else title),
+        "og_url": request.build_absolute_uri(url),
+        "og_type": "article",
+    }
+
+
+def page(request, slug):
+    if slug in theme_pages.MOVED_PAGES and theme_pages.is_on(slug):
+        return theme_pages.redirect_keeping(request, reverse(slug))
+    page = _page(slug)
+    if page is None:
+        raise Http404
+    url = reverse("page", kwargs={"slug": page.slug})
+    return render(request, "core/page.html", _page_context(request, page, title=page.title, url=url))
+
+
+@theme_pages.theme_page("now")
+def now(request):
+    context = _page_context(request, _page("now"), title="Now", url=reverse("now"))
+    context |= {"bench": bench(), "goals": goals()}
+    return render(request, theme_pages.TEMPLATES["now"], context)
+
+
+@theme_pages.theme_page("about")
+def about(request):
+    settings = SiteConfiguration.get_solo()
+    context = _page_context(request, _page("about"), title="About", url=reverse("about"))
+    context |= {"start_here": cache(lambda: start_here(settings)), "project_cards": cache(public_cards)}
+    return render(request, theme_pages.TEMPLATES["about"], context)
 
 
 def robots_txt(request):
@@ -75,38 +108,17 @@ def favicon(request):
 
 
 def sitemap(request):
-    static_route_names = [
-        "index",
-        "posts_feed",
-        "robots_txt",
-        "sitemap",
-        "micropub-endpoint",
-        "micropub-media",
-        "webmention-endpoint",
-    ]
-    if not should_redirect_posts_index():
-        static_route_names.insert(1, "posts")
-
-    urls = set()
-    for name in static_route_names:
-        try:
-            path = reverse(name)
-        except Exception:
-            continue
-        urls.add(request.build_absolute_uri(path))
-
-    pages = Page.objects.all()
-    posts = Post.objects.live()
-    tags = Tag.objects.all()
-
-    for page in pages:
-        urls.add(request.build_absolute_uri(reverse("page", kwargs={"slug": page.slug})))
-
-    for post in posts:
-        urls.add(request.build_absolute_uri(post.get_absolute_url()))
-
-    for tag in tags:
-        urls.add(request.build_absolute_uri(reverse("posts_by_tag", kwargs={"tag": tag.tag})))
+    """Pages people can read. Addresses that redirect, like those of tags, are left out."""
+    paths = {reverse("index"), reverse("posts_feed"), *theme_pages.page_urls().values()}
+    if not theme_pages.is_on("stream") and not should_redirect_posts_index():
+        paths.add(reverse("posts"))
+    paths.update(theme_pages.url_for_page(slug) for slug in Page.objects.values_list("slug", flat=True))
+    paths.update(
+        reverse("post", kwargs={"slug": slug}) for slug in Post.objects.live().values_list("slug", flat=True)
+    )
+    if theme_pages.is_on("project"):
+        paths.update(project.get_absolute_url() for project in Project.objects.public())
+    urls = {request.build_absolute_uri(path) for path in paths}
 
     xml_lines = [
         '<?xml version="1.0" encoding="UTF-8"?>',

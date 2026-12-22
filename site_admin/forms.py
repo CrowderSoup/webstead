@@ -204,7 +204,7 @@ class PostForm(forms.ModelForm):
         if has_projects or self.instance.kind in dict(project_kinds):
             self.more_kind_groups = [*self.MORE_KIND_GROUPS, ("Projects", project_kinds)]
         if not self.instance.pk and not self.is_bound:
-            self.initial["kind"] = Post.NOTE
+            self.initial.setdefault("kind", Post.NOTE)
         self.fields["title"].required = False
         self.fields["slug"].required = False
         self.fields["content"].required = False

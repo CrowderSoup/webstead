@@ -10,7 +10,7 @@ from django.utils import timezone
 from blog.models import Post, Tag
 from analytics.models import UserAgentBotRule, UserAgentFalsePositive, UserAgentIgnore, Visit
 from analytics.tasks import purge_old_visits, record_visit
-from core.models import SiteConfiguration
+from core.models import Redirect, SiteConfiguration
 
 
 MICROPUB_URL = "/micropub"
@@ -60,6 +60,23 @@ class AnalyticsMiddlewareTests(TestCase):
         with self.assertLogs("analytics.middleware", level="ERROR"):
             response = self.client.get("/robots.txt")
         self.assertEqual(response.status_code, 200)
+
+    @patch("analytics.tasks.record_visit.delay")
+    def test_redirects_are_not_visits(self, record):
+        Redirect.objects.create(from_path="/old/", to_path="/robots.txt")
+        with self.assertNoLogs("analytics.middleware"):
+            # One made before there is a user, and one from a view.
+            self.assertEqual(self.client.get("/old/").status_code, 307)
+            self.assertEqual(self.client.get("/blog/tag/").status_code, 404)
+            Tag.objects.create(tag="news")
+            self.assertEqual(self.client.get("/blog/tag/news").status_code, 301)
+        self.assertEqual([call.kwargs["path"] for call in record.call_args_list], ["/blog/tag/"])
+
+    @patch("analytics.tasks.record_visit.delay")
+    def test_a_refusal_before_there_is_a_user_is_recorded(self, record):
+        with self.assertNoLogs("analytics.middleware"):
+            self.assertEqual(self.client.get("/", headers={"host": "evil.example"}).status_code, 400)
+        self.assertIsNone(record.call_args.kwargs["user_id"])
 
     @patch("analytics.models.Visit.objects.create", side_effect=IntegrityError)
     @patch("micropub.views._authorized", return_value=(True, ["update"]))

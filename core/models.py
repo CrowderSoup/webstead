@@ -17,6 +17,8 @@ class Page(models.Model):
     author = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
     content = models.TextField()
     published_on = models.DateTimeField("date published")
+    # Null for a page that hasn't changed since this column was added.
+    updated_at = models.DateTimeField(auto_now=True, null=True)
     is_gallery = models.BooleanField(default=False)
     attachments = GenericRelation(Attachment, related_query_name="pages")
 
@@ -35,6 +37,11 @@ class Page(models.Model):
                 i += 1
             self.slug = slug
         super().save(*args, **kwargs)
+
+    @property
+    def updated(self):
+        """When it was last saved, as far as that is known."""
+        return self.updated_at or self.published_on
 
     def html(self):
         md = markdown.Markdown(extensions=["fenced_code"])

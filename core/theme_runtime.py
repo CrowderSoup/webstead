@@ -79,6 +79,11 @@ class RenderTheme:
     def is_builtin(self) -> bool:
         return self.templates is None
 
+    def has_template(self, name: str) -> bool:
+        """Whether the theme itself has this template. The built-in theme is
+        what other themes fall back to, so it never counts as having one."""
+        return not self.is_builtin and f"{TEMPLATES}{name}" in self.templates
+
     def static_url(self, path: str) -> str:
         """The URL of a static file. A file that doesn't exist gets a URL that 404s."""
         path = path.lstrip("/").removeprefix(self.static_prefix)

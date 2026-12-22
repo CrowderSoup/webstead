@@ -4,10 +4,10 @@ from django.template.loader import render_to_string
 
 from core.models import SiteConfiguration
 from core.og import absolute_url
-from core.themes import get_posts_index_url
+from core.theme_pages import get_posts_index_url
 from . import placement
 from .models import Post
-from .views import _interaction_payload, _split_filter_values
+from .views import _interaction_payload, split_filter_values
 
 MAX_ITEMS = 50
 
@@ -46,14 +46,8 @@ class PostsFeed(Feed):
 
     def _kinds(self):
         stored = SiteConfiguration.get_solo().feed_placement
-        visible = placement.visible_kinds(stored)
-        valid = dict(Post.KIND_CHOICES)
-        requested = [kind for kind in _split_filter_values(self.request.GET.getlist("kind")) if kind in valid]
-        if requested:
-            return [kind for kind in requested if kind in visible]
-        if self.request.GET.get("all") == "1":
-            return visible
-        return placement.main_feed_kinds(stored)
+        requested = split_filter_values(self.request.GET.getlist("kind"))
+        return placement.kinds_to_list(stored, requested, everything=self.request.GET.get("all") == "1")
 
     def items(self):
         queryset = (
@@ -62,7 +56,7 @@ class PostsFeed(Feed):
             .prefetch_related("attachments__asset")
             .order_by("-published_on")
         )
-        for tag in _split_filter_values(self.request.GET.getlist("tag")):
+        for tag in split_filter_values(self.request.GET.getlist("tag")):
             queryset = queryset.filter(tags__tag=tag)
         return queryset.distinct()[:MAX_ITEMS]
 

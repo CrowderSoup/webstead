@@ -10,15 +10,19 @@ from django.utils import timezone
 
 from blog.models import Post
 from indieauth.models import IndieAuthClient
+from projects.models import Project
 
 from . import theme_bundle, theme_store
 from .models import Page, SiteConfiguration
+from .test_themes import ThemeStorageMixin
+from .test_utils import install_pages_theme
 from .theme_contract import EVERY_PAGE, PAGES, contract
+from .theme_pages import TEMPLATES
 from .theme_validation import theme_metadata_issues
 from .views import server_error
 
 
-class ThemeContractTests(TestCase):
+class ThemeContractTests(ThemeStorageMixin, TestCase):
     def contexts(self, act):
         """{template name: variables it was given} for the first template of each name that act() renders."""
         seen = {}
@@ -69,6 +73,11 @@ class ThemeContractTests(TestCase):
             self.check(f"{status}.html", lambda: handler(self.request(), exception=error))
         self.check("500.html", lambda: server_error(self.request()))
         self.check("indieauth/authorize.html", self.authorize)
+        Project.objects.create(name="Shed", is_public=True)
+        install_pages_theme()
+        for name, page in PAGES.items():
+            if url := page.get("only_with_this_template"):
+                self.check(name, lambda: client.get(url.replace("<slug>", "shed")))
         self.assertEqual(self.checked, set(PAGES))
 
     def request(self):
@@ -124,7 +133,10 @@ class ThemeContractTests(TestCase):
         for name in re.findall(r"site_admin:\w+", found["url_names"]["admin"]):
             reverse(name)
         available = {*found["templates"]["in_the_site"], *found["templates"]["in_the_builtin_theme"]}
-        self.assertLessEqual(set(PAGES), available)
+        switched_on = {name for name, page in PAGES.items() if "only_with_this_template" in page}
+        self.assertEqual(switched_on, set(TEMPLATES.values()))
+        self.assertFalse(switched_on & available)
+        self.assertLessEqual(set(PAGES) - switched_on, available)
 
 
 class ThemeJsonTests(SimpleTestCase):

@@ -55,6 +55,15 @@ def main_feed_kinds(stored) -> list[str]:
     return [kind for kind, placement in resolve(stored).items() if placement == MAIN_FEED]
 
 
+def kinds_to_list(stored, requested, *, everything=False) -> list[str]:
+    """The kinds in a listing or feed: the requested ones that aren't hidden,
+    else every visible kind or the main feed. Kinds that don't exist are ignored."""
+    requested = [kind for kind in requested if kind in DEFAULTS]
+    if requested:
+        return [kind for kind in requested if kind in visible_kinds(stored)]
+    return visible_kinds(stored) if everything else main_feed_kinds(stored)
+
+
 def visible_kinds(stored) -> list[str]:
     """Every kind a listing or feed may show when asked."""
     return [kind for kind, placement in resolve(stored).items() if placement != HIDDEN]
