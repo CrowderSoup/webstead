@@ -1,0 +1,16 @@
+{% load static %}
+<ul class="webmentions-replies-list">
+  {% for reply in replies %}
+    <li class="webmentions-reply">
+      <article>
+        <div class="webmentions-author">
+          <img src="{% if reply.author_photo %}{{ reply.author_photo }}{% else %}{% static 'img/default-avatar.svg' %}{% endif %}" alt="" loading="lazy" />
+          <a href="{{ reply.author_url }}" rel="nofollow ugc" title="{{ reply.author_handle }}">{{ reply.author_name }}</a>
+        </div>
+        <div class="webmentions-excerpt">{{ reply.content|urlize|linebreaksbr }}</div>
+        <a class="webmentions-source" href="{{ reply.url }}" rel="nofollow ugc"><time datetime="{{ reply.date|date:'c' }}">{{ reply.date|date:"M j, Y" }}</time></a>
+      </article>
+      {% if reply.replies %}{% include "blog/_social_replies.html" with replies=reply.replies only %}{% endif %}
+    </li>
+  {% endfor %}
+</ul>

@@ -9,6 +9,7 @@ from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render, get_object_or_404
 from django.urls import reverse
 from django.views.decorators.http import require_POST
+from django.utils.functional import SimpleLazyObject
 from django.utils.text import Truncator
 from django.utils import timezone
 
@@ -19,6 +20,7 @@ from .models import Comment, Post, Tag
 from .forms import CommentForm
 from .mf2 import DEFAULT_AVATAR_URL, fetch_target_from_url
 from .comments import AkismetError, check_comment, comments_configured, verify_turnstile
+from .responses import responses_for, social_responses_for
 from core.models import SiteConfiguration
 from core.themes import get_posts_index_url, should_redirect_posts_index
 from core.og import absolute_url, first_attachment_image_url
@@ -251,7 +253,8 @@ def _post_context(request, post, *, comment_form=None):
         post.interaction = _interaction_payload(post, request=request)
     activity_photos = list(post.photo_attachments) if post.kind == Post.ACTIVITY else []
     checkin_photos = list(post.photo_attachments) if post.kind == Post.CHECKIN else []
-    webmention_replies, webmention_likes, webmention_reposts = _webmentions_for_post(post, request=request)
+    webmentions = _webmentions_for_post(post, request=request)
+    webmention_replies, webmention_likes, webmention_reposts = webmentions
     og_image = ""
     og_image_alt = ""
     if activity_photos or checkin_photos:
@@ -278,6 +281,8 @@ def _post_context(request, post, *, comment_form=None):
         "webmention_likes": webmention_likes,
         "webmention_reposts": webmention_reposts,
         "webmention_total": len(webmention_replies) + len(webmention_likes) + len(webmention_reposts),
+        "post_responses": SimpleLazyObject(lambda: responses_for(post, webmentions)),
+        "social_responses": SimpleLazyObject(lambda: social_responses_for(post)),
         "indieauth_me": request.session.get("indieauth_me"),
         "indieauth_login_url": f"{reverse('indieauth-login')}?{urlencode({'next': post.get_absolute_url()})}",
         "webmention_target": request.build_absolute_uri(post.get_absolute_url()),
