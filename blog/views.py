@@ -1,3 +1,5 @@
+import functools
+
 from django.conf import settings as django_settings
 from django.contrib import messages
 from django.core.cache import cache
@@ -24,6 +26,9 @@ from core.models import SiteConfiguration
 from core.theme_pages import get_posts_index_url, should_redirect_posts_index
 from core.og import absolute_url, first_attachment_image_url
 from micropub.models import Webmention
+
+
+MORE_WRITE_UPS = 3
 
 
 def _activity_from_mf2(post):
@@ -245,6 +250,61 @@ def _comment_context(request, post, *, comment_form=None):
     }
 
 
+def _neighbours(post):
+    """What a post page can say about other posts. Each value is a function that
+    a template calls by using it, so a theme pays only for what it shows."""
+    project = post.public_project
+
+    @functools.cache
+    def visible():
+        return placement.visible_kinds(SiteConfiguration.get_solo().feed_placement)
+
+    def titles(**filters):
+        return Post.objects.live().filter(**filters).defer("content", "mf2")
+
+    @functools.cache
+    def previous_post():
+        """The older one of the same kind."""
+        if not post.published_on or post.kind not in visible():
+            return None
+        older = Q(published_on__lt=post.published_on) | Q(published_on=post.published_on, pk__lt=post.pk)
+        return titles(kind=post.kind).filter(older).order_by("-published_on", "-pk").first()
+
+    @functools.cache
+    def next_post():
+        if not post.published_on or post.kind not in visible():
+            return None
+        newer = Q(published_on__gt=post.published_on) | Q(published_on=post.published_on, pk__gt=post.pk)
+        return titles(kind=post.kind).filter(newer).order_by("published_on", "pk").first()
+
+    @functools.cache
+    def project_write_ups():
+        if project is None or Post.ARTICLE not in visible():
+            return []
+        write_ups = titles(kind=Post.ARTICLE, project=project).exclude(pk=post.pk)
+        return list(write_ups.order_by("-published_on", "-pk")[:MORE_WRITE_UPS])
+
+    @functools.cache
+    def project_write_up_count():
+        if project is None or Post.ARTICLE not in visible():
+            return 0
+        return titles(kind=Post.ARTICLE, project=project).count()
+
+    @functools.cache
+    def release():
+        about_private = post.project_id and project is None
+        return None if about_private else getattr(post, "forge_release", None)
+
+    return {
+        "project": project,
+        "project_write_ups": project_write_ups,
+        "project_write_up_count": project_write_up_count,
+        "previous_post": previous_post,
+        "next_post": next_post,
+        "release": release,
+    }
+
+
 def _post_context(request, post, *, comment_form=None):
     activity = _activity_from_mf2(post) if post.kind == Post.ACTIVITY else None
     if post.kind in (Post.LIKE, Post.REPLY, Post.REPOST, Post.RSVP, Post.BOOKMARK):
@@ -289,6 +349,7 @@ def _post_context(request, post, *, comment_form=None):
         "og_url": request.build_absolute_uri(post.get_absolute_url()),
         "og_type": "article" if post.kind in (Post.ARTICLE, Post.RELEASE, Post.DIGEST) else "website",
     }
+    context.update(_neighbours(post))
     context.update(_comment_context(request, post, comment_form=comment_form))
     return context
 

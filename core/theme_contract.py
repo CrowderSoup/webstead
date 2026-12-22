@@ -116,14 +116,21 @@ PAGES = {
     "blog/post.html": {
         "shown": "One post, of any kind. Branch on post.kind.",
         "context": {
-            "post": "The post: title, kind, html, toc, summary, published_on, author, tags, attachments, "
-            "photo_attachments, get_absolute_url. Responses also have post.interaction.",
+            "post": "The post: title, kind, html, toc (level, id, title), summary, reading_minutes, published_on, author, "
+            "tags, attachments, photo_attachments, get_absolute_url. post.via (source, label, url) says where a "
+            "collected post came from and is None for others. Responses also have post.interaction.",
             "activity": "For an activity: name, activity_type, track_url and properties. Otherwise None.",
             "activity_photos": "Photos of an activity.",
             "checkin_photos": "Photos of a checkin.",
             "event_data": "Microformats data of an event, or None.",
             "rsvp_value": "The answer of an rsvp, or None.",
             "checkin_data": "Microformats data of a checkin, or None.",
+            "project": "The project it is about, or None. Never use post.project: that one can be private.",
+            "project_write_ups": "Up to 3 other articles about the project: title, published_on, get_absolute_url.",
+            "project_write_up_count": "How many articles are about the project, this one included.",
+            "previous_post": "The next older post of the same kind, or None.",
+            "next_post": "The next newer post of the same kind, or None.",
+            "release": "For a collected release: tag, version (the tag without its v), prerelease, url. Otherwise None.",
             "webmention_replies": "Replies from other sites: source, created_at, author_name, author_url, "
             "author_photo, excerpt.",
             "webmention_likes": "Likes from other sites.",

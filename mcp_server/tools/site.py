@@ -331,7 +331,7 @@ def upsert_page(ctx, arguments):
             existing.title = title
             existing.content = content
             existing.is_gallery = is_gallery
-            existing.save(update_fields=["title", "content", "is_gallery"])
+            existing.save(update_fields=["title", "content", "is_gallery", "updated_at"])
             page = existing
             verb = "Updated"
     row = _page_row(ctx, page, home_id=_config().home_page_id)

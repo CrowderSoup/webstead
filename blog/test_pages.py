@@ -8,6 +8,7 @@ from django.test import TestCase, override_settings
 from core.models import SiteConfiguration
 from core.test_themes import ThemeStorageMixin
 from core.test_utils import install_pages_theme
+from collectors.models import ForgeRelease
 from files.models import Attachment, File
 from projects.models import Project
 from strava_integration.models import StravaActivity
@@ -220,3 +221,45 @@ class WritingTests(PagesTestCase):
         self.post("One", Post.ARTICLE)
         SiteConfiguration.objects.update(feed_placement={"article": "hidden"})
         self.assertEqual(self.titles(), [])
+
+
+class PostPageTests(PagesTestCase):
+    def page(self, post):
+        response = self.client.get(post.get_absolute_url())
+        self.assertEqual(response.status_code, 200)
+        return response.context
+
+    def test_neighbours_are_of_the_same_kind_and_live(self):
+        old, same, new = [self.post(title, Post.ARTICLE, days) for title, days in (("a", 3), ("b", 3), ("c", 1))]
+        self.post("note", days=2)
+        self.post("later", Post.ARTICLE, -1)
+        self.assertEqual((self.page(old)["previous_post"](), self.page(old)["next_post"]()), (None, same))
+        self.assertEqual((self.page(same)["previous_post"](), self.page(same)["next_post"]()), (old, new))
+        self.assertIsNone(self.page(new)["next_post"]())
+        SiteConfiguration.objects.update(feed_placement={"article": "hidden"})
+        self.assertIsNone(self.page(same)["previous_post"]())
+
+    def test_project_and_release(self):
+        shed = Project.objects.create(name="Shed", is_public=True)
+        posts = [self.post(f"p{n}", Post.ARTICLE, n, project=shed) for n in range(5)]
+        context = self.page(posts[1])
+        self.assertEqual(context["project"], shed)
+        self.assertEqual(context["project_write_ups"](), [posts[0], posts[2], posts[3]])
+        self.assertEqual((context["project_write_up_count"](), context["release"]()), (5, None))
+
+        post = self.post("Shed v1", Post.RELEASE, project=shed, source="github", source_url="https://github.com/me/shed")
+        ForgeRelease.objects.create(project=shed, tag="v1", released_at=NOW, post=post)
+        context = self.page(post)
+        self.assertEqual(context["release"]().version, "1")
+        self.assertEqual(post.via, {"source": "github", "label": "GitHub", "url": "https://github.com/me/shed"})
+
+        shed.is_public = False
+        shed.save()
+        context = self.page(posts[1])
+        self.assertIsNone(context["project"])
+        self.assertEqual((context["project_write_ups"](), context["project_write_up_count"]()), ([], 0))
+        self.assertEqual(Post.objects.get(pk=post.pk).via["url"], "")
+
+    def test_reading_minutes(self):
+        self.assertEqual(Post(content="").reading_minutes, 1)
+        self.assertEqual(Post(content="word " * 1400).reading_minutes, 6)

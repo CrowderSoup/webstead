@@ -179,6 +179,11 @@ class Post(models.Model):
         ids match those in ``html()``; titles are plain text."""
         return self._render()[1]
 
+    @property
+    def reading_minutes(self):
+        """At 230 words a minute, and at least 1."""
+        return max(1, round(len(self.content.split()) / 230))
+
     def summary(self):
         return Truncator(strip_tags(self.html())).chars(500, truncate="...")
     
