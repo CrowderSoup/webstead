@@ -105,6 +105,7 @@ INSTALLED_APPS = [
     "core.apps.CoreConfig",
     "blog.apps.BlogConfig",
     "projects.apps.ProjectsConfig",
+    "collectors.apps.CollectorsConfig",
     "files.apps.FilesConfig",
     "micropub.apps.MicropubConfig",
     "indieauth.apps.IndieauthConfig",
