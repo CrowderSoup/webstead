@@ -65,7 +65,7 @@ FORGEJO_WEBHOOK_SECRET = env("FORGEJO_WEBHOOK_SECRET", default="")
 FORGEJO_URL = env("FORGEJO_URL", default="").rstrip("/")
 FORGEJO_TOKEN = env("FORGEJO_TOKEN", default="")
 
-# vTodo, for the tasks of the project on the bench (collectors/bench.py).
+# vTodo, for the tasks tagged "bench" (collectors/bench.py).
 VTODO_API_URL = env("VTODO_API_URL", default="").rstrip("/")
 VTODO_API_TOKEN = env("VTODO_API_TOKEN", default="")
 
@@ -369,7 +369,7 @@ CELERY_BEAT_SCHEDULE = {
     },
     "sync-vtodo-bench": {
         "task": "collectors.tasks.sync_vtodo_bench",
-        "schedule": 600,  # does nothing unless vTodo is set up and its project is on the bench
+        "schedule": 600,  # does nothing unless vTodo is set up
     },
     "collect-social": {
         "task": "collectors.social.tasks.collect_social",

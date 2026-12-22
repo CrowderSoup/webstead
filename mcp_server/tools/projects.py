@@ -26,7 +26,6 @@ _TEXT_FIELDS = (
     "repo_name",
     "bench_blurb",
     "bench_target",
-    "vtodo_project_id",
 )
 _FIELDS = (*_TEXT_FIELDS, "family", "status", "is_public", "featured", "sort_order", "started_on", "stack", "forge")
 

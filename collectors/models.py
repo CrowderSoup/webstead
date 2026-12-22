@@ -129,23 +129,20 @@ class ForgeRelease(models.Model):
 
 
 class BenchSnapshot(models.Model):
-    """The bench project's vTodo tasks as of the last good sync.
+    """The vTodo tasks tagged ``bench`` as of the last good sync. There is one row.
 
-    Read it through ``collectors.bench.current_bench``, which makes sure it
-    belongs to the project on the bench.
+    Read it through ``collectors.bench.current_bench``.
     """
 
     STALE_AFTER = timedelta(hours=1)
 
-    project = models.OneToOneField("projects.Project", on_delete=models.CASCADE, related_name="bench_snapshot")
-    vtodo_project_id = models.CharField(max_length=64)
-    done = models.PositiveIntegerField()
-    total = models.PositiveIntegerField()
+    done = models.PositiveIntegerField(help_text="Finished in the last two weeks.")
+    total = models.PositiveIntegerField(help_text="Those and the open ones.")
     tasks = models.JSONField(default=list, help_text='{"title", "state"} dicts; state is todo, doing or done.')
     synced_at = models.DateTimeField()
 
     def __str__(self):
-        return f"{self.project}: {self.done}/{self.total}"
+        return f"{self.done}/{self.total}"
 
     @property
     def percent(self):
