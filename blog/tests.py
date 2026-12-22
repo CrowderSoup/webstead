@@ -1853,13 +1853,37 @@ class FeedPlacementTests(TestCase):
             self.client.get(reverse("posts_feed")), "<guid>http://testserver/blog/post/the-article/</guid>"
         )
 
-    def test_the_feed_works_with_a_theme_that_has_no_feed_template(self):
+    def feed_under_theme(self, extra_files=()):
+        """The feed of every kind while a theme with only ``extra_files`` is active."""
         with tempfile.TemporaryDirectory() as root, override_settings(THEMES_ROOT=root):
-            build_test_theme("bare", root)
+            build_test_theme("bare", root, extra_files=extra_files)
             SiteConfiguration.objects.update(active_theme="bare")
             clear_template_caches()
             self.addCleanup(clear_template_caches)
-            self.assertEqual(self.feed(), {"article"})
+            return self.client.get(reverse("posts_feed") + "?all=1")
+
+    def test_every_kind_renders_under_a_theme_without_a_feed_template(self):
+        Post.objects.all().delete()
+        for kind, _label in Post.KIND_CHOICES:
+            Post.objects.create(
+                title=f"The {kind}",
+                kind=kind,
+                content=f"Body of {kind}",
+                published_on=timezone.now(),
+                like_of="https://example.com/" if kind == Post.LIKE else "",
+                repost_of="https://example.com/" if kind == Post.REPOST else "",
+                in_reply_to="https://example.com/" if kind in (Post.REPLY, Post.RSVP) else "",
+                bookmark_of="https://example.com/" if kind == Post.BOOKMARK else "",
+            )
+        response = self.feed_under_theme()
+        self.assertEqual(response.status_code, 200)
+        for kind, _label in Post.KIND_CHOICES:
+            with self.subTest(kind=kind):
+                self.assertContains(response, f"Body of {kind}")
+
+    def test_a_theme_can_override_the_feed_template(self):
+        response = self.feed_under_theme([("templates/blog/feed_item.html", "Themed {{ post.title }}")])
+        self.assertContains(response, "Themed The article")
 
     def test_a_feed_request_keeps_its_own_state(self):
         from .feeds import render_to_string as real_render
