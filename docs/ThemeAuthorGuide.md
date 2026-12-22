@@ -12,7 +12,7 @@ A theme controls **presentation only**. It defines:
 
 - HTML templates
 - CSS and other static assets
-- Optional, user-configurable theme settings
+- Optional constants, such as colors, in `theme.json`
 
 A theme **does not**:
 
@@ -22,6 +22,19 @@ A theme **does not**:
 - Change application behavior
 
 If something affects how data is fetched, stored, or processed, it does not belong in a theme.
+
+---
+
+## How a Change Goes Live
+
+A theme has a published revision, which visitors see when the theme is active, and at most one draft.
+
+1. Save changes to the draft, by asking Claude or by uploading a zip in **Settings → Themes**. The whole theme is checked first. When something is wrong nothing is saved, and the message names the file and line.
+2. Open the preview link. Each save makes a new link.
+3. Publish. If the theme is active, visitors see it on their next page.
+4. If it was a mistake, go back to an earlier revision, from the same page or with `revert_theme`.
+
+If you work through the MCP tools, call `get_theme_contract` first. It lists every page with its variables, the tags you may load, the URL names and the limits, as this version of the site has them.
 
 ---
 
@@ -41,7 +54,7 @@ templates/
 You can safely assume:
 
 - Only one theme is active at a time
-- Templates are never mixed between themes
+- A page your theme leaves out comes from the site's plain templates, then from the built-in theme. Otherwise templates are never mixed between themes
 
 ---
 
@@ -52,10 +65,8 @@ You can safely assume:
 Use it to:
 
 - Name and describe your theme
-- Declare configurable settings
+- Hold constants, such as colors and widths
 - Expose metadata to templates
-
-Keep it small and stable. Changing keys later can break existing sites.
 
 ### Minimal example
 
@@ -69,74 +80,34 @@ This is a valid theme.
 
 ---
 
-## Theme Settings: Designing for Flexibility
+## Constants in `theme.json`
 
-Theme settings let site owners customize presentation without editing code.
-
-Good candidates for settings:
-
-- Colors
-- Font stacks
-- Layout widths
-- Toggles for optional UI elements
-
-Bad candidates:
-
-- Content
-- Feature flags
-- Anything that changes application behavior
-
-### Defining settings
+Write a value that several templates or styles share once, in `settings.fields`:
 
 ```json
 {
+  "label": "My Theme",
   "settings": {
     "fields": {
-      "accent_color": {
-        "type": "color",
-        "label": "Accent color",
-        "default": "#cc3f2e"
-      },
-      "overlay_shadow": {
-        "type": "color_alpha",
-        "label": "Overlay shadow",
-        "default": "rgba(0, 0, 0, 0.08)"
-      }
+      "accent_color": { "type": "color", "default": "#cc3f2e" },
+      "overlay_shadow": { "type": "color_alpha", "default": "rgba(0, 0, 0, 0.08)" }
     }
   }
 }
 ```
 
-Supported field types: `string`, `text`, `boolean`, `number`, `color`, `color_alpha`, `select`.
-
-Use `color_alpha` when you need CSS colors with opacity (e.g. `rgba(...)` values). Use `color` for opaque hex colors.
-
-Guidelines:
-
-- Always provide sensible defaults
-- Prefer fewer settings over more
-- Settings should feel safe to change
-
----
-
-## Using Settings in Templates
-
-When your theme is active, settings are available as `theme.settings`.
+and read it as `theme.settings`:
 
 ```html
 <style>
   :root {
-    --accent: {{ theme.settings.accent_color|default:"#cc3f2e" }};
-    --shadow: {{ theme.settings.overlay_shadow|default:"rgba(0,0,0,0.08)" }};
+    --accent: {{ theme.settings.accent_color }};
+    --shadow: {{ theme.settings.overlay_shadow }};
   }
 </style>
 ```
 
-Best practices:
-
-- Treat settings as optional
-- Always guard with defaults
-- Centralize CSS variables instead of scattering settings throughout templates
+To change the value, edit its `default` and publish. There is no settings form. A static CSS file can't use `theme.settings`, so set CSS variables in `base.html` as above and use those.
 
 ---
 
@@ -163,7 +134,6 @@ Available on most views:
 - `request` — the current request object
 - `user` — the authenticated user, if any
 - `messages` — Django messages framework
-- `now` — current datetime (provided by Django's `django.template.context_processors.now`)
 
 ### Site configuration context
 
@@ -186,9 +156,8 @@ Provided by the `core.context_processors.theme` context processor:
 - `active_theme` — the active theme (`slug`, `label`, `metadata`, `widget_areas`, `static_prefix`)
 - `theme.slug` — the theme slug
 - `theme.label` — the human-friendly label
-- `theme.metadata` — all extra keys from `theme.json`
-- `theme.settings` — resolved settings dict with defaults applied
-- `theme.settings_schema` — raw settings schema from `theme.json`
+- `theme.metadata` — all of `theme.json`
+- `theme.settings` — the default of each field in `theme.json`'s `settings.fields`
 - `theme.static_prefix` — where the theme's static files are stored; use `{% theme_static %}` for URLs
 
 ### `SiteConfiguration` fields
@@ -520,7 +489,7 @@ You are not required to use this pattern, but it keeps templates readable.
 
 ### Error templates
 
-Error templates (`400.html`, `403.html`, `404.html`, `500.html`) receive only minimal context. Assume context processors may not run. Do not reference `settings`, `theme`, or `menu_items` in error templates without a fallback.
+Keep the error templates (`400.html`, `403.html`, `404.html`, `500.html`) simple. They normally get the usual context, but they are also what visitors see when the database is down, so don't rely on `settings`, `theme`, or `menu_items` without a fallback.
 
 ### Base template blocks
 
@@ -584,10 +553,9 @@ Aim for:
 
 - Using `settings.site_name` — the field is `settings.title`
 - Relying on undocumented context variables
-- Assuming a setting always exists — always guard with `|default`
 - Hard-coding static paths — always use `theme_static`
 - Using themes to implement features
-- Assuming error templates have full context
+- Needing the full context in an error template
 
 If you find yourself needing logic, stop and reconsider the design.
 
@@ -595,15 +563,12 @@ If you find yourself needing logic, stop and reconsider the design.
 
 ## Testing Your Theme
 
-Before sharing or publishing a theme:
+Before publishing, open the draft's preview link. It shows the whole site with the draft, and only to people who have the link. In the preview:
 
-- Test with no settings changed
-- Test with extreme setting values
 - Test missing content (no title, no author, no menu items)
 - Test all post kinds: article, note, photo, activity, like, reply, repost, event, rsvp, checkin, bookmark
 - Test with comments enabled and disabled
 - Test with no site author configured
-- Switch between themes to confirm isolation
 
 A good theme fails quietly and predictably.
 

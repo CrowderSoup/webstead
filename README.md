@@ -39,20 +39,41 @@ static/
 How it works:
 
 - Themes live in object storage as immutable revisions, under `theme-revisions/<theme id>/<revision id>/`. Publishing a revision takes effect on the next request in every process, with no cache clearing or `collectstatic`.
-- Templates resolve from the active theme first (using the same relative paths as the default templates) and fall back to the built-in app templates when missing.
+- Templates resolve from the active theme first (using the same relative paths as the default templates) then from the site's plain templates, then from the built-in theme.
 - Reference static assets with `{% theme_static 'css/theme.css' %}`. Files under `static/` are public; templates and `theme.json` are private.
 - The built-in theme, `themes/webstead-default-2026`, stays on disk and is read-only. The site uses it when no theme is active, or when the active theme can't be read from storage.
 - The `theme` context processor exposes:
   - `theme.slug` / `theme.label`
-  - `theme.metadata` for any extra fields defined in `theme.json`
+  - `theme.metadata` for everything in `theme.json`
+  - `theme.settings` for the defaults in `theme.json`'s `settings.fields`. They are constants: to change one, edit the theme
 
-Create and edit themes with the MCP theme tools (`create_theme`, `write_theme_files`, `activate_theme`). Each change is checked, including that every template compiles, and can be previewed before it goes live.
+### Changing a theme
+
+Every change goes to a draft. Visitors see nothing until the draft is published, so it is safe to edit the active theme.
+
+With Claude ([connect it](docs/ConnectClaude.md) with the `themes` scope), describe the change. The tools are:
+
+| Tool | What it does |
+| --- | --- |
+| `list_themes`, `get_theme`, `read_theme_file` | Look at themes, their files, and their revisions |
+| `get_theme_contract` | What a theme may contain, and what each page gives its template |
+| `create_theme` | Start a theme, empty or as a copy of another one |
+| `create_theme_upload` | Get a signed URL to send one file to, such as an image |
+| `save_theme_draft` | Write, edit, or delete files in the draft |
+| `publish_theme`, `activate_theme`, `revert_theme` | Change what is live. Each shows a plan first |
+| `discard_theme_draft` | Drop the draft |
+
+Without Claude, go to **Settings → Themes** in the admin: download a theme as a zip, change it, and upload it again. The upload becomes the draft. The same page has previews, Publish, Activate, Discard, and the list of revisions to go back to.
+
+A theme is checked before it is saved, including that every template compiles. See the [Theme Author Guide](docs/ThemeAuthorGuide.md) and the [Theme Spec](docs/ThemeSpec.md).
+
+To move a theme that you keep in git to the site, zip the folder that has `theme.json` in it and upload that.
 
 ### Themes from before revisions
 
 `manage.py theme_import` runs at startup and imports the active theme, and every theme with an install record, from the old locations: `themes/<slug>/` in the bucket, or `themes/<slug>/` on disk. It never changes the old copies and skips themes it has already imported. Set `THEME_IMPORT=false` to skip it. `THEMES_ROOT` and `THEME_STORAGE_PREFIX` say where the old copies are.
 
-The theme pages in the admin still edit those old copies, which no longer affect the site.
+Theme settings that were saved in the admin become the defaults in the imported `theme.json`, so the site looks the same. Values saved for the built-in theme are not carried over, because it is read-only. The import prints a message if there are any.
 
 ## Micropub and Webmention
 
