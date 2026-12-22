@@ -54,6 +54,20 @@ def _parse_start_date(activity: dict):
     return parsed or dj_timezone.now()
 
 
+def activity_metrics(activity: dict) -> dict:
+    """StravaActivity field values from a Strava activity (summary or detailed)."""
+    # Not start_date_local: it is local time labelled as UTC.
+    start_date = activity.get("start_date")
+    return {
+        "distance_m": activity.get("distance"),
+        "moving_time_s": activity.get("moving_time"),
+        "elevation_m": activity.get("total_elevation_gain"),
+        "activity_type": activity.get("sport_type") or activity.get("type") or "",
+        "started_at": parse_datetime(start_date) if start_date else None,
+        "metrics_synced_at": dj_timezone.now(),
+    }
+
+
 def _activity_verb(activity_type: str) -> str:
     if not activity_type:
         return "Did an activity"
@@ -291,7 +305,9 @@ def import_activity(account, strava_activity_id, *, skip_if_private=False):
             post.save(update_fields=["mf2"])
 
         try:
-            link = StravaActivity.objects.create(post=post, strava_activity_id=strava_activity_id)
+            link = StravaActivity.objects.create(
+                post=post, strava_activity_id=strava_activity_id, **activity_metrics(activity)
+            )
         except IntegrityError:
             # Lost a race with another import of the same activity — roll the
             # whole thing back rather than leaving an orphaned duplicate post.
@@ -312,7 +328,8 @@ def soft_delete_activity_post(link: StravaActivity) -> None:
 def update_activity(account, strava_activity_id):
     """
     Refresh a previously-imported activity's post from Strava's current
-    data: title, content, stats (mf2), and any photos added since import.
+    data: title, content, stats (mf2 and the link's metrics), and any photos
+    added since import.
 
     A no-op (returns None) if this activity was never imported -- create
     events and the reconciliation task are what create posts in the first
@@ -357,6 +374,11 @@ def update_activity(account, strava_activity_id):
         post.mf2 = mf2
 
     post.save(update_fields=["title", "content", "mf2"])
+
+    metrics = activity_metrics(activity)
+    for field, value in metrics.items():
+        setattr(link, field, value)
+    link.save(update_fields=list(metrics))
 
     _sync_photos(link, account, strava_activity_id)
 

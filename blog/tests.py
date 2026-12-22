@@ -10,8 +10,10 @@ from micropub.models import Webmention
 from .views import _interaction_payload
 import copy
 import json
+import re
 from unittest.mock import patch
 
+import markdown
 import requests
 
 from .mf2 import (
@@ -74,6 +76,57 @@ class PostModelTests(TestCase):
         rendered = post.html()
 
         self.assertIn("<strong>bold</strong>", rendered)
+
+    def test_headings_get_unique_ids_that_match_the_toc(self):
+        content = "\n\n".join([
+            "# Setup & *run*", "## Step", "text", "## Step", "#### `a < b`", "## 日本語", "## !!!", "# Comments",
+            "```\n# not a heading\n```",
+        ])
+        post, other = (Post.objects.create(title=title, content=content) for title in ("One", "Two"))
+
+        prefix = f"p{post.pk}-"
+        self.assertEqual(
+            post.toc,
+            [
+                {"level": 1, "id": f"{prefix}setup-run", "title": "Setup & run"},
+                {"level": 2, "id": f"{prefix}step", "title": "Step"},
+                {"level": 2, "id": f"{prefix}step_1", "title": "Step"},
+                {"level": 4, "id": f"{prefix}a-b", "title": "a < b"},
+                {"level": 2, "id": f"{prefix}日本語", "title": "日本語"},
+                {"level": 2, "id": f"{prefix}section", "title": "!!!"},
+                {"level": 1, "id": f"{prefix}comments", "title": "Comments"},
+            ],
+        )
+        for entry in post.toc:
+            self.assertIn(f'<h{entry["level"]} id="{entry["id"]}">', post.html())
+        self.assertFalse({e["id"] for e in post.toc} & {e["id"] for e in other.toc})
+
+    def test_toc_only_adds_ids_to_the_html(self):
+        content = (
+            "Intro\n\n[TOC]\n\n## One *two*\n\nSetext\n------\n\n- a\n- b\n\n<h2 id=\"mine\">Raw</h2>\n\n"
+            "```python\n# code\n[TOC]\n```\n\nA & B &copy; <em>x</em>\n\n### AT&T \\*star\\*\n"
+        )
+        post = Post.objects.create(title="Old post", content=content)
+        before = markdown.Markdown(extensions=["fenced_code"]).convert(content)
+
+        self.assertEqual(re.sub(r' id="p\d+-[^"]*"', "", post.html()), before)
+        self.assertIn("<p>[TOC]</p>", post.html())
+        self.assertEqual([entry["title"] for entry in post.toc], ["One two", "Setext", "AT&T *star*"])
+
+    def test_no_headings_means_an_empty_toc(self):
+        self.assertEqual(Post.objects.create(title="T", content="Just text").toc, [])
+
+    def test_a_post_page_renders_the_markdown_once(self):
+        post = Post.objects.create(title="T", content="## One", published_on=timezone.now())
+
+        with patch("blog.models.markdown.Markdown", wraps=markdown.Markdown) as render:
+            response = self.client.get(post.get_absolute_url())
+            self.assertContains(response, f'<h2 id="p{post.pk}-one">One</h2>')
+            self.assertEqual(render.call_count, 1)
+
+            post.html()
+            post.content = "## Two"
+            self.assertEqual([entry["title"] for entry in post.toc], ["Two"])
 
     def test_summary_truncates_and_strips_markdown(self):
         content = "**markdown** " + ("body " * 200)

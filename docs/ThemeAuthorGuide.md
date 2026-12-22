@@ -267,7 +267,9 @@ Relations and helpers:
 - `post.attachments` — generic relation; use `post.attachments.all`
 - `post.photo_attachments` — property: attachments filtered to `role="photo"`
 - `post.gpx_attachment` — property: first attachment with `role="gpx"`, or `None`
-- `post.html()` — markdown rendered to safe HTML (fenced code blocks supported)
+- `post.html()` — markdown rendered to safe HTML (fenced code blocks supported). Headings get ids like `p12-getting-started`, where 12 is the post's id
+- `post.toc` — list of the headings in `post.html()`, in order, for an "On this page" list. Each has `level` (1–6), `id`, and `title` (plain text); empty when there are none:
+  `{% for entry in post.toc %}<a href="#{{ entry.id }}">{{ entry.title }}</a>{% endfor %}`
 - `post.summary()` — plain-text excerpt, max ~500 chars
 - `post.is_published()` — boolean; `True` when `published_on` is set
 - `post.get_absolute_url()` — URL to the post detail page

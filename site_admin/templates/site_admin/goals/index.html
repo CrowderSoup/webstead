@@ -1,0 +1,55 @@
+{% extends "site_admin/base.html" %}
+
+{% block title %}Goals{% endblock %}
+
+{% block content %}
+  <div class="flex flex-col gap-6">
+    <section class="flex flex-wrap items-center justify-between gap-4">
+      <div>
+        <div class="text-sm uppercase tracking-[0.2em] text-(--admin-muted)">Content</div>
+        <h1 class="text-2xl font-semibold">Goals</h1>
+        <p class="mt-1 text-sm text-(--admin-muted)">Things to reach this year, counted from posts, Strava, or a list you keep.</p>
+      </div>
+      <a
+        href="{% url 'site_admin:goal_create' %}"
+        class="rounded-full bg-(--admin-accent) px-4 py-2 text-sm font-semibold text-white transition hover:bg-(--admin-accent-strong)"
+      >
+        New goal
+      </a>
+    </section>
+
+    <section class="rounded-3xl border border-(--admin-border) bg-(--admin-surface) p-6 shadow-xs">
+      <div class="grid gap-4 md:grid-cols-2">
+        {% for progress in goals %}
+          <div class="flex flex-col gap-4 rounded-2xl border border-(--admin-border) bg-white p-4">
+            <div>
+              <div class="text-sm text-(--admin-muted)">
+                {% if progress.goal.year %}{{ progress.goal.year|stringformat:"d" }}{% else %}{{ progress.goal.starts_on|date:"M j, Y" }} – {{ progress.goal.ends_on|date:"M j, Y" }}{% endif %}
+              </div>
+              <div class="text-lg font-semibold">{{ progress.goal.title }}</div>
+            </div>
+            <div>
+              <progress class="w-full" max="100" value="{{ progress.percent }}" aria-label="{{ progress.goal.title }}"></progress>
+              <div class="text-sm text-(--admin-muted)">{{ progress.summary }} ({{ progress.percent }}%)</div>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <span class="rounded-full bg-(--admin-bg) px-3 py-1 text-xs font-semibold uppercase tracking-wide text-(--admin-muted)">
+                {% if progress.goal.is_active %}Active{% else %}Inactive{% endif %}
+              </span>
+              <a
+                href="{% url 'site_admin:goal_edit' goal_id=progress.goal.pk %}"
+                class="rounded-full border border-(--admin-border) px-3 py-1 text-xs font-semibold text-(--admin-ink) transition hover:bg-(--admin-bg)"
+              >
+                Edit
+              </a>
+            </div>
+          </div>
+        {% empty %}
+          <div class="rounded-2xl border border-dashed border-(--admin-border) bg-(--admin-bg) p-6 text-center text-sm text-(--admin-muted)">
+            No goals yet.
+          </div>
+        {% endfor %}
+      </div>
+    </section>
+  </div>
+{% endblock %}
