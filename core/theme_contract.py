@@ -64,8 +64,8 @@ EVERY_PAGE = {
     "theme_pages": "URLs of the pages this theme switches on by having a template for them: projects, stream, "
     "writing, now, about. Empty for one it doesn't have, so {% if theme_pages.now %} works in a menu.",
     "live_commit": "The newest commit of a public project, or None: project, subject, url, authored_at.",
-    "active_theme": "The theme being rendered. render_widget_area needs it.",
-    "theme": "slug, label, metadata (all of theme.json), settings (the defaults in theme.json), widget_areas.",
+    "active_theme": "The theme being rendered. theme_static needs it.",
+    "theme": "slug, label, metadata (all of theme.json), settings (the defaults in theme.json).",
 }
 CARD = (
     "project (name, slug, html, description, family, status, stack, color, featured, is_on_bench, repo_url, live_url, "
@@ -361,8 +361,8 @@ def contract() -> dict:
         },
         "theme_json": {
             "required": "label (or name).",
-            "optional": "slug (must be the theme's own), version (a string), author, description, "
-            "widget_areas (a list of {slug, label}) and settings. Templates can read all of it as theme.metadata.",
+            "optional": "slug (must be the theme's own), version (a string), author, description "
+            "and settings. Templates can read all of it as theme.metadata.",
             "settings": "Constants for templates: {\"fields\": {\"accent\": {\"type\": \"color\", "
             "\"default\": \"#cc3368\"}}} makes {{ theme.settings.accent }} render #cc3368. To change a value, "
             "edit its default. There is no form for them.",

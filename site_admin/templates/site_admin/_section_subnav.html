@@ -12,8 +12,6 @@
               Themes
             {% elif current == 'menu_list' or current == 'menu_create' or current == 'menu_edit' or current == 'menu_item_delete' or current == 'menu_delete' %}
               Menus
-            {% elif current == 'widget_list' or current == 'widget_add' or current == 'widget_edit' or current == 'widget_delete' %}
-              Widgets
             {% elif current == 'indieauth_settings' or current == 'indieauth_client_create' or current == 'indieauth_client_detail' or current == 'indieauth_client_edit' %}
               IndieAuth
             {% elif current == 'mastodon_settings' or current == 'mastodon_disconnect' %}
@@ -36,7 +34,6 @@
         <a href="{% url 'site_admin:site_settings' %}" class="rounded-xl px-3 py-1.5 text-xs font-semibold transition {% if current == 'site_settings' %}bg-(--admin-accent) text-white{% else %}border border-(--admin-border) text-(--admin-ink) hover:bg-(--admin-bg){% endif %}">General</a>
         <a href="{% url 'site_admin:theme_settings' %}" class="rounded-xl px-3 py-1.5 text-xs font-semibold transition {% if current == 'theme_settings' %}bg-(--admin-accent) text-white{% else %}border border-(--admin-border) text-(--admin-ink) hover:bg-(--admin-bg){% endif %}">Themes</a>
         <a href="{% url 'site_admin:menu_list' %}" class="rounded-xl px-3 py-1.5 text-xs font-semibold transition {% if current == 'menu_list' or current == 'menu_create' or current == 'menu_edit' or current == 'menu_item_delete' or current == 'menu_delete' %}bg-(--admin-accent) text-white{% else %}border border-(--admin-border) text-(--admin-ink) hover:bg-(--admin-bg){% endif %}">Menus</a>
-        <a href="{% url 'site_admin:widget_list' %}" class="rounded-xl px-3 py-1.5 text-xs font-semibold transition {% if current == 'widget_list' or current == 'widget_add' or current == 'widget_edit' or current == 'widget_delete' %}bg-(--admin-accent) text-white{% else %}border border-(--admin-border) text-(--admin-ink) hover:bg-(--admin-bg){% endif %}">Widgets</a>
         <a href="{% url 'site_admin:indieauth_settings' %}" class="rounded-xl px-3 py-1.5 text-xs font-semibold transition {% if current == 'indieauth_settings' or current == 'indieauth_client_create' or current == 'indieauth_client_detail' or current == 'indieauth_client_edit' %}bg-(--admin-accent) text-white{% else %}border border-(--admin-border) text-(--admin-ink) hover:bg-(--admin-bg){% endif %}">IndieAuth</a>
         <a href="{% url 'site_admin:mastodon_settings' %}" class="rounded-xl px-3 py-1.5 text-xs font-semibold transition {% if current == 'mastodon_settings' or current == 'mastodon_disconnect' %}bg-(--admin-accent) text-white{% else %}border border-(--admin-border) text-(--admin-ink) hover:bg-(--admin-bg){% endif %}">Mastodon</a>
         <a href="{% url 'site_admin:strava_settings' %}" class="rounded-xl px-3 py-1.5 text-xs font-semibold transition {% if current == 'strava_settings' or current == 'strava_disconnect' or current == 'strava_import' %}bg-(--admin-accent) text-white{% else %}border border-(--admin-border) text-(--admin-ink) hover:bg-(--admin-bg){% endif %}">Strava</a>
@@ -50,7 +47,6 @@
           <option value="{% url 'site_admin:site_settings' %}" {% if current == 'site_settings' %}selected{% endif %}>General</option>
           <option value="{% url 'site_admin:theme_settings' %}" {% if current == 'theme_settings' %}selected{% endif %}>Themes</option>
           <option value="{% url 'site_admin:menu_list' %}" {% if current == 'menu_list' or current == 'menu_create' or current == 'menu_edit' or current == 'menu_item_delete' or current == 'menu_delete' %}selected{% endif %}>Menus</option>
-          <option value="{% url 'site_admin:widget_list' %}" {% if current == 'widget_list' or current == 'widget_add' or current == 'widget_edit' or current == 'widget_delete' %}selected{% endif %}>Widgets</option>
           <option value="{% url 'site_admin:indieauth_settings' %}" {% if current == 'indieauth_settings' or current == 'indieauth_client_create' or current == 'indieauth_client_detail' or current == 'indieauth_client_edit' %}selected{% endif %}>IndieAuth</option>
           <option value="{% url 'site_admin:mastodon_settings' %}" {% if current == 'mastodon_settings' or current == 'mastodon_disconnect' %}selected{% endif %}>Mastodon</option>
           <option value="{% url 'site_admin:strava_settings' %}" {% if current == 'strava_settings' or current == 'strava_disconnect' or current == 'strava_import' %}selected{% endif %}>Strava</option>

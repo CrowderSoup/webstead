@@ -87,7 +87,6 @@ _NAV_SECTIONS = {
         "menu_list", "menu_create", "menu_edit", "menu_item_delete", "menu_delete",
     },
     "advanced": {
-        "widget_list", "widget_add", "widget_reorder", "widget_edit", "widget_delete",
         "indieauth_settings", "indieauth_client_create", "indieauth_client_detail", "indieauth_client_edit",
         "mastodon_settings", "mastodon_disconnect",
         "error_log_list", "error_log_detail",
@@ -101,8 +100,6 @@ _NAV_SECTIONS = {
         "collector_list",
     },
     "integrations": {
-        "widget_list", "widget_add", "widget_reorder",
-        "widget_edit", "widget_delete",
         "mastodon_settings", "mastodon_disconnect",
     },
     "diagnostics": {

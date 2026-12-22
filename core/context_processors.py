@@ -92,7 +92,6 @@ def theme(request):
             "settings": active_theme.settings,
             "template_prefix": active_theme.template_prefix,
             "static_prefix": active_theme.static_prefix,
-            "widget_areas": active_theme.widget_areas,
         },
     }
 

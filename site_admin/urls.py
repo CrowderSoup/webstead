@@ -203,12 +203,6 @@ urlpatterns = [
     path("goals/new/", goal_views.goal_edit, name="goal_create"),
     path("goals/<int:goal_id>/", goal_views.goal_edit, name="goal_edit"),
     path("goals/<int:goal_id>/delete/", goal_views.goal_delete, name="goal_delete"),
-    # Widgets (under settings)
-    path("settings/widgets/", views.widget_list, name="widget_list"),
-    path("settings/widgets/add/", views.widget_add, name="widget_add"),
-    path("settings/widgets/reorder/", views.widget_reorder, name="widget_reorder"),
-    path("settings/widgets/<int:pk>/edit/", views.widget_edit, name="widget_edit"),
-    path("settings/widgets/<int:pk>/delete/", views.widget_delete, name="widget_delete"),
     path("collectors/", collector_views.collector_list, name="collector_list"),
     # Mastodon
     path("mastodon/", views.mastodon_settings, name="mastodon_settings"),

@@ -67,6 +67,17 @@ class ThemeStorageMixin:
 
 
 class ThemeStoreTests(ThemeStorageMixin, TestCase):
+    def test_a_theme_made_for_widgets_still_works(self):
+        source = '{% load static author widgets %}<p>[{% render_widget_area "footer" %}]</p>'
+        install_test_theme(
+            "older",
+            activate=True,
+            extra_files=[(INDEX, source)],
+            metadata={"widget_areas": [{"slug": "footer", "label": "Footer"}]},
+        )
+
+        self.assertContains(self.client.get("/"), "<p>[]</p>", html=True)
+
     def test_a_patch_makes_a_new_revision_and_leaves_the_published_one(self):
         theme = install_test_theme("sample", extra_files=[("static/css/a.css", "a{}")])
         published = theme.published_revision

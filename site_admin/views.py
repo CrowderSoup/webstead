@@ -61,7 +61,6 @@ from core.theme_pages import page_urls, url_for_page
 from collectors.models import SocialResponse
 from collectors.social.moderation import moderate as moderate_social_response
 from collectors.unwritten import unwritten_weeks, week_as_markdown
-from core.theme_runtime import configured_theme
 from projects.models import Project
 from micropub.models import MicropubRequestLog, Webmention
 from indieauth.models import (
@@ -92,7 +91,6 @@ from .forms import (
     RedirectForm,
     SiteConfigurationForm,
     CommentFilterForm,
-    WidgetInstanceForm,
     UserAgentBotRuleForm,
     WebmentionCreateForm,
     WebmentionFilterForm,
@@ -3639,94 +3637,6 @@ def nearby_checkin_places(request):
 
     places.sort(key=lambda p: p["distance_km"])
     return JsonResponse({"places": places[:10]})
-
-
-# ---------------------------------------------------------------------------
-# Widget management views
-# ---------------------------------------------------------------------------
-
-
-@require_http_methods(["GET"])
-def widget_list(request):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    from widgets.models import WidgetInstance
-
-    widgets = WidgetInstance.objects.all()
-    areas = configured_theme().widget_areas
-
-    return render(request, "site_admin/widgets/index.html", {
-        "widgets": widgets,
-        "areas": areas,
-    })
-
-
-@require_http_methods(["GET", "POST"])
-def widget_add(request):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    form = WidgetInstanceForm(request.POST or None)
-    if request.method == "POST" and form.is_valid():
-        obj = form.save_instance()
-        messages.success(request, "Widget added successfully.")
-        return redirect("site_admin:widget_list")
-
-    return render(request, "site_admin/widgets/edit.html", {"form": form, "widget": None})
-
-
-@require_http_methods(["GET", "POST"])
-def widget_edit(request, pk):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    from widgets.models import WidgetInstance
-
-    widget = get_object_or_404(WidgetInstance, pk=pk)
-    form = WidgetInstanceForm(request.POST or None, instance=widget)
-    if request.method == "POST" and form.is_valid():
-        form.save_instance()
-        messages.success(request, "Widget updated successfully.")
-        return redirect("site_admin:widget_list")
-
-    return render(request, "site_admin/widgets/edit.html", {"form": form, "widget": widget})
-
-
-@require_POST
-def widget_delete(request, pk):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    from widgets.models import WidgetInstance
-
-    widget = get_object_or_404(WidgetInstance, pk=pk)
-    widget.delete()
-    messages.success(request, "Widget deleted.")
-    return redirect("site_admin:widget_list")
-
-
-@require_POST
-def widget_reorder(request):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    from widgets.models import WidgetInstance
-
-    try:
-        data = json.loads(request.body)
-        order_map = data.get("order", {})
-        for pk_str, order_val in order_map.items():
-            WidgetInstance.objects.filter(pk=int(pk_str)).update(order=int(order_val))
-    except Exception as exc:
-        return JsonResponse({"error": str(exc)}, status=400)
-
-    return JsonResponse({"status": "ok"})
 
 
 # ---------------------------------------------------------------------------

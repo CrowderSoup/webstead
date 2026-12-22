@@ -155,7 +155,7 @@ Provided by the `core.context_processors.site_configuration` context processor:
 
 Provided by the `core.context_processors.theme` context processor:
 
-- `active_theme` — the active theme (`slug`, `label`, `metadata`, `widget_areas`, `static_prefix`)
+- `active_theme` — the active theme (`slug`, `label`, `metadata`, `static_prefix`)
 - `theme.slug` — the theme slug
 - `theme.label` — the human-friendly label
 - `theme.metadata` — all of `theme.json`
