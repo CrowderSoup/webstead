@@ -64,7 +64,8 @@ def cards_for(projects) -> list[ProjectCard]:
     versions = latest_versions(projects)
     commits = {
         row["project_id"]: row
-        for row in ForgeCommit.objects.filter(project__in=projects, authored_at__lte=timezone.now())
+        for row in ForgeCommit.objects.filter(project__in=projects)
+        .dated()
         .order_by()
         .values("project_id")
         .annotate(

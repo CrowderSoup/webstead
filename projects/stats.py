@@ -30,13 +30,9 @@ def week_start(day: date) -> date:
 
 
 def latest_commit(*, include_private=False) -> ForgeCommit | None:
-    """The newest commit across projects, with ``project`` loaded.
-
-    Commits dated in the future (a wrong clock) are skipped, or one would stay
-    the latest for good.
-    """
+    """The newest commit across projects, with ``project`` loaded."""
     commits = ForgeCommit.objects.all() if include_private else ForgeCommit.objects.public()
-    return commits.filter(authored_at__lte=timezone.now()).select_related("project").first()
+    return commits.dated().select_related("project").first()
 
 
 def daily_counts(projects=None, *, weeks=26, include_private=False) -> dict[int, list[Bucket]]:

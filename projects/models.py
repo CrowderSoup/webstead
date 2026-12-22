@@ -4,6 +4,8 @@ A project is private until someone makes it public. Anything the public can
 reach (pages, feeds, the sitemap, error messages) must start from
 ``Project.objects.public()`` or ``ForgeCommit.objects.public()``.
 """
+from html import unescape
+
 import markdown
 
 from django.core.exceptions import ValidationError
@@ -12,8 +14,10 @@ from django.db import models, transaction
 from django.db.models import Q
 from django.db.models.functions import Lower
 from django.urls import reverse
+from django.utils import timezone
+from django.utils.html import strip_tags
 from django.utils.safestring import mark_safe
-from django.utils.text import slugify
+from django.utils.text import Truncator, slugify
 
 SUBJECT_MAX_LENGTH = 255
 
@@ -182,6 +186,10 @@ class Project(models.Model):
     def html(self):
         return mark_safe(markdown.Markdown(extensions=["fenced_code"]).convert(self.description))
 
+    def summary(self):
+        """The description as at most 200 characters of plain text."""
+        return Truncator(unescape(strip_tags(self.html())).strip()).chars(200, truncate="…")
+
     def public_related(self):
         """Related projects a public page may show."""
         return self.related_projects.public()
@@ -206,6 +214,10 @@ class ForgeCommitQuerySet(models.QuerySet):
     def public(self):
         """Commits a public reader may see: those of public projects."""
         return self.filter(project__is_public=True)
+
+    def dated(self):
+        """Without commits from the future (a wrong clock), or one would stay the latest for good."""
+        return self.filter(authored_at__lte=timezone.now())
 
 
 class ForgeCommit(models.Model):
