@@ -3,6 +3,7 @@ from unittest.mock import patch
 
 from django.test import override_settings
 from django.urls import reverse
+from django.test import SimpleTestCase
 from django.utils import timezone
 
 from blog import services
@@ -377,11 +378,7 @@ class NothingConnectedTests(SocialTestCase):
         self.assertFalse(CollectorState.objects.exists())
 
 
-class DownloadTests(SocialTestCase):
-    def setUp(self):
-        super().setUp()
-        patch.stopall()
-
+class DownloadTests(SimpleTestCase):
     def fetch(self, data, max_bytes=100):
         with patch("collectors.social.images.safe_urlopen") as opened:
             opened.return_value.__enter__.return_value.read.side_effect = lambda size: data[:size]
