@@ -9,8 +9,8 @@ logger = logging.getLogger(__name__)
 
 @register.simple_tag(takes_context=True)
 def render_widget_area(context, area_slug: str) -> str:
-    from core.plugins import registry
     from widgets.models import WidgetInstance
+    from widgets.widget_types import get_widget_type
 
     active_theme = context.get("active_theme")
     if active_theme:
@@ -22,7 +22,7 @@ def render_widget_area(context, area_slug: str) -> str:
     instances = WidgetInstance.objects.filter(area=area_slug, is_active=True).order_by("order", "pk")
     parts = []
     for inst in instances:
-        cls = registry.get_widget_type(inst.widget_type)
+        cls = get_widget_type(inst.widget_type)
         if cls:
             try:
                 parts.append(cls().render(inst.config or {}, request=request))
