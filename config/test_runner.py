@@ -1,14 +1,14 @@
 from unittest import mock
 
-from django.db import connections
+from django.db.backends.base.base import BaseDatabaseWrapper
 from django.test.runner import DiscoverRunner
 
+_close_if_unusable_or_obsolete = BaseDatabaseWrapper.close_if_unusable_or_obsolete
 
-def _close_old_connections():
-    """django.db.close_old_connections, minus connections inside a transaction."""
-    for conn in connections.all(initialized_only=True):
-        if not conn.in_atomic_block:
-            conn.close_if_unusable_or_obsolete()
+
+def _close_unless_in_transaction(connection):
+    if not connection.in_atomic_block:
+        _close_if_unusable_or_obsolete(connection)
 
 
 class WebsteadTestRunner(DiscoverRunner):
@@ -21,12 +21,15 @@ class WebsteadTestRunner(DiscoverRunner):
     ignores close(), so only other databases fail. Django's test Client
     disconnects close_old_connections for the same reason.
 
-    Tasks import the function when they run, so patching django.db reaches them.
+    This patches the connection method, not close_old_connections, so it works
+    however a task module imports that function.
     """
 
     def setup_test_environment(self, **kwargs):
         super().setup_test_environment(**kwargs)
-        self._close_patch = mock.patch("django.db.close_old_connections", _close_old_connections)
+        self._close_patch = mock.patch.object(
+            BaseDatabaseWrapper, "close_if_unusable_or_obsolete", _close_unless_in_transaction
+        )
         self._close_patch.start()
 
     def teardown_test_environment(self, **kwargs):

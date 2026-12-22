@@ -256,6 +256,9 @@ else:
                 "PASSWORD": env("DB_PASS"),
                 "HOST": env("DB_HOST"),
                 "PORT": env("DB_PORT"),
+                # Production connects through PgBouncer in transaction mode, where a
+                # server-side cursor (.iterator()) can outlive its connection.
+                "DISABLE_SERVER_SIDE_CURSORS": True,
             }
         }
 

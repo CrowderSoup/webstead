@@ -76,3 +76,6 @@ celerybeat-schedule*
 
 # Claude Code
 .claude/
+
+# Files written by the test suite
+/test_media/
