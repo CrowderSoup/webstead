@@ -42,6 +42,7 @@ OPEN_GRAPH = {
     "og_url": "Canonical URL.",
     "og_type": "article or website.",
 }
+OPEN_GRAPH_TEXT = {name: OPEN_GRAPH[name] for name in ("og_title", "og_description", "og_url")}
 EVERY_PAGE = {
     "request": "The request.",
     "user": "The signed-in user, or an anonymous one.",
@@ -76,8 +77,9 @@ TOTALS = (
     "projects, commits (since the date in since), pushed_this_month and write_ups, over all public projects."
 )
 BENCH = (
-    "What is on the bench, or None: project (bench_blurb, bench_target and all else) and snapshot, which is None "
-    "until tasks are synced (tasks as title and state todo, doing or done; done, total, percent, synced_at, is_stale)."
+    "What is on the bench, or None: project (bench_blurb, bench_target and all else) and snapshot (tasks as title and "
+    "state todo, doing or done; done in the last two weeks, total, percent, synced_at, is_stale). Either can be None, "
+    "so test each. The tasks are what the owner is working on, not the project's: don't show them as its own."
 )
 GOALS = (
     "Active goals: goal (title, note, start, end, mode), summary like 10.6 / 13.1 mi, current_display, "
@@ -111,7 +113,7 @@ PAGES = {
     },
     "blog/posts.html": {
         "shown": "The posts listing at /blog/, with filters by kind and tag.",
-        "context": LISTING | {name: OPEN_GRAPH[name] for name in ("og_title", "og_description", "og_url")},
+        "context": LISTING | OPEN_GRAPH_TEXT,
     },
     "blog/post.html": {
         "shown": "One post, of any kind. Branch on post.kind.",
@@ -137,7 +139,8 @@ PAGES = {
             "webmention_reposts": "Reposts from other sites.",
             "webmention_total": "How many webmentions there are.",
             "social_responses": "Responses from Mastodon and Bluesky: likes, reposts, replies (a tree: each has "
-            "replies), reply_count, total, and copies (network, label, url) of the post there. A response has source, "
+            "replies), reply_count, total, and copies (network, label, url) of the post there. An imported post is its own first copy, so leave out the "
+            "one whose network is post.via.source. A response has source, "
             "author_name, author_handle, author_url, author_photo (may be empty), url, content (plain text), date and "
             "is_owner. blog/social_responses.html shows them.",
             "post_responses": "The same, with webmentions and comments included. Use it instead of the lists above "
@@ -164,6 +167,99 @@ PAGES = {
             "interaction": "What a like, repost or reply responds to, or None.",
             "media_items": "Attachments: kind, url, alt, caption, name.",
             "track_url": "Absolute URL of the GPX track, or empty.",
+        },
+    },
+    "projects/index.html": {
+        "only_with_this_template": "/projects/",
+        "shown": "All public projects.",
+        "context": {
+            "project_cards": f"Public projects: {CARD}.",
+            "families": "The same cards by family: slug, label, cards. Only families with projects.",
+            "featured": "The cards of featured projects.",
+            "project_totals": TOTALS,
+            "private_count": "How many projects are private. Nothing else about them is ever available.",
+            **OPEN_GRAPH_TEXT,
+        },
+    },
+    "projects/detail.html": {
+        "only_with_this_template": "/projects/<slug>/",
+        "shown": "One public project.",
+        "context": {
+            "project": "The project. See card. When is_on_bench, show bench_blurb and bench_target.",
+            "card": f"Its numbers: {CARD}.",
+            "last_commit": "Its newest commit (subject, url, sha, authored_at), or None.",
+            "heatmap": "Commits per day: weeks (26 of 7 days from Monday, each day with date, count, level 0 to 4 and "
+            "is_future), start, end, total.",
+            "timeline": "One page (a Django paginator page) of posts about it and digests it is in, newest first: type "
+            "(release, post or digest), post, date. A digest also has week (a Monday), commit_count and commits: this "
+            "project's own, at most 10.",
+            "timeline_filters": "(value, label) for ?show=. The first value is empty.",
+            "timeline_show": "The filter in use. Keep it in pagination links: ?show=...&page=2.",
+            "changelog": "Its 20 latest versions: release (tag, version, released_at, prerelease, url) and post, the "
+            "notes, or None for a plain tag.",
+            "write_ups": "Its 5 latest articles: title, published_on, get_absolute_url. card.write_ups counts them all.",
+            "related_projects": "Related public projects: name, summary, get_absolute_url, status, color.",
+            "unwritten": "For signed-in staff, a busy week without an article or note: week (a Monday), commit_count, "
+            "draft_url. None for everyone else.",
+            **OPEN_GRAPH_TEXT,
+        },
+    },
+    "blog/stream.html": {
+        "only_with_this_template": "/stream/",
+        "shown": "Every post in one list. Replaces /blog/, which then redirects here. By default the main feed, which "
+        "is what the RSS feed has; ?all=1 for everything; ?kind=note,photo and ?tag= filter.",
+        "context": {
+            "entries": "One page (a Django paginator page) of entries, newest first: kind, date, and post, or week for "
+            "activities, which come as one entry per week. week has summary "
+            f"({SUMMARY}; a bar is a day), activities (post, type, date, distance, moving_time, pace, elevation) and "
+            "photos (attachments). A post has what it has in blog/posts.html, and post.photos. "
+            "interaction.target is only known for posts of this site.",
+            "groups": "The same entries under a label: This week, Last week, or a month. Each has label and entries.",
+            "feed": "main or all: which side of the switch is on. A tag alone is all.",
+            "kind_filters": "Kinds the site has: value, label, count, selected, in_main_feed.",
+            "selected_kinds": "Kinds picked with ?kind=.",
+            "selected_tags": "Tags picked with ?tag=.",
+            "filter_query": "Query string of the current filter, for pagination links.",
+            "feed_filter_query": "The same for a link to the RSS feed.",
+            **OPEN_GRAPH_TEXT,
+        },
+    },
+    "blog/archive.html": {
+        "only_with_this_template": "/writing/",
+        "shown": "Every article. ?q= searches titles and text, ?tag= and ?project=<slug> filter.",
+        "context": {
+            "years": "Articles found, by year: year and articles (title, published_on, tags, public_project, "
+            "get_absolute_url). Don't use html, summary or reading_minutes: the text isn't loaded.",
+            "found_count": "How many were found.",
+            "article_count": "How many there are.",
+            "query": "What was searched for.",
+            "selected_tag": "The tag filtered by, or empty.",
+            "selected_project": "The project filtered by, or None.",
+            "filter_query": "Query string of the current search and filters.",
+            "tags": "Tags of all articles, most used first: tag, count, size (1 to 4).",
+            "projects": "Public projects with articles: project, count.",
+            "start_here": "Up to 3 articles tagged start-here, newest first.",
+            **OPEN_GRAPH_TEXT,
+        },
+    },
+    "core/now.html": {
+        "only_with_this_template": "/now/",
+        "shown": "The page with the slug now. /page/now/ then redirects here.",
+        "context": {
+            "page": "The page, or None if there isn't one: title, html, updated (a date).",
+            "bench": BENCH,
+            "goals": GOALS,
+            **OPEN_GRAPH,
+        },
+    },
+    "core/about.html": {
+        "only_with_this_template": "/about/",
+        "shown": "The page with the slug about, next to site_author_hcard. /page/about/ then redirects here.",
+        "context": {
+            "page": "The page, or None if there isn't one: title, html, updated (a date).",
+            "start_here": "Up to 3 articles tagged start-here, newest first.",
+            "project_cards": f"Public projects: {CARD}.",
+            **OPEN_GRAPH,
         },
     },
     "indieauth/authorize.html": {
@@ -274,7 +370,8 @@ def contract() -> dict:
         },
         "templates": {
             "rule": "No single template is required. A page is looked up in the theme, then in the site's "
-            "plain templates, then in the built-in theme.",
+            "plain templates, then in the built-in theme. Pages marked only_with_this_template are different: they exist "
+            "only if the theme itself has the template.",
             "pages": PAGES,
             "context_on_every_page": EVERY_PAGE,
             "in_the_site": sorted(_app_templates()),

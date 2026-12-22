@@ -57,7 +57,7 @@ class ProjectPagesTests(ThemeStorageMixin, TestCase):
     def test_a_project_without_anything(self):
         context = self.page()
         self.assertEqual(context["og_description"], "A big R&D shed.")
-        self.assertEqual((context["card"].version, context["last_commit"], context["bench"]), (None, None, None))
+        self.assertEqual((context["card"].version, context["last_commit"]), (None, None))
         for name in ("timeline", "changelog", "write_ups", "related_projects"):
             self.assertFalse(context[name], name)
         self.assertEqual(context["heatmap"].total, 0)
@@ -118,10 +118,6 @@ class ProjectPagesTests(ThemeStorageMixin, TestCase):
             [("v3-rc1", None), ("v2", notes), ("v1", None)],
         )
 
-    def test_related_and_bench(self):
+    def test_related_projects_are_public(self):
         self.shed.related_projects.add(self.todo, self.secret)
-        self.shed.put_on_bench()
-        context = self.page()
-        self.assertEqual(list(context["related_projects"]), [self.todo])
-        self.assertEqual(context["bench"].project, self.shed)
-        self.assertIsNone(self.page(self.todo)["bench"])
+        self.assertEqual(list(self.page()["related_projects"]), [self.todo])

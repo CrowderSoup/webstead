@@ -144,7 +144,9 @@ Provided by the `core.context_processors.site_configuration` context processor:
 - `footer_menu_items` — queryset of `MenuItem` objects for the footer menu, or `None`
 - `feed_url` — absolute URL to the posts RSS feed, or `None`
 - `home_feed_mode` — `"home"` or `"blog"` (from Site settings)
-- `posts_index_url` — absolute URL to the posts listing (the homepage when `home_feed_mode` is `"home"`, otherwise `/blog/`)
+- `posts_index_url` — absolute URL to the posts listing (`/stream/` when the theme has it, the homepage when `home_feed_mode` is `"home"`, otherwise `/blog/`)
+- `theme_pages` — URLs of the [pages your theme switches on](#pages-your-theme-switches-on), by name
+- `live_commit` — the newest commit of a public project (`project`, `subject`, `url`, `authored_at`), or `None`
 - `site_author_hcard` — the primary `HCard` object for the site author, or `None`
 - `site_author_display_name` — resolved display name string for the site author
 - `og_default_image` — absolute URL string for the default Open Graph image
@@ -215,6 +217,10 @@ The single post template lives at `blog/post.html` and receives the following co
 ### Core post context
 
 - `post` — the `Post` model instance (see fields below)
+- `project` — the public project it is about, or `None`
+- `project_write_ups`, `project_write_up_count` — up to 3 other articles about that project, and how many there are in all
+- `previous_post`, `next_post` — the neighbours of the same kind, or `None`
+- `release` — for a collected release: `tag`, `version`, `prerelease`, `url`. Otherwise `None`
 - Standard context (site configuration, theme settings, etc.)
 
 ### `Post` fields and helpers
@@ -244,6 +250,9 @@ Relations and helpers:
 - `post.toc` — list of the headings in `post.html()`, in order, for an "On this page" list. Each has `level` (1–6), `id`, and `title` (plain text); empty when there are none:
   `{% for entry in post.toc %}<a href="#{{ entry.id }}">{{ entry.title }}</a>{% endfor %}`
 - `post.summary()` — plain-text excerpt, max ~500 chars
+- `post.reading_minutes` — whole minutes, at least 1
+- `post.photos` — list of its photos in order; prefer it in listings
+- `post.via` — where a collected post came from (`source`, `label`, `url`), or `None` for one written here
 - `post.is_published()` — boolean; `True` when `published_on` is set
 - `post.get_absolute_url()` — URL to the post detail page
 
@@ -384,6 +393,12 @@ Always available:
 
 - `recent_posts` — queryset of last 5 published articles
 - `home_page` — a `Page` object if a custom home page is set in settings, or `None`
+- `bench` — what is on the bench, or `None`. `bench.project` and `bench.snapshot` can each be `None`, so test both
+- `project_cards`, `project_totals` — public projects and totals over all of them
+- `release_radar`, `lately` — the latest releases, and the latest notes and photos
+- `goals`, `on_foot`, `articles_this_year` — active goals, this month's activities, and a count
+
+Each of these is looked up only when a template uses it. `get_theme_contract` (MCP) lists their fields.
 
 When `home_feed_mode` is `"home"` (set in Site settings), the full posts listing context is also merged into the index context. This means all variables from the Posts Listing context above are available in `core/index.html` as well. Use this to build a single-page feed layout. When it is `"blog"`, those variables are missing, so list `recent_posts` instead.
 
@@ -401,11 +416,35 @@ The page template lives at `core/page.html` and receives:
 
 - `page.title`, `page.slug`, `page.content`
 - `page.published_on` — datetime
+- `page.updated` — when it was last saved
 - `page.is_gallery` — boolean; `True` when the page is designated as a photo gallery
 - `page.author` — user; may be `None`
 - `page.author.hcards` — prefetched; use for author display
 - `page.attachments` — generic relation; use `page.attachments.all`
 - `page.html()` — markdown rendered to safe HTML
+
+---
+
+## Pages Your Theme Switches On
+
+These pages exist only while the active theme has a template for them. There is no built-in version: without the template, the address is a 404.
+
+| Template | Address | What changes |
+| --- | --- | --- |
+| `projects/index.html` | `/projects/` | `/page/projects/` redirects here |
+| `projects/detail.html` | `/projects/<slug>/` | |
+| `blog/stream.html` | `/stream/` | `/blog/` redirects here, and the homepage no longer gets the posts listing |
+| `blog/archive.html` | `/writing/` | |
+| `core/now.html` | `/now/` | `/page/now/` redirects here |
+| `core/about.html` | `/about/` | `/page/about/` redirects here |
+
+Link to them through `theme_pages`, which has only the ones that are on:
+
+```html
+{% if theme_pages.now %}<a href="{{ theme_pages.now }}">Now</a>{% endif %}
+```
+
+`page` is `None` on `/now/` and `/about/` until the site has a page with that slug. Private projects never reach a template, so an index can show `private_count` but nothing else about them. The variables of each page are in the theme contract (`get_theme_contract` in MCP, or `core/theme_contract.py`).
 
 ---
 

@@ -1,7 +1,6 @@
 """Public project pages, for themes that have them (core.theme_pages)."""
 from django.shortcuts import get_object_or_404, render
 
-from collectors.bench import current_bench
 from collectors.unwritten import unwritten_weeks
 from core.models import SiteConfiguration
 from core.theme_pages import TEMPLATES, theme_page
@@ -52,7 +51,6 @@ def detail(request, slug):
             "changelog": pages.changelog(project, settings),
             "write_ups": pages.write_ups(project, settings),
             "related_projects": project.public_related(),
-            "bench": current_bench() if project.is_on_bench else None,
             # For the owner only.
             "unwritten": next(iter(unwritten_weeks([project])), None) if request.user.is_staff else None,
             "og_title": project.name,
