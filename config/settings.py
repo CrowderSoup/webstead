@@ -48,7 +48,7 @@ if not DEBUG:
     CSRF_TRUSTED_ORIGINS = env.list("CSRF_TRUSTED_ORIGINS", default=[])
 
 WEBMENTION_TRUSTED_DOMAINS = env.list("WEBMENTION_TRUSTED_DOMAINS", default=[])
-MICROSUB_BASE_URL = env("MICROSUB_BASE_URL", default="")
+SITE_BASE_URL = env("SITE_BASE_URL", default="")
 
 # Comments + spam protection
 AKISMET_API_KEY = env("AKISMET_API_KEY", default="")
@@ -322,18 +322,6 @@ if RUNNING_TESTS:
     CELERY_TASK_EAGER_PROPAGATES = True
 
 CELERY_BEAT_SCHEDULE = {
-    "poll-microsub-feeds": {
-        "task": "microsub.tasks.poll_microsub_feeds",
-        "schedule": 900,  # every 15 min (matches REFETCH_INTERVAL_SECONDS)
-    },
-    "poll-mastodon-timeline": {
-        "task": "mastodon_integration.tasks.poll_mastodon_timeline",
-        "schedule": 900,  # every 15 min
-    },
-    "poll-mastodon-notifications": {
-        "task": "mastodon_integration.tasks.poll_mastodon_notifications",
-        "schedule": 900,  # every 15 min
-    },
     "publish-due-posts": {
         "task": "micropub.tasks.publish_due_posts",
         "schedule": 60,  # every minute, so scheduled posts go out on time

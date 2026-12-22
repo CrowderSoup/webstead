@@ -176,6 +176,6 @@ class PollMicrosubFeedsCommandTests(TestCase):
             is_active=True,
             websub_hub="https://hub.example.com/",
         )
-        with override_settings(MICROSUB_BASE_URL="https://mysite.example.com"):
+        with override_settings(SITE_BASE_URL="https://mysite.example.com"):
             self._call()
         mock_sub.assert_called_once()

@@ -1,6 +1,10 @@
 # Microsub Extensions
 
-`webstead`'s Microsub server (`microsub/`, mounted at `/microsub`) implements the
+> The Microsub server is switched off: `/microsub` answers `410 Gone` and nothing
+> polls feeds. The [rich activity markup](#rich-activity-entries) is still published
+> on this site's activity posts. The rest describes the server code in `microsub/`.
+
+`webstead`'s Microsub server (`microsub/`) implements the
 [Microsub spec](https://indieweb.org/Microsub-spec) plus a small set of additive,
 ignorable extensions. Any spec-compliant client that doesn't know about these
 simply won't send the extra params and gets standard spec behavior back — nothing

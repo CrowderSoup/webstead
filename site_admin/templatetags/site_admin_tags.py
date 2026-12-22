@@ -82,10 +82,7 @@ _NAV_SECTIONS = {
     "advanced": {
         "widget_list", "widget_add", "widget_reorder", "widget_edit", "widget_delete",
         "indieauth_settings", "indieauth_client_create", "indieauth_client_detail", "indieauth_client_edit",
-        "microsub_channel_list", "microsub_channel_create", "microsub_channel_reorder",
-        "microsub_channel_detail", "microsub_channel_edit", "microsub_channel_delete",
-        "microsub_channel_mark_read", "microsub_feed_add", "microsub_feed_remove", "microsub_import_opml",
-        "mastodon_settings", "mastodon_disconnect", "mastodon_manual_sync",
+        "mastodon_settings", "mastodon_disconnect",
         "error_log_list", "error_log_detail",
         "task_log_list", "task_log_detail",
         "mcp_activity_list", "mcp_activity_detail",
@@ -94,12 +91,8 @@ _NAV_SECTIONS = {
     },
     "integrations": {
         "widget_list", "widget_add", "widget_reorder",
-        "widget_edit", "widget_delete", "microsub_channel_list",
-        "microsub_channel_create", "microsub_channel_reorder",
-        "microsub_channel_detail", "microsub_channel_edit",
-        "microsub_channel_delete", "microsub_channel_mark_read",
-        "microsub_feed_add", "microsub_feed_remove", "microsub_import_opml",
-        "mastodon_settings", "mastodon_disconnect", "mastodon_manual_sync",
+        "widget_edit", "widget_delete",
+        "mastodon_settings", "mastodon_disconnect",
     },
     "diagnostics": {
         "error_log_list", "error_log_detail", "task_log_list", "task_log_detail",
