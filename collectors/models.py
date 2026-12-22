@@ -1,6 +1,7 @@
 """Shared bookkeeping for collectors: the tasks that turn activity on other
 services into posts, commits and responses here."""
 from contextlib import contextmanager
+from datetime import timedelta
 
 from django.db import models
 from django.utils import timezone
@@ -125,3 +126,32 @@ class ForgeRelease(models.Model):
     def version(self):
         """The tag without a leading v: "1.2.0" for v1.2.0."""
         return self.tag[1:] if self.tag[:1] in "vV" and self.tag[1:2].isdigit() else self.tag
+
+
+class BenchSnapshot(models.Model):
+    """The bench project's vTodo tasks as of the last good sync.
+
+    Read it through ``collectors.bench.current_bench``, which makes sure it
+    belongs to the project on the bench.
+    """
+
+    STALE_AFTER = timedelta(hours=1)
+
+    project = models.OneToOneField("projects.Project", on_delete=models.CASCADE, related_name="bench_snapshot")
+    vtodo_project_id = models.CharField(max_length=64)
+    done = models.PositiveIntegerField()
+    total = models.PositiveIntegerField()
+    tasks = models.JSONField(default=list, help_text='{"title", "state"} dicts; state is todo, doing or done.')
+    synced_at = models.DateTimeField()
+
+    def __str__(self):
+        return f"{self.project}: {self.done}/{self.total}"
+
+    @property
+    def percent(self):
+        return self.done * 100 // self.total if self.total else 0
+
+    @property
+    def is_stale(self):
+        """Several syncs in a row have failed."""
+        return timezone.now() - self.synced_at > self.STALE_AFTER

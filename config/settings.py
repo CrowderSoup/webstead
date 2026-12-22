@@ -66,6 +66,10 @@ FORGEJO_WEBHOOK_SECRET = env("FORGEJO_WEBHOOK_SECRET", default="")
 FORGEJO_URL = env("FORGEJO_URL", default="").rstrip("/")
 FORGEJO_TOKEN = env("FORGEJO_TOKEN", default="")
 
+# vTodo, for the tasks of the project on the bench (collectors/bench.py).
+VTODO_API_URL = env("VTODO_API_URL", default="").rstrip("/")
+VTODO_API_TOKEN = env("VTODO_API_TOKEN", default="")
+
 # MCP server at /mcp (see mcp_server). Off unless enabled per site.
 MCP_ENABLED = env.bool("MCP_ENABLED", default=False)
 MCP_RATE_LIMIT = env.int("MCP_RATE_LIMIT", default=60)  # tool calls per minute per token
@@ -355,6 +359,10 @@ CELERY_BEAT_SCHEDULE = {
     "write-weekly-digests": {
         "task": "collectors.tasks.write_weekly_digests",
         "schedule": crontab(hour=7, minute=0),  # daily, so late commits get in; see collectors/forge/digests.py
+    },
+    "sync-vtodo-bench": {
+        "task": "collectors.tasks.sync_vtodo_bench",
+        "schedule": 600,  # does nothing unless vTodo is set up and its project is on the bench
     },
 }
 
