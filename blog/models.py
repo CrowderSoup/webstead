@@ -1,5 +1,8 @@
 import markdown
 from datetime import datetime
+from html import unescape
+
+from markdown.extensions.toc import TocExtension
 
 from django.conf import settings
 from django.db import models
@@ -132,17 +135,41 @@ class Post(models.Model):
     def get_absolute_url(self):
         return reverse("post", kwargs={"slug": self.slug})
 
+    def _render(self):
+        """The content as (html, toc), rendered once per instance and content."""
+        source = (self.pk, self.content)
+        cached = getattr(self, "_rendered", None)
+        if cached and cached[0] == source:
+            return cached[1:]
+
+        toc = TocExtension(
+            marker="",  # [TOC] in a post stays plain text
+            # The post's id keeps heading ids unique on pages that show several
+            # posts, and apart from the ids templates use.
+            slugify=lambda text, separator: f"p{self.pk or ''}-{slugify(text, allow_unicode=True) or 'section'}",
+        )
+        md = markdown.Markdown(extensions=["fenced_code", toc])
+        html = mark_safe(md.convert(self.content))
+        entries = []
+        pending = md.toc_tokens[::-1]
+        while pending:
+            token = pending.pop()
+            entries.append({"level": token["level"], "id": token["id"], "title": unescape(token["name"])})
+            pending.extend(token["children"][::-1])
+        self._rendered = (source, html, entries)
+        return html, entries
+
     def html(self):
-        md = markdown.Markdown(extensions=["fenced_code"])
-        return mark_safe(md.convert(self.content))
+        return self._render()[0]
+
+    @property
+    def toc(self):
+        """Markdown headings in order, as {"level", "id", "title"} dicts. The
+        ids match those in ``html()``; titles are plain text."""
+        return self._render()[1]
 
     def summary(self):
-        md = markdown.Markdown(extensions=["fenced_code"])
-
-        html = md.convert(self.content)
-        text = strip_tags(html)
-
-        return Truncator(text).chars(500, truncate="...")
+        return Truncator(strip_tags(self.html())).chars(500, truncate="...")
     
     def is_published(self):
         return self.published_on is not None

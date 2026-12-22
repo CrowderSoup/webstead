@@ -60,6 +60,9 @@ _NAV_SECTIONS = {
     "files": {
         "file_list", "file_create", "file_edit", "file_delete",
     },
+    "goals": {
+        "goal_list", "goal_create", "goal_edit", "goal_delete",
+    },
     "interactions": {
         "interactions", "interaction_bulk_action",
         "comment_list", "comment_detail", "comment_approve",
