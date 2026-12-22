@@ -73,6 +73,50 @@ class DigestTests(TestCase):
         write_digests(MONDAY)
         self.assertNotIn("vPages", Post.objects.get().content)
 
+    def make_private(self, project):
+        project.is_public = False
+        project.save()
+
+    def test_a_project_that_turns_private_leaves_published_digests(self):
+        self.commit(self.todo, 1)
+        self.commit(self.pages, 2)
+        write_digests(MONDAY)
+        self.make_private(self.pages)
+        post = Post.objects.live().get()
+        self.assertIn("vTodo", post.content)
+        self.assertNotIn("vPages", post.content)
+
+        self.make_private(self.todo)
+        self.assertFalse(Post.objects.live().exists())
+
+    def test_nothing_left_withdraws_the_digest(self):
+        self.commit(self.todo, 1)
+        self.commit(self.pages, 2)
+        write_digests(MONDAY)
+        ForgeCommit.objects.filter(project=self.todo).delete()
+        self.make_private(self.pages)
+        self.assertTrue(Post.objects.get().deleted)
+
+    def test_an_edited_digest_becomes_a_draft_once(self):
+        self.commit(self.todo, 1)
+        self.commit(self.pages, 2)
+        write_digests(MONDAY)
+        post = Post.objects.get()
+        post.content += "\n\nMine"
+        post.save()
+        published_on = post.published_on
+        self.make_private(self.pages)
+        post.refresh_from_db()
+        self.assertIsNone(post.published_on)
+        self.assertIn("Mine", post.content)
+
+        post.published_on = published_on
+        post.save()
+        self.make_private(self.pages)
+        self.assertTrue(Post.objects.live().exists())
+        self.make_private(self.todo)
+        self.assertFalse(Post.objects.live().exists())
+
     def test_late_commits_refresh_it_unless_edited_or_deleted_here(self):
         self.commit(self.todo, 1)
         self.commit(self.solo, 2)

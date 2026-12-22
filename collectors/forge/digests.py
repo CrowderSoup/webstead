@@ -5,7 +5,8 @@ the site's time zone; a digest is dated 7:00 on the Monday after its week. The
 task runs every morning, so a missed Monday is made up for, and late commits
 are added to last week's digest unless it was edited or deleted here.
 
-Only public projects are named, checked each time a digest is written. Commits
+Only public projects are named, checked each time a digest is written, and a
+project that turns private is taken out of the digests it is in. Commits
 that say nothing to a reader are left out and not counted (``NOISE``).
 """
 import re
@@ -16,12 +17,13 @@ from itertools import groupby
 from django.utils import timezone
 from django.utils.formats import date_format
 
+from blog import services
 from blog.models import Post
 from projects.stats import commits_in_week, week_start
 
 from ..markdown import escape_markdown, markdown_link
 from ..models import CollectedPost
-from ..posts import collect_post
+from ..posts import ACTOR, collect_post, withdraw_post
 
 PUBLISH_HOUR = 7
 MAX_SUBJECTS = 10
@@ -86,6 +88,35 @@ def write_digests(monday: date) -> Counter:
         )
         outcomes[outcome] += 1
     return outcomes
+
+
+def forget_private_project(project):
+    """Take a project that isn't public out of the digests that name it.
+
+    A digest is written again without it, or withdrawn if nothing is left. One
+    that was edited here can't be rewritten, so it becomes a draft for the owner
+    to look at. Does nothing the next time. A digest about this project alone
+    stays as it is: ``PostQuerySet.live`` hides it while the project is private.
+    """
+    named_in = [
+        digest
+        for digest in CollectedPost.objects.filter(source=Post.DIGEST, post__isnull=False)
+        .exclude(post__project=project)
+        .select_related("post")
+        if project.pk in digest.data.get("projects", [])
+    ]
+    for monday in {date.fromisoformat(digest.source_id.partition(":")[0]) for digest in named_in}:
+        write_digests(monday)
+    for digest in named_in:
+        digest.refresh_from_db()
+        if project.pk not in digest.data["projects"]:
+            continue
+        withdraw_post(Post.DIGEST, digest.source_id)
+        digest.refresh_from_db()
+        if not digest.post.deleted:
+            services.set_status(ACTOR, digest.post, services.DRAFT)
+        digest.data["projects"].remove(project.pk)
+        digest.save(update_fields=["data"])
 
 
 def _content(group) -> str:
