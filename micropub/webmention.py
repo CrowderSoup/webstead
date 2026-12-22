@@ -17,12 +17,6 @@ from .models import Webmention
 
 logger = logging.getLogger(__name__)
 
-BRIDGY_PUBLISH_TARGETS = (
-    ("bridgy_publish_bluesky", "https://brid.gy/publish/bluesky"),
-    ("bridgy_publish_flickr", "https://brid.gy/publish/flickr"),
-    ("bridgy_publish_github", "https://brid.gy/publish/github"),
-)
-
 
 class _WebmentionDiscoveryParser(HTMLParser):
     def __init__(self):
@@ -354,41 +348,7 @@ def send_webmentions_for_post(post: Post, source_url: str) -> None:
         )
 
 
-def _bridgy_publish_targets(settings_obj) -> list[str]:
-    if not settings_obj:
-        return []
-    targets = []
-    for field_name, target_url in BRIDGY_PUBLISH_TARGETS:
-        if getattr(settings_obj, field_name, False):
-            targets.append(target_url)
-    return targets
-
-
-def send_bridgy_publish_webmentions(post: Post, source_url: str, settings_obj) -> None:
-    targets = [target for target in _bridgy_publish_targets(settings_obj) if not _is_globally_blocked_target(target)]
-    if not targets:
-        return
-    existing_targets = set(
-        Webmention.objects.filter(source=source_url, target__in=targets).values_list("target", flat=True)
-    )
-    for target in targets:
-        if target in existing_targets:
-            continue
-        send_webmention(
-            source_url,
-            target,
-            mention_type=Webmention.MENTION,
-            local_post=post,
-        )
-
-
-def queue_webmentions_for_post(
-    post: Post,
-    source_url: str,
-    *,
-    include_bridgy: bool = False,
-    settings_obj=None,
-) -> None:
+def queue_webmentions_for_post(post: Post, source_url: str) -> None:
     from micropub.tasks import dispatch_webmentions
 
     # Drafts and scheduled posts send nothing yet; publish_due_posts queues
@@ -396,24 +356,8 @@ def queue_webmentions_for_post(
     if not post.is_live():
         return
     if post.went_live_at is None:
-        claimed = Post.objects.filter(pk=post.pk, went_live_at__isnull=True).update(
-            went_live_at=timezone.now()
-        )
-        post.went_live_at = timezone.now()
-        # the first time a post goes live it always goes to Bridgy, even when
-        # the caller thought it was already published (e.g. a scheduled post)
-        if claimed:
-            include_bridgy = True
+        now = timezone.now()
+        Post.objects.filter(pk=post.pk, went_live_at__isnull=True).update(went_live_at=now)
+        post.went_live_at = now
 
-    dispatch_webmentions.delay(post.id, source_url, include_bridgy=include_bridgy)
-
-    # Dispatch Mastodon syndication unconditionally — the task itself checks
-    # _should_syndicate() and idempotency, so it is safe to call on every save.
-    try:
-        from mastodon_integration.tasks import publish_post_to_mastodon
-        publish_post_to_mastodon.delay(post.id)
-    except Exception:
-        import logging
-        logging.getLogger(__name__).exception(
-            "queue_webmentions_for_post: failed to dispatch publish_post_to_mastodon"
-        )
+    dispatch_webmentions.delay(post.id, source_url)

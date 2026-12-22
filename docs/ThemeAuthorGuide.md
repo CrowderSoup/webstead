@@ -206,7 +206,6 @@ The `settings` object in templates is the `SiteConfiguration` singleton. Fields 
 - `settings.site_author` — the designated author user, or `None`
 - `settings.comments_enabled` — boolean
 - `settings.developer_tools_enabled` — boolean
-- `settings.bridgy_publish_bluesky`, `settings.bridgy_publish_mastodon`, etc. — Bridgy publish toggles (booleans)
 
 ### `MenuItem` fields
 

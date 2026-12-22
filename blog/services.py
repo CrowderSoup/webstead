@@ -4,8 +4,8 @@ Micropub (and later the admin, MCP and importers) create and change posts
 through these functions, so they share the same rules and side effects. They
 take an ``Actor`` and plain data, never a request.
 
-Side effects (webmentions, Bridgy, Mastodon) are queued on commit and only
-fire once a post is live; see ``micropub.webmention.queue_webmentions_for_post``.
+Side effects (webmentions) are queued on commit and only fire once a post is
+live; see ``micropub.webmention.queue_webmentions_for_post``.
 
 Every change writes a ``PostRevision`` holding the post as it was just before
 the change, so ``revert_to`` can undo it. Undo is local only: webmentions and
@@ -25,6 +25,7 @@ from django.utils.dateparse import parse_datetime
 from django.utils.text import slugify
 
 from blog.models import Post, PostRevision, Tag
+from core.canonical import build_canonical_url
 from files.models import Attachment, File
 
 if TYPE_CHECKING:
@@ -71,9 +72,7 @@ def post_status(post: Post) -> str:
 def post_url(actor: Actor, post: Post) -> str:
     if actor.base_url:
         return f"{actor.base_url.rstrip('/')}{post.get_absolute_url()}"
-    from mastodon_integration.tasks import _build_canonical_url
-
-    return _build_canonical_url(post)
+    return build_canonical_url(post)
 
 
 def preview_url(actor: Actor, post: Post) -> str | None:
@@ -219,21 +218,12 @@ def _remove_photos(post, urls):
             attachment.delete()
 
 
-def _queue_side_effects(actor, post, *, include_bridgy=True):
-    """Queue webmentions and syndication on commit; a no-op until the post is live."""
-    from core.models import SiteConfiguration
+def _queue_side_effects(actor, post):
+    """Queue webmentions on commit; a no-op until the post is live."""
     from micropub.webmention import queue_webmentions_for_post
 
     source_url = post_url(actor, post)
-    settings_obj = SiteConfiguration.get_solo()
-    transaction.on_commit(
-        lambda: queue_webmentions_for_post(
-            post,
-            source_url,
-            include_bridgy=include_bridgy,
-            settings_obj=settings_obj,
-        )
-    )
+    transaction.on_commit(lambda: queue_webmentions_for_post(post, source_url))
 
 
 SNAPSHOT_FIELDS = (
@@ -247,7 +237,6 @@ SNAPSHOT_FIELDS = (
     "repost_of",
     "in_reply_to",
     "bookmark_of",
-    "mastodon_syndicate",
 )
 
 
@@ -287,7 +276,10 @@ def _summarize_update(replace, add, delete) -> str:
 
 
 def _restore(post: Post, snapshot: dict) -> list[int]:
-    """Put a snapshot back onto the post. Returns asset ids that no longer exist."""
+    """Put a snapshot back onto the post. Returns asset ids that no longer exist.
+
+    Old snapshots can hold fields that have since been removed; those are ignored.
+    """
     if Post.objects.exclude(pk=post.pk).filter(slug=snapshot["slug"]).exists():
         raise ContentError(f"another post now uses the slug {snapshot['slug']!r}")
 
@@ -372,7 +364,6 @@ def create_post(
     in_reply_to: str = "",
     bookmark_of: str = "",
     mf2: dict | None = None,
-    mastodon_syndicate: bool | None = None,
     slug: str | None = None,
 ) -> Post:
     """Create a post. A draft unless ``status="published"``.
@@ -403,7 +394,6 @@ def create_post(
             in_reply_to=in_reply_to or "",
             bookmark_of=bookmark_of or "",
             mf2=mf2 or {},
-            mastodon_syndicate=mastodon_syndicate,
         )
         _set_author(actor, post)
         chosen = _requested_slug(post, slug)
@@ -490,7 +480,7 @@ def update_post(actor: Actor, post: Post, *, replace=None, add=None, delete=None
 
 
 @contextmanager
-def saving(actor: Actor, post: Post, *, summary: str = "", include_bridgy: bool = True):
+def saving(actor: Actor, post: Post, *, summary: str = ""):
     """Run a hand-rolled change to ``post`` (e.g. the admin form) as one
     service call: a revision of the before-state, author defaulting, one
     transaction, and go-live side effects on commit.
@@ -510,7 +500,7 @@ def saving(actor: Actor, post: Post, *, summary: str = "", include_bridgy: bool 
         post.save()
         if is_new:
             _record(actor, post, PostRevision.CREATE, summary, snapshot=False)
-        _queue_side_effects(actor, post, include_bridgy=include_bridgy)
+        _queue_side_effects(actor, post)
 
 
 def set_status(actor: Actor, post: Post, status: str, *, at=None) -> Post:
@@ -541,7 +531,7 @@ def undelete_post(actor: Actor, post: Post) -> Post:
     """Restore a soft-deleted post.
 
     A scheduled post restored after its time goes live on the next
-    ``publish_due_posts`` run and sends its webmentions and syndication then.
+    ``publish_due_posts`` run and sends its webmentions then.
     """
     if post.deleted:
         with transaction.atomic():
@@ -557,7 +547,7 @@ def revert_to(actor: Actor, post: Post, revision: PostRevision) -> tuple[Post, l
     The revert is itself a revision, so it can be undone too. Returns the post
     and the ids of any photos that have since been deleted and couldn't come
     back. Restoring a live state re-sends webmentions as any edit to a live
-    post does; a post that already went live doesn't toot or hit Bridgy again.
+    post does.
     """
     if revision.post_id != post.pk:
         raise ContentError("that revision belongs to a different post")

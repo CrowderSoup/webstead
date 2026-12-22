@@ -363,18 +363,6 @@
             <button type="button" class="px-3 py-2 text-sm font-semibold text-(--admin-muted)" data-schedule-cancel>Cancel</button>
           </div>
         </div>
-        {% if mastodon_connected %}
-        <div class="mt-4">
-          <label
-            for="{{ form.mastodon_syndicate.id_for_label }}"
-            class="text-xs font-semibold uppercase tracking-wide text-(--admin-muted)"
-          >
-            Mastodon
-          </label>
-          {{ form.mastodon_syndicate }}
-          {{ form.mastodon_syndicate.errors }}
-        </div>
-        {% endif %}
       </div>
 
       <div class="rounded-3xl border border-(--admin-border) bg-(--admin-surface) p-5 shadow-xs" data-kind-section="like repost reply rsvp bookmark">

@@ -1,66 +1,23 @@
 """
 Mastodon Celery tasks.
 
-publish_post_to_mastodon(post_id)   — triggered on post first-publish
 poll_mastodon_timeline()            — scheduled every 15 min
 poll_mastodon_notifications()       — scheduled every 15 min
 """
 
 import logging
-import re
 from datetime import timedelta
 
 from celery import shared_task
-from django.conf import settings
 from django.db import IntegrityError
 from django.utils import timezone
-from mastodon import MastodonNetworkError, MastodonRatelimitError, MastodonServerError
+
+from core.canonical import build_canonical_url
 
 from ._utils import _get
 from .subscriptions import ensure_managed_subscription
 
 logger = logging.getLogger(__name__)
-
-
-def _should_syndicate(post) -> bool:
-    """
-    Determine whether this post should be published to Mastodon.
-
-    Resolution order:
-      1. post.mastodon_syndicate is not None → use it directly
-      2. Look up MastodonSyndicationDefault for post.kind
-      3. Default to False
-    """
-    if post.mastodon_syndicate is not None:
-        return bool(post.mastodon_syndicate)
-
-    from .models import MastodonSyndicationDefault
-    try:
-        default = MastodonSyndicationDefault.objects.get(post_kind=post.kind)
-        return default.publish
-    except MastodonSyndicationDefault.DoesNotExist:
-        return False
-
-
-def _build_canonical_url(post) -> str:
-    """Return the absolute URL for a post using the site's domain from SiteConfiguration."""
-    try:
-        from core.models import SiteConfiguration
-        site = SiteConfiguration.get_solo()
-        domain = (
-            getattr(site, "site_url", None)
-            or getattr(site, "domain", None)
-            or getattr(site, "base_url", None)
-            or getattr(settings, "MICROSUB_BASE_URL", "")
-        )
-        if domain:
-            domain = domain.rstrip("/")
-            if not domain.startswith(("http://", "https://")):
-                domain = f"https://{domain}"
-            return f"{domain}{post.get_absolute_url()}"
-    except Exception:
-        pass
-    return post.get_absolute_url()
 
 
 def _timeline_content_status(status):
@@ -95,132 +52,6 @@ def _should_store_timeline_status(status, account) -> bool:
         return bool(author_id and reply_to_account_id and author_id == reply_to_account_id)
 
     return True
-
-
-@shared_task(bind=True, max_retries=3, default_retry_delay=60)
-def publish_post_to_mastodon(self, post_id: int):
-    """
-    Publish a Webstead Post to Mastodon.
-
-    Triggered from micropub.webmention.queue_webmentions_for_post after a post
-    is first published.  Idempotent: if a MastodonPost record already exists
-    for this post, the task exits early.
-    """
-    from django.db import close_old_connections
-    from blog.models import Post
-    from .models import MastodonAccount, MastodonPost
-
-    close_old_connections()
-
-    try:
-        post = Post.objects.prefetch_related("tags", "attachments__asset").get(id=post_id)
-    except Post.DoesNotExist:
-        logger.warning("publish_post_to_mastodon: post %s not found", post_id)
-        return
-
-    # Guard: deleted or unpublished
-    if not post.is_live():
-        return
-
-    # Guard: idempotency — already syndicated
-    if MastodonPost.objects.filter(post=post).exists():
-        logger.debug("publish_post_to_mastodon: post %s already syndicated", post_id)
-        return
-
-    # Guard: syndication enabled?
-    if not _should_syndicate(post):
-        logger.debug("publish_post_to_mastodon: post %s skipped (syndication off)", post_id)
-        return
-
-    # Guard: active connected account
-    account = MastodonAccount.get_active()
-    if not account:
-        logger.warning("publish_post_to_mastodon: no active Mastodon account")
-        return
-
-    try:
-        from .client import get_client
-        from .formatting import format_post
-
-        canonical_url = _build_canonical_url(post)
-        toot_text, cw_text = format_post(post, account.max_toot_chars, canonical_url)
-
-        client = get_client(account)
-
-        # Handle media uploads for photo posts (Mastodon allows max 4)
-        media_ids = []
-        if post.kind == "photo":
-            for attachment in list(post.photo_attachments)[:4]:
-                try:
-                    media = client.media_post(
-                        attachment.asset.file,
-                        description=attachment.asset.alt_text or "",
-                    )
-                    media_ids.append(media["id"])
-                except Exception as exc:
-                    logger.warning(
-                        "publish_post_to_mastodon: media upload failed for post %s: %s",
-                        post_id, exc,
-                    )
-
-        # Determine in_reply_to_id if this is a reply to a Mastodon post
-        in_reply_to_id = None
-        if post.kind == "reply" and post.in_reply_to:
-            try:
-                mp = MastodonPost.objects.filter(mastodon_url=post.in_reply_to).first()
-                if mp:
-                    # Reply to a post we syndicated ourselves
-                    in_reply_to_id = mp.mastodon_id
-                else:
-                    # Fallback: extract the numeric status ID from the URL path.
-                    # Covers the common patterns:
-                    #   https://instance.social/@user/1234567890
-                    #   https://instance.social/users/user/statuses/1234567890
-                    m = re.search(r"/(\d+)$", post.in_reply_to.rstrip("/"))
-                    if m:
-                        in_reply_to_id = m.group(1)
-            except Exception:
-                pass
-
-        status = client.status_post(
-            status=toot_text,
-            spoiler_text=cw_text or None,
-            media_ids=media_ids or None,
-            in_reply_to_id=in_reply_to_id,
-            visibility="public",
-        )
-
-        mastodon_id = str(status["id"])
-        mastodon_url = status.get("url") or status.get("uri", "")
-
-        MastodonPost.objects.create(
-            post=post,
-            mastodon_id=mastodon_id,
-            mastodon_url=mastodon_url,
-        )
-
-        # Record syndication URL in post.mf2
-        mf2 = post.mf2 if isinstance(post.mf2, dict) else {}
-        syndication = mf2.get("syndication", [])
-        if mastodon_url not in syndication:
-            syndication.append(mastodon_url)
-            mf2["syndication"] = syndication
-            post.mf2 = mf2
-            post.save(update_fields=["mf2"])
-
-        logger.info(
-            "publish_post_to_mastodon: published post %s → %s", post_id, mastodon_url
-        )
-
-    except (MastodonNetworkError, MastodonRatelimitError, MastodonServerError) as exc:
-        logger.warning(
-            "publish_post_to_mastodon: retriable error for post %s: %s", post_id, exc
-        )
-        raise self.retry(exc=exc)
-    except Exception:
-        logger.exception("publish_post_to_mastodon: non-retriable error for post %s", post_id)
-    finally:
-        close_old_connections()
 
 
 @shared_task(ignore_result=True)
@@ -426,7 +257,7 @@ def poll_mastodon_notifications():
                 pass
 
             if local_post:
-                canonical_url = _build_canonical_url(local_post)
+                canonical_url = build_canonical_url(local_post)
                 mention_type = Webmention.LIKE if notif_type == "favourite" else Webmention.REPOST
                 # Source: actor's profile URL (for likes) or their boost URL (for reblogs)
                 source_url = actor_url
