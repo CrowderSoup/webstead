@@ -29,12 +29,12 @@ class AnalyticsMiddleware(MiddlewareMixin):
 
         duration = int(time.time() - started_ts)
 
-        session_key = getattr(request, "session", None) and request.session.session_key
-        if session_key is None and hasattr(request, "session"):
-            request.session.save()
-            session_key = request.session.session_key
-
         try:
+            session_key = getattr(request, "session", None) and request.session.session_key
+            if session_key is None and hasattr(request, "session"):
+                request.session.save()
+                session_key = request.session.session_key
+
             record_visit.delay(
                 session_key=session_key,
                 user_id=request.user.id if request.user.is_authenticated else None,
@@ -46,7 +46,7 @@ class AnalyticsMiddleware(MiddlewareMixin):
                 response_status_code=response.status_code,
             )
         except Exception:
-            # Fail open: a broker outage must not fail the page being served.
+            # Fail open: a session store or broker outage must not fail the page being served.
             logger.exception("Could not queue visit for %s", request.path)
 
         return response

@@ -27,7 +27,12 @@ def should_flag_user_agent(user_agent: str):
         return False, None
     if UserAgentFalsePositive.objects.filter(user_agent=user_agent).exists():
         return False, None
-    if not evaluate_user_agent_against_pattern(rule.pattern, user_agent):
+    try:
+        matched = evaluate_user_agent_against_pattern(rule.pattern, user_agent)
+    except re.error:
+        # The form validates patterns, but a bad stored one must not lose visits.
+        return False, None
+    if not matched:
         return False, None
     return True, rule.version
 

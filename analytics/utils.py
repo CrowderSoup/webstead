@@ -18,6 +18,8 @@ def geolocate_ip(ip):
         data = r.json()
     except (requests.RequestException, ValueError):
         return {}
+    if not isinstance(data, dict):
+        return {}
     return {
         "country": data.get("country_code"),
         "region": data.get("region"),
