@@ -1,0 +1,10 @@
+{% if event_data.start or event_data.end or event_data.location or event_data.url %}
+<dl class="facts card post-facts">
+  {% if event_data.start %}<dt>starts</dt><dd><time class="dt-start js-local" datetime="{{ event_data.start }}">{{ event_data.start }}</time></dd>{% endif %}
+  {% if event_data.end %}<dt>ends</dt><dd><time class="dt-end js-local" datetime="{{ event_data.end }}">{{ event_data.end }}</time></dd>{% endif %}
+  {% if event_data.location %}<dt>where</dt><dd class="p-location">{{ event_data.location }}</dd>{% endif %}
+  {% if event_data.url %}<dt>link</dt><dd>{% if event_data.url|slice:":4" == "http" %}<a class="more" href="{{ event_data.url }}">{{ event_data.url }}</a>{% else %}{{ event_data.url }}{% endif %}</dd>{% endif %}
+</dl>
+{% endif %}
+<div class="prose e-content p-description">{{ post.html }}</div>
+{% include "blog/_photos.html" with photos=post.photos %}

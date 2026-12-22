@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+
+{% block title %}That request made no sense. · {% endblock %}
+
+{% block content %}
+<section class="page-head">
+  <p class="kicker">400</p>
+  <h1>That request made no sense.</h1>
+  <p>Something about it was malformed. Going back and trying again usually helps.</p>
+  <p class="actions error-actions"><a class="btn" href="/">Go home</a></p>
+</section>
+{% endblock %}

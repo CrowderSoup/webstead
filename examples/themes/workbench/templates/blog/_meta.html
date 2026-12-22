@@ -1,0 +1,8 @@
+<p class="meta">
+  {% with via=post.via %}{% if via %}<span class="via">via {{ via.label }}</span>{% endif %}
+  <a class="u-url" href="{{ post.get_absolute_url }}"><time class="dt-published" datetime="{{ post.published_on|date:'c' }}">{% include "core/_day.html" with day=post.published_on %}</time></a>
+  {% if via.url %}<a class="u-syndication" rel="syndication" href="{{ via.url }}">↳ original</a>{% endif %}{% endwith %}
+  {% if post.kind == "article" %}<span>{{ post.reading_minutes }} min</span>{% endif %}
+  {% for tag in post.tags.all %}<a class="p-category" rel="tag" href="{{ posts_index_url }}?tag={{ tag.tag|urlencode:'' }}">#{{ tag }}</a>{% endfor %}
+  {% with project=post.public_project %}{% if project %}<a class="to-project" href="{{ project.get_absolute_url }}">{{ project.name }} →</a>{% endif %}{% endwith %}
+</p>

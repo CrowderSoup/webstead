@@ -1,0 +1,26 @@
+<details class="own-site"{% if indieauth_me %} open{% endif %}>
+  <summary>Wrote about this on your own site?</summary>
+  {% if indieauth_me %}
+  <form class="form" method="post" action="{% url 'webmention-submit' %}">
+    {% csrf_token %}
+    <input type="hidden" name="target" value="{{ webmention_target }}">
+    <input type="hidden" name="next" value="{{ webmention_next }}">
+    <p class="lead-in">Signed in as {{ indieauth_me }}. Send a webmention for this post.</p>
+    <div class="field-pair">
+      <div class="field"><label for="webmention-source">Address of your post</label><input id="webmention-source" name="source" type="url" inputmode="url" autocomplete="url" required></div>
+      <div class="field"><label for="webmention-type">What it is</label>
+        <select id="webmention-type" name="mention_type">
+          <option value="mention" selected>Mention</option>
+          <option value="reply">Reply</option>
+          <option value="like">Like</option>
+          <option value="repost">Repost</option>
+        </select>
+      </div>
+    </div>
+    <div class="form-end"><button type="submit" class="btn">Send webmention</button></div>
+  </form>
+  {% else %}
+  <p class="lead-in">Webmentions show up here by themselves. If your site doesn't send them, sign in with it and send one by hand.</p>
+  <p><a class="btn ghost" href="{{ indieauth_login_url }}">Sign in with your site</a></p>
+  {% endif %}
+</details>

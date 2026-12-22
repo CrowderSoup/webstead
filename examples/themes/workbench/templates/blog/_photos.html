@@ -1,0 +1,10 @@
+{% if photos %}
+<div class="gallery">
+  {% for photo in photos %}
+  <figure>
+    <img class="u-photo" src="{{ photo.asset.file.url }}" alt="{{ photo.asset.alt_text }}"{% if not forloop.first %} loading="lazy"{% endif %}>
+    {% if photo.asset.caption %}<figcaption>{{ photo.asset.caption }}</figcaption>{% endif %}
+  </figure>
+  {% endfor %}
+</div>
+{% endif %}

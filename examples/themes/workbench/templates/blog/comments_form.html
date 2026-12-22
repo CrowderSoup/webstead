@@ -1,0 +1,20 @@
+{% if comments_enabled %}
+{% if not comments_configured and not comments_debug %}
+<p class="empty">Comments are on, but the spam protection isn't set up yet.</p>
+{% else %}
+<form class="form" id="comment" method="post" action="{% url 'comment_create' slug=post.slug %}">
+  {% csrf_token %}
+  <h3 class="label">Leave a comment</h3>
+  {{ comment_form.non_field_errors }}
+  <div class="field-pair">
+    {% include "blog/_field.html" with field=comment_form.author_name %}
+    {% include "blog/_field.html" with field=comment_form.author_url %}
+  </div>
+  {% include "blog/_field.html" with field=comment_form.author_email %}
+  {% include "blog/_field.html" with field=comment_form.content %}
+  {% if not comments_debug %}<div class="cf-turnstile" data-sitekey="{{ turnstile_site_key }}"></div>{% endif %}
+  <div class="form-end"><button type="submit" class="btn">Post comment</button><span class="tiny">or reply from your own site with a webmention</span></div>
+</form>
+{% if not comments_debug %}<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>{% endif %}
+{% endif %}
+{% endif %}

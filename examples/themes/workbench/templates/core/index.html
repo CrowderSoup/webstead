@@ -4,7 +4,7 @@
 {% block title_end %}{% if settings.tagline %} · {{ settings.tagline }}{% endif %}{% endblock %}
 
 {% block content %}
-{% with card=site_author_hcard photo=site_author_hcard.primary_photo_url %}
+{% with card=site_author_hcard %}
 <div class="stack-v">
   <div class="row">
     <section class="card hero h-card w7">
@@ -14,7 +14,7 @@
         <p class="hero-text">Self-taught engineer, dad of two, runner. This site is my workbench: what I'm building, what shipped, and what broke along the way.</p>
       </div>
       <div class="me">
-        {% if photo %}<img class="u-photo" src="{{ photo }}" alt="{{ site_author_display_name }}" width="44" height="44">{% endif %}
+        {% if card %}{% with photo=card.primary_photo_url %}{% if photo %}<img class="u-photo" src="{{ photo }}" alt="{{ site_author_display_name }}" width="44" height="44">{% endif %}{% endwith %}{% endif %}
         <p class="dots">{% if card.job_title %}<span><span class="p-job-title">{{ card.job_title }}</span>{% if card.org_name %} at <span class="p-org">{{ card.org_name }}</span>{% endif %}</span>{% endif %}{% if project_totals.projects %}<span>{{ project_totals.projects }} public project{{ project_totals.projects|pluralize }}</span>{% endif %}{% if articles_this_year %}<span>{{ articles_this_year }} post{{ articles_this_year|pluralize }} this year</span>{% endif %}</p>
         <a class="u-url u-uid" href="/" rel="me" hidden>{{ settings.title }}</a>
       </div>
@@ -57,7 +57,7 @@
       <div class="label"><h2 id="radar-title">Release radar</h2><a href="{% url 'stream' %}?kind=release">all →</a></div>
       {% for post in release_radar %}
       <article class="rel">
-        <span class="tag">{% firstof post.forge_release.tag "new" %}</span>
+        <span class="tag">{% if post.forge_release %}{{ post.forge_release.tag }}{% else %}new{% endif %}</span>
         <h3><a class="stretch" href="{{ post.get_absolute_url }}">{% firstof post.public_project.name post.title %}</a></h3>
         <time datetime="{{ post.published_on|date:'c' }}">{% include "core/_day.html" with day=post.published_on %}</time>
         {% with summary=post.summary %}{% if summary %}<p>{{ summary|truncatechars:110 }}</p>{% endif %}{% endwith %}
@@ -104,10 +104,10 @@
     <div class="label"><h2 id="lately-title">Lately</h2><a href="{% url 'stream' %}">the stream →</a></div>
     <div class="strip-grid">
       {% for post in lately %}
-      {% with photo=post.photos.0 %}
-      {% if photo %}
+      {% with photos=post.photos %}
+      {% if photos %}
       <article class="bit photo">
-        <img src="{{ photo.asset.file.url }}" alt="{{ photo.asset.alt_text }}" loading="lazy">
+        <img src="{{ photos.0.asset.file.url }}" alt="{{ photos.0.asset.alt_text }}" loading="lazy">
         <h3><a class="stretch" href="{{ post.get_absolute_url }}">{% include "blog/_name.html" %}</a></h3>
       </article>
       {% else %}

@@ -1,5 +1,4 @@
 {% comment %}
 What to call a post in a link. Notes have no title, and an untitled post gets
 one like "Photo: 1793049720" when it is saved; both are named by their date.
-{% endcomment %}
-{% with prefix=post.get_kind_display|add:": " %}{% with rest=post.title|cut:prefix %}{% if post.kind == "note" or rest != post.title and rest|add:0 %}{{ post.get_kind_display }} from {% include "core/_day.html" with day=post.published_on %}{% else %}{{ post.title }}{% endif %}{% endwith %}{% endwith %}
+{% endcomment %}{% with prefix=post.get_kind_display|add:": " %}{% with rest=post.title|cut:prefix %}{% if post.kind == "note" or rest != post.title and rest|add:0 %}{{ post.get_kind_display }} from {% include "core/_day.html" with day=post.published_on %}{% else %}{{ post.title }}{% endif %}{% endwith %}{% endwith %}

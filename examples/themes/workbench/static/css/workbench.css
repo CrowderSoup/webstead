@@ -321,9 +321,9 @@ main:focus { outline: none; }
 .gallery img { display: block; border-radius: var(--r); margin: 0 auto; max-height: 85vh; width: auto; }
 .gallery figcaption { font: 12.5px/1.5 var(--mono); color: var(--muted); margin-top: 8px; }
 .target { margin-bottom: 26px; }
-.target h2 { font: 600 20px/1.3 var(--display); letter-spacing: -.015em; overflow-wrap: anywhere; }
-.target h2 a { color: var(--hot-text); }
-.target p { color: var(--muted); margin-top: 8px; }
+.target-link { font: 600 20px/1.3 var(--display); letter-spacing: -.015em; overflow-wrap: anywhere; }
+.target-link a { color: var(--hot-text); }
+.target p:not(.target-link) { color: var(--muted); margin-top: 8px; }
 .facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 16px; font: 13px/1.55 var(--mono); }
 .facts dt { color: var(--muted); }
 .facts dd { overflow-wrap: anywhere; }
@@ -395,7 +395,6 @@ main:focus { outline: none; }
 /* ---------- projects ---------- */
 .stats-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--gap); margin-bottom: 22px; }
 .stat b { display: block; font: 700 34px/1.5 var(--display); letter-spacing: -.03em; }
-.stat span { font: 12px var(--mono); color: var(--muted); }
 .toolbar { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; justify-content: space-between; }
 .legend { display: flex; gap: 10px; flex-wrap: wrap; }
 .fam-section { margin-top: 30px; }
@@ -506,6 +505,13 @@ main:focus { outline: none; }
 .check { display: flex; gap: 10px; align-items: flex-start; }
 .check input { margin-top: 4px; accent-color: var(--hot-text); flex-shrink: 0; }
 .check code { font: 13px var(--mono); }
+
+.project-crumbs { padding: 26px 4px 14px; }
+.error-actions { margin-top: 22px; }
+.side-col { align-content: start; }
+.listed:not(:last-child)::after { content: " · "; }
+.stat dd b, .digest-stats dd b { display: block; }
+.stat dt { font: 12px var(--mono); color: var(--muted); }
 
 /* ---------- footer ---------- */
 .site-footer { padding: 28px 4px 34px; font: 12px/1.6 var(--mono); color: var(--muted); border-top: 1px solid var(--line); margin-top: 44px; display: grid; gap: 18px; }

@@ -1,0 +1,8 @@
+<article class="comment u-comment h-cite">
+  {% include "blog/_avatar.html" with alt="" %}
+  <div>
+    <h3 class="who"><span class="p-author h-card">{% if response.author_url|slice:":4" == "http" %}<a class="u-url p-name" href="{{ response.author_url }}" rel="nofollow ugc noopener">{{ response.author_name }}</a>{% else %}<span class="p-name">{{ response.author_name }}</span>{% endif %}</span><span class="src-tag">{% if response.is_owner %}author · {% endif %}{% if response.source == "comment" %}comment{% elif response.source == "webmention" %}via webmention{% else %}{{ response.author_handle }} via {{ response.source|title }}{% endif %} · {% if response.url|slice:":4" == "http" %}<a class="u-url" href="{{ response.url }}" rel="nofollow ugc noopener">{% endif %}<time class="dt-published" datetime="{{ response.date|date:'c' }}">{{ response.date|date:"M j, Y" }}</time>{% if response.url|slice:":4" == "http" %}</a>{% endif %}</span></h3>
+    {% if response.content %}<div class="said p-content">{{ response.content|urlize|linebreaksbr }}</div>{% endif %}
+    {% if response.replies %}<div class="replies">{% for response in response.replies %}{% include "blog/_response.html" %}{% endfor %}</div>{% endif %}
+  </div>
+</article>

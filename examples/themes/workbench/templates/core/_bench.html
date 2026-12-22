@@ -4,7 +4,7 @@ can be about anything, so they get their own heading and never the project's.
 "brief" leaves the tasks out when there is a project.
 {% endcomment %}
 {% with project=bench.project snapshot=bench.snapshot %}
-<section class="card bench {{ width }}" aria-labelledby="bench-title">
+<section class="card bench{% if width %} {{ width }}{% endif %}" aria-labelledby="bench-title">
   <div class="label"><h2 id="bench-title">On the bench right now</h2><span>week {% now "W" %}</span></div>
   {% if project %}
   <h3 class="bench-name"><a href="{{ project.get_absolute_url }}">{{ project.name }}</a></h3>

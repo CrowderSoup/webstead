@@ -1,0 +1,7 @@
+{% if page_obj.has_other_pages %}
+<nav class="pager" aria-label="Pages">
+  {% if page_obj.has_previous %}<a class="btn ghost" rel="prev" href="?{% if query %}{{ query }}&amp;{% endif %}page={{ page_obj.previous_page_number }}{% if hash %}{{ hash }}{% endif %}">← Newer</a>{% endif %}
+  <span class="tiny">page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+  {% if page_obj.has_next %}<a class="btn ghost" rel="next" href="?{% if query %}{{ query }}&amp;{% endif %}page={{ page_obj.next_page_number }}{% if hash %}{{ hash }}{% endif %}">Older →</a>{% endif %}
+</nav>
+{% endif %}

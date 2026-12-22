@@ -1,0 +1,1 @@
+{% load author %}{% author_hcard_name post.author as name %}<a class="author p-author h-card" href="/">{% if site_author_hcard %}{% with photo=site_author_hcard.primary_photo_url %}{% if photo %}<img class="u-photo" src="{{ photo }}" alt="" width="36" height="36">{% endif %}{% endwith %}{% endif %}<span class="p-name">{{ name }}</span></a>

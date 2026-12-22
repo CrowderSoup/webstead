@@ -1,0 +1,23 @@
+<section class="responses card" id="responses" aria-labelledby="responses-title">
+  <div class="label"><h2 id="responses-title">Responses</h2>{% if responses.total %}<span>{{ responses.total }}</span>{% endif %}</div>
+
+  {% if responses.copies %}
+  {% for copy in responses.copies %}{% if copy.network != post.via.source %}
+  <p class="tiny">Also on <a class="u-syndication" rel="syndication" href="{{ copy.url }}">{{ copy.label }}</a></p>
+  {% endif %}{% endfor %}
+  {% endif %}
+
+  {% if responses.likes or responses.reposts %}
+  <div class="facepile">
+    {% for response in responses.likes|slice:":18" %}{% include "blog/_face.html" with property="u-like" verb="likes this" %}{% endfor %}
+    {% for response in responses.reposts|slice:":12" %}{% include "blog/_face.html" with property="u-repost" verb="reposted this" %}{% endfor %}
+    <p>{% if responses.likes %}{{ responses.likes|length }} like{{ responses.likes|length|pluralize }}{% endif %}{% if responses.likes and responses.reposts %} · {% endif %}{% if responses.reposts %}{{ responses.reposts|length }} repost{{ responses.reposts|length|pluralize }}{% endif %}</p>
+  </div>
+  {% endif %}
+
+  {% for response in responses.replies %}{% include "blog/_response.html" %}{% endfor %}
+  {% if not responses.total %}<p class="empty">Nobody has said anything yet.</p>{% endif %}
+
+  {% include "blog/comments_form.html" %}
+  {% include "blog/webmention_form.html" %}
+</section>

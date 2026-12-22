@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+
+{% block title %}Projects · {% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <p class="kicker">The shop</p>
+  <h1>Projects</h1>
+  <p>Everything I build in public. Status and activity come straight from GitHub and Forgejo, and every release, write-up and note about a project shows up on its page.</p>
+</div>
+
+{% if project_cards %}
+{% with total=project_totals %}
+<dl class="stats-row">
+  <div class="card stat"><dd><b>{{ total.projects }}</b></dd><dt>public project{{ total.projects|pluralize }}</dt></div>
+  <div class="card stat"><dd><b>{{ total.commits }}</b></dd><dt>commits since {{ total.since|date:"F" }}</dt></div>
+  <div class="card stat"><dd><b>{{ total.pushed_this_month }}</b></dd><dt>pushed this month</dt></div>
+  <div class="card stat"><dd><b>{{ total.write_ups }}</b></dd><dt>write-up{{ total.write_ups|pluralize }} about them</dt></div>
+</dl>
+{% endwith %}
+
+{% if families|length > 1 %}
+<div class="fams js-only" role="group" aria-label="Which projects" data-family-filter="families">
+  <button type="button" class="chip" aria-pressed="true" data-show="all">all · {{ project_cards|length }}</button>
+  {% for family in families %}<button type="button" class="chip" aria-pressed="false" data-show="{{ family.slug|default:'other' }}">{{ family.label }} · {{ family.cards|length }}</button>
+  {% endfor %}
+</div>
+{% endif %}
+
+<div id="families">
+  {% for family in families %}
+  <section class="fam-section" data-family="{{ family.slug|default:'other' }}" aria-labelledby="family-{{ forloop.counter }}">
+    <h2 id="family-{{ forloop.counter }}">{{ family.label }} <span>{{ family.cards|length }} project{{ family.cards|length|pluralize }}</span></h2>
+    <p>{% include "projects/_blurb.html" with slug=family.slug %}</p>
+    <div class="plist three">{% for card in family.cards %}{% include "projects/_card.html" %}{% endfor %}</div>
+  </section>
+  {% endfor %}
+</div>
+{% else %}
+<section class="card"><p class="empty">Nothing on the shelf yet. The first public project shows up here by itself.</p></section>
+{% endif %}
+
+{% if private_count %}
+<section class="card private">
+  <span class="lock" aria-hidden="true">🔒</span>
+  <div><h2>+ {{ private_count }}{% if project_cards %} more{% endif %} in the private workshop</h2><p>Family and home projects live on my own server and don't show up here. When one goes public, it gets a page.</p></div>
+</section>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,57 @@
+{% with photos=post.photos kind=post.kind %}
+<article class="entry {% if kind == 'event' %}h-event{% else %}h-entry{% endif %}">
+  <p class="kind">{{ post.get_kind_display|lower }}</p>
+  {% if kind == "release" %}
+  <div class="card release-card">
+    <data class="p-name" value="{{ post.title }}"></data>
+    <div class="release-head"><span class="ptag">{% if post.forge_release %}{{ post.forge_release.tag }}{% else %}new{% endif %}</span><h3><a href="{{ post.get_absolute_url }}">{% firstof post.public_project.name post.title %}</a></h3></div>
+    {% with summary=post.summary %}
+    {% if summary|length < 480 %}<div class="md e-content">{{ post.html }}</div>
+    {% else %}<p class="p-summary">{{ summary|truncatechars:320 }} <a class="more" href="{{ post.get_absolute_url }}">all the notes →</a></p>{% endif %}
+    {% endwith %}
+    {% include "blog/_meta.html" %}
+  </div>
+  {% elif kind == "digest" %}
+  <div class="card">
+    <h3 class="p-name"><a href="{{ post.get_absolute_url }}">{{ post.title }}</a></h3>
+    <div class="md commits e-content">{{ post.html }}</div>
+    {% include "blog/_meta.html" %}
+  </div>
+  {% elif post.interaction %}
+  {% with interaction=post.interaction url=post.interaction.target_url %}
+  <div class="card">
+    <div class="interaction">
+      <span aria-hidden="true">{% if kind == "like" %}♥{% elif kind == "repost" %}↻{% elif kind == "bookmark" %}🔖{% else %}↳{% endif %}</span>
+      <div>
+        <h3>{{ interaction.label }}{% if post.rsvp_value %} (<span class="p-rsvp">{{ post.rsvp_value }}</span>){% endif %} {% if url|slice:":4" == "http" or url|slice:":1" == "/" %}<a class="{% if kind == 'like' %}u-like-of{% elif kind == 'repost' %}u-repost-of{% elif kind == 'bookmark' %}u-bookmark-of{% else %}u-in-reply-to{% endif %}" href="{{ url }}" rel="noopener">{% firstof interaction.target.title url %}</a>{% else %}{% firstof url "something that is gone" %}{% endif %}</h3>
+        {% if interaction.show_content %}<div class="md e-content">{{ post.html }}</div>{% endif %}
+      </div>
+    </div>
+    {% include "blog/_meta.html" %}
+  </div>
+  {% endwith %}
+  {% elif kind == "photo" and photos %}
+  <div class="card photo-card">
+    <a href="{{ post.get_absolute_url }}"><img class="u-photo" src="{{ photos.0.asset.file.url }}" alt="{% firstof photos.0.asset.alt_text post.title %}" loading="lazy"></a>
+    {% if photos|length > 1 %}<div class="thumbs">{% for photo in photos|slice:"1:7" %}<img class="u-photo" src="{{ photo.asset.file.url }}" alt="{{ photo.asset.alt_text }}" width="84" height="64" loading="lazy">{% endfor %}</div>{% endif %}
+    <div class="cap">
+      <h3 class="p-name"><a href="{{ post.get_absolute_url }}">{% include "blog/_name.html" %}</a></h3>
+      {% with summary=post.summary %}{% if summary %}<p class="p-summary">{{ summary|truncatechars:280 }}</p>{% endif %}{% endwith %}
+      {% include "blog/_meta.html" %}
+    </div>
+  </div>
+  {% else %}
+  <div class="card">
+    {% if kind == "note" %}
+    <div class="md e-content">{{ post.html }}</div>
+    {% else %}
+    <h3 class="p-name"><a href="{{ post.get_absolute_url }}">{% if kind == "checkin" %}<span aria-hidden="true">📍 </span>{% endif %}{% include "blog/_name.html" %}</a></h3>
+    {% if post.event_data.start %}<p class="tiny"><time class="dt-start js-local" datetime="{{ post.event_data.start }}">{{ post.event_data.start }}</time>{% if post.event_data.location %} · <span class="p-location">{{ post.event_data.location }}</span>{% endif %}</p>{% endif %}
+    {% with summary=post.summary %}{% if summary %}<p class="p-summary">{{ summary|truncatechars:220 }}</p>{% endif %}{% endwith %}
+    {% endif %}
+    {% if photos %}<div class="thumbs">{% for photo in photos|slice:":6" %}<img class="u-photo" src="{{ photo.asset.file.url }}" alt="{{ photo.asset.alt_text }}" width="84" height="64" loading="lazy">{% endfor %}</div>{% endif %}
+    {% include "blog/_meta.html" %}
+  </div>
+  {% endif %}
+</article>
+{% endwith %}
