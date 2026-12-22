@@ -6,7 +6,7 @@ from django.db import migrations
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('core', '0045_siteconfiguration_analytics_retention_days'),
+        ('core', '0046_delete_plugininstall'),
     ]
 
     operations = [
