@@ -5,9 +5,9 @@ immutable: changing a draft makes a new one and drops the old one. No function
 here takes effect partway: files are written first, under a prefix nothing
 points at yet, and a short transaction then moves the pointer.
 
-Changing a draft never affects the live site. publish_draft() and revert() do,
-when the theme is the active one. Which theme is active is
-SiteConfiguration.active_theme, and isn't handled here.
+Changing a draft never affects the live site, even when the theme is the
+active one. activate() does, and so do publish_draft() and revert() for the
+active theme.
 """
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ from django.utils import timezone
 from . import theme_bundle as bundle
 from . import theme_runtime as runtime
 from . import theme_storage as storage
-from .models import Theme, ThemeRevision
+from .models import SiteConfiguration, Theme, ThemeRevision
 from .theme_validation import ThemeValidationIssue
 from .themes import DEFAULT_THEME_SLUG
 
@@ -200,6 +200,45 @@ def publish_draft(theme: Theme, note: str = "", *, expected_draft: int | None = 
     return draft
 
 
+def active_slug() -> str:
+    """The theme the site is set to use. Until it is published, the site shows the built-in one."""
+    return SiteConfiguration.get_solo().active_theme or DEFAULT_THEME_SLUG
+
+
+def activate(slug: str, *, expected_revision: int | None = None) -> None:
+    """Make a theme the live one.
+
+    Its published revision goes live and a draft stays a draft. A theme that
+    was never published has its draft published first. ``expected_revision``
+    is the id of the revision that was reviewed; ThemeConflict when another
+    one would go live.
+    """
+    if slug == DEFAULT_THEME_SLUG:
+        _set_active(slug)
+        return
+    theme = Theme.objects.installed().filter(slug=slug).first()
+    if theme is None:
+        raise ThemeNotFound(f"No theme named {slug}.")
+    if theme.published_revision is None:
+        revision = publish_draft(theme, expected_draft=expected_revision)
+    else:
+        revision = theme.published_revision
+        if expected_revision is not None and revision.pk != expected_revision:
+            raise _stale(expected_revision, revision.pk)
+        _refuse_broken(revision)
+    with transaction.atomic():
+        locked = _lock(theme)
+        if locked.published_revision_id != revision.pk:
+            raise _stale(revision.pk, locked.published_revision_id)
+        _set_active(slug)
+
+
+def _set_active(slug: str) -> None:
+    config = SiteConfiguration.get_solo()
+    config.active_theme = slug
+    config.save(update_fields=["active_theme"])
+
+
 def discard_draft(theme: Theme) -> bool:
     """Drop the draft. Returns False when there was none.
 
@@ -216,24 +255,24 @@ def discard_draft(theme: Theme) -> bool:
     return True
 
 
-def revert(theme: Theme, number: int, note: str = "") -> ThemeRevision:
+def revert(
+    theme: Theme, number: int, note: str = "", *, expected_published: int | None = None
+) -> ThemeRevision:
     """Publish the contents of published revision ``number`` again, as a new revision.
 
     The history only ever grows, so it shows what was live and when, and a
-    revert can be reverted. The draft is left alone.
+    revert can be reverted. The draft is left alone. ``expected_published`` is
+    the id of the published revision that this is meant to replace.
     """
     theme = _reload(theme)
+    if expected_published is not None and theme.published_revision_id != expected_published:
+        raise _stale(expected_published, theme.published_revision_id)
     source = theme.revisions.filter(number=number).first()
     if source is None:
         raise ThemeNotFound(f"{theme.slug} has no published revision {number}.")
     if source.pk == theme.published_revision_id:
         raise ThemeConflict(f"Revision {number} of {theme.slug} is already the published one.")
-    templates = _templates(source)
-    # Only what would break every page using it. This was live once, so a
-    # missing include may be in a template that is never reached.
-    issues = [issue for issue in bundle.template_issues(templates) if issue.code != "missing_template"]
-    if issues:
-        raise ThemeInvalid(issues)
+    templates = _refuse_broken(source)
     note = note or f"Revert to revision {number}"
     revision = _write_revision(theme, source.files, source.metadata, templates, note, {}, source)
     with _discard_on_error(revision), transaction.atomic():
@@ -247,17 +286,33 @@ def revert(theme: Theme, number: int, note: str = "") -> ThemeRevision:
 
 def read_file(revision: ThemeRevision, path: str) -> bytes:
     """Read one file of a revision."""
-    entry = revision.files.get(path) if isinstance(path, str) else None
-    if entry is None:
-        raise ThemeNotFound(f"{path} isn't in this revision.")
-    prefix = storage.revision_prefix(revision.theme_id, revision.pk)
+    return read_files(revision, [path])[path]
+
+
+def read_files(revision: ThemeRevision, paths: Collection[str] | None = None) -> dict[str, bytes]:
+    """Read some files of a revision, or all of them."""
+    paths = list(revision.files if paths is None else paths)
+    for path in paths:
+        if path not in revision.files:
+            raise ThemeNotFound(f"{path} isn't in this revision.")
     try:
-        content = storage.read_files(prefix, [path])[path]
+        files = storage.read_files(storage.revision_prefix(revision.theme_id, revision.pk), paths)
     except Exception as exc:
-        raise ThemeStorageError(f"{path} can't be read from storage: {exc}") from exc
-    if _sha256(content) != entry["sha256"]:
-        raise ThemeStorageError(f"{path} in storage doesn't match its checksum.")
-    return content
+        raise ThemeStorageError(f"{', '.join(paths[:3])} can't be read from storage: {exc}") from exc
+    for path, content in files.items():
+        if _sha256(content) != revision.files[path]["sha256"]:
+            raise ThemeStorageError(f"{path} in storage doesn't match its checksum.")
+    return files
+
+
+def changed_files(before: ThemeRevision | None, after: ThemeRevision) -> dict[str, list[str]]:
+    """Which files differ between two revisions."""
+    old, new = before.files if before else {}, after.files
+    return {
+        "added": sorted(set(new) - set(old)),
+        "changed": sorted(path for path in set(new) & set(old) if new[path]["sha256"] != old[path]["sha256"]),
+        "deleted": sorted(set(old) - set(new)),
+    }
 
 
 def import_theme(slug: str, files: Mapping[str, bytes], *, note: str = "") -> tuple[Theme | None, list[str]]:
@@ -425,6 +480,19 @@ def _fill_empty_theme(theme: Theme, revision: ThemeRevision, *, publish: bool) -
             locked.draft_revision = revision
             locked.label = theme.label
         locked.save()
+
+
+def _refuse_broken(revision: ThemeRevision) -> Mapping[str, str]:
+    """Check a revision that was live once, and return its templates.
+
+    Only for what would break every page using it: a missing include may be in
+    a template that is never reached.
+    """
+    templates = _templates(revision)
+    issues = [issue for issue in bundle.template_issues(templates) if issue.code != "missing_template"]
+    if issues:
+        raise ThemeInvalid(issues)
+    return templates
 
 
 def _templates(revision: ThemeRevision) -> Mapping[str, str]:

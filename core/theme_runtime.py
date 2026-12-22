@@ -6,7 +6,7 @@ request (Celery, commands, MCP tools) nothing is kept, so every call is fresh.
 
 A stored theme is used only when every one of its templates can be read. If
 storage is down and they aren't cached, the whole request uses the built-in
-theme: templates, settings schema, widget areas and static URLs together.
+theme: templates, settings, widget areas and static URLs together.
 """
 from __future__ import annotations
 
@@ -28,13 +28,8 @@ from django.core.exceptions import SuspiciousOperation
 from django.templatetags.static import static
 
 from . import theme_storage
-from .theme_bundle import TEMPLATES, is_template
-from .themes import (
-    DEFAULT_THEME_SLUG,
-    THEMES_DIRNAME,
-    _normalize_theme_settings_schema,
-    get_theme,
-)
+from .theme_bundle import META, TEMPLATES, is_template, path_issue
+from .themes import DEFAULT_THEME_SLUG
 
 logger = logging.getLogger(__name__)
 
@@ -64,7 +59,8 @@ class RenderTheme:
     # Template sources by path, or None for the built-in theme, which is on disk.
     templates: Mapping[str, str] | None = field(default=None, repr=False)
     static_files: frozenset[str] = field(default=frozenset(), repr=False)
-    settings_schema: dict = field(default_factory=dict, repr=False)
+    # The constants that theme.json's settings.fields give as defaults.
+    settings: dict = field(default_factory=dict, repr=False)
     widget_areas: list = field(default_factory=list, repr=False)
 
     @property
@@ -134,23 +130,57 @@ def get_active_theme() -> RenderTheme:
 # --- Resolving -------------------------------------------------------------
 
 
+def default_settings(metadata: dict) -> dict:
+    """What templates see as ``theme.settings``: each field's default in theme.json."""
+    schema = metadata.get("settings")
+    fields = schema.get("fields") if isinstance(schema, dict) else None
+    if not isinstance(fields, dict):
+        return {}
+    return {
+        name: definition["default"]
+        for name, definition in fields.items()
+        if isinstance(definition, dict) and "default" in definition
+    }
+
+
 def builtin_theme() -> RenderTheme:
-    definition = get_theme(DEFAULT_THEME_SLUG, base_dir=builtin_root())
+    root = f"themes/{DEFAULT_THEME_SLUG}/"
+    metadata = json.loads((builtin_root() / DEFAULT_THEME_SLUG / META).read_text())
     return RenderTheme(
-        slug=definition.slug,
-        label=definition.label,
-        metadata=definition.metadata,
-        static_prefix=definition.static_prefix,
-        template_prefix=definition.template_prefix,
+        slug=DEFAULT_THEME_SLUG,
+        label=_label(DEFAULT_THEME_SLUG, metadata),
+        metadata=metadata,
+        static_prefix=f"{root}static/",
+        template_prefix=f"{root}{TEMPLATES}",
         key="builtin",
-        settings_schema=definition.settings_schema,
-        widget_areas=definition.widget_areas,
+        settings=default_settings(metadata),
+        widget_areas=_widget_areas(metadata),
     )
+
+
+def _label(slug: str, metadata: dict) -> str:
+    return str(metadata.get("label") or metadata.get("name") or slug.replace("-", " ").title())
+
+
+def _widget_areas(metadata: dict) -> list[dict]:
+    areas = metadata.get("widget_areas")
+    return [
+        area
+        for area in (areas if isinstance(areas, list) else [])
+        if isinstance(area, dict) and area.get("slug") and area.get("label")
+    ]
 
 
 def builtin_root() -> Path:
     # Not THEMES_ROOT, which can point at a directory without the built-in theme.
-    return Path(settings.BASE_DIR) / THEMES_DIRNAME
+    return Path(settings.BASE_DIR) / "themes"
+
+
+def builtin_files() -> dict[str, bytes]:
+    """The files of the built-in theme that belong in a theme, so not its README."""
+    root = builtin_root() / DEFAULT_THEME_SLUG
+    paths = {path.relative_to(root).as_posix(): path for path in sorted(root.rglob("*")) if path.is_file()}
+    return {name: path.read_bytes() for name, path in paths.items() if path_issue(name) is None}
 
 
 def _live_revision() -> tuple | None:
@@ -186,8 +216,8 @@ def load_revision(revision) -> RenderTheme:
 def configured_theme() -> RenderTheme:
     """The active theme's metadata, read from the database only.
 
-    Settings screens use this rather than get_active_theme(), so that saving
-    during a storage outage doesn't change the built-in theme's settings.
+    Admin screens use this rather than get_active_theme(), so that a storage
+    outage doesn't make them show the built-in theme's widget areas.
     ``templates`` is empty here; this isn't for rendering.
     """
     from .models import SiteConfiguration, Theme
@@ -318,11 +348,9 @@ def forget_templates(revision_id: int) -> None:
 def _render_theme(slug: str, revision, templates: Mapping[str, str]) -> RenderTheme:
     metadata = revision.metadata
     prefix = theme_storage.revision_prefix(revision.theme_id, revision.pk)
-    label = metadata.get("label") or metadata.get("name") or slug.replace("-", " ").title()
-    areas = metadata.get("widget_areas")
     return RenderTheme(
         slug=slug,
-        label=str(label),
+        label=_label(slug, metadata),
         metadata=metadata,
         static_prefix=f"{prefix}static/",
         template_prefix=f"{prefix}{TEMPLATES}",
@@ -331,10 +359,6 @@ def _render_theme(slug: str, revision, templates: Mapping[str, str]) -> RenderTh
         static_files=frozenset(
             path.removeprefix("static/") for path in revision.files if path.startswith("static/")
         ),
-        settings_schema=_normalize_theme_settings_schema(metadata),
-        widget_areas=[
-            area
-            for area in (areas if isinstance(areas, list) else [])
-            if isinstance(area, dict) and area.get("slug") and area.get("label")
-        ],
+        settings=default_settings(metadata),
+        widget_areas=_widget_areas(metadata),
     )

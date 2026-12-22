@@ -2,11 +2,9 @@ import json
 import re
 import tempfile
 from datetime import datetime, timedelta
-from pathlib import Path
 from unittest import mock
 
 from django.contrib.auth import get_user_model
-from django.contrib.messages import get_messages
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, TransactionTestCase
 from django.test.utils import override_settings
@@ -30,10 +28,8 @@ from core.models import (
     Page,
     RequestErrorLog,
     SiteConfiguration,
-    ThemeInstall,
 )
-from core.themes import ThemeDefinition, ThemeUpdateResult
-from core.test_utils import build_test_theme, install_test_theme
+from core.test_utils import install_test_theme
 from files.models import Attachment, File
 from indieauth.models import (
     IndieAuthAccessToken,
@@ -1653,151 +1649,6 @@ class SiteAdminMenuBuilderTests(TestCase):
 
         self.assertRedirects(response, reverse("site_admin:menu_list"))
         self.assertFalse(Menu.objects.filter(id=menu.id).exists())
-
-
-class SiteAdminThemeFileTests(TestCase):
-    def setUp(self):
-        super().setUp()
-        self.staff = get_user_model().objects.create_user(
-            username="editor",
-            email="editor@example.com",
-            password="password",
-            is_staff=True,
-        )
-
-    def test_theme_file_edit_rejects_disallowed_extension(self):
-        self.client.force_login(self.staff)
-        with tempfile.TemporaryDirectory() as themes_root:
-            with override_settings(THEMES_ROOT=themes_root):
-                build_test_theme("demo", themes_root)
-                response = self.client.post(
-                    reverse("site_admin:theme_file_edit", kwargs={"slug": "demo"}),
-                    {
-                        "theme": "demo",
-                        "path": "templates/base.html",
-                        "content": "test",
-                        "new_entry_name": "bad.exe",
-                        "new_file": "1",
-                    },
-                )
-
-                self.assertEqual(response.status_code, 302)
-                self.assertFalse(
-                    (Path(themes_root) / "demo" / "templates" / "bad.exe").exists()
-                )
-
-
-class SiteAdminThemeInstallTests(TestCase):
-    def setUp(self):
-        super().setUp()
-        self.staff = get_user_model().objects.create_user(
-            username="theme-admin",
-            email="theme-admin@example.com",
-            password="password",
-            is_staff=True,
-        )
-
-    def test_theme_install_from_git_validates_form(self):
-        self.client.force_login(self.staff)
-        response = self.client.post(
-            reverse("site_admin:theme_settings"),
-            {
-                "action": "install_git",
-                "git_url": "not-a-url",
-                "slug": "demo",
-            },
-        )
-
-        self.assertEqual(response.status_code, 200)
-        self.assertTrue(response.context["git_form"].errors)
-
-    def test_theme_install_from_git_invokes_helper(self):
-        self.client.force_login(self.staff)
-        theme = ThemeDefinition(slug="demo", path=Path("/tmp/demo"), label="Demo")
-        with mock.patch("site_admin.views.install_theme_from_git", return_value=theme) as install:
-            response = self.client.post(
-                reverse("site_admin:theme_settings"),
-                {
-                    "action": "install_git",
-                    "git_url": "https://example.com/demo.git",
-                    "ref": "main",
-                    "slug": "demo",
-                },
-            )
-
-        install.assert_called_once_with("https://example.com/demo.git", "demo", ref="main")
-        self.assertEqual(response.status_code, 302)
-
-    def test_theme_update_from_git_invokes_helper(self):
-        self.client.force_login(self.staff)
-        install = ThemeInstall.objects.create(
-            slug="demo",
-            source_type=ThemeInstall.SOURCE_GIT,
-            source_url="https://example.com/demo.git",
-            source_ref="main",
-        )
-        result = ThemeUpdateResult(slug="demo", ref="main", commit="abc123", updated=True)
-        with mock.patch("site_admin.views.update_theme_from_git", return_value=result) as update:
-            response = self.client.post(
-                reverse("site_admin:theme_install_detail", kwargs={"slug": install.slug}),
-                {"ref": "main"},
-            )
-
-        update.assert_called_once_with(install, ref="main")
-        self.assertEqual(response.status_code, 302)
-
-    def test_theme_settings_save_persists_values(self):
-        self.client.force_login(self.staff)
-        fields = {
-            "accent_color": {"type": "color", "default": "#111111"},
-            "show_banner": {"type": "boolean", "default": True},
-        }
-        install_test_theme("demo", activate=True, metadata={"settings": {"fields": fields}})
-
-        response = self.client.post(
-            reverse("site_admin:theme_settings"),
-            {"action": "save_theme_settings", "accent_color": "#222222", "show_banner": "on"},
-        )
-
-        settings_obj = SiteConfiguration.get_solo()
-        self.assertEqual(response.status_code, 302)
-        settings_obj.refresh_from_db()
-        self.assertEqual(
-            settings_obj.theme_settings.get("demo"),
-            {"accent_color": "#222222", "show_banner": True},
-        )
-
-    def test_settings_form_offers_published_themes_and_keeps_a_missing_one(self):
-        from site_admin.forms import SiteConfigurationForm
-
-        install_test_theme("demo")
-        config = SiteConfiguration.get_solo()
-        config.active_theme = "gone"
-        config.save()
-
-        choices = dict(SiteConfigurationForm(instance=config).fields["active_theme"].choices)
-
-        self.assertEqual(list(choices), ["", "webstead-default-2026", "demo", "gone"])
-
-    def test_theme_storage_healthcheck_defaults_read_only(self):
-        self.client.force_login(self.staff)
-        result = {
-            "ok": True,
-            "read_ok": True,
-            "write_ok": False,
-            "write_test": False,
-            "errors": [],
-        }
-        with mock.patch("site_admin.views.theme_storage_healthcheck", return_value=result) as healthcheck:
-            response = self.client.post(
-                reverse("site_admin:theme_settings"),
-                {"action": "theme_storage_healthcheck"},
-            )
-
-        healthcheck.assert_called_once_with(write_test=False)
-        self.assertEqual(response.status_code, 302)
-        messages = [message.message for message in get_messages(response.wsgi_request)]
-        self.assertTrue(any("healthcheck" in message.lower() for message in messages))
 
 
 class SiteAdminInteractionInboxTests(TestCase):

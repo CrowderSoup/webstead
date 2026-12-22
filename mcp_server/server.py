@@ -16,11 +16,9 @@ stale connections dropped before and after.
 from __future__ import annotations
 
 import json
-import time
 from typing import Any
 
 from django.conf import settings
-from django.core.cache import cache
 from django.db import close_old_connections
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.settings import AuthSettings
@@ -40,6 +38,7 @@ from . import state
 from .auth import WebsteadTokenVerifier
 from .prompts import Prompt as PromptEntry
 from .prompts import load_prompts
+from .ratelimit import seconds_to_wait
 from .resources import INSTRUCTIONS, RESOURCES
 from .schema import validate
 from .threads import to_async
@@ -146,17 +145,9 @@ def _tool_error(message: str) -> CallToolResult:
 
 
 def _rate_limited(ctx: ToolContext) -> str:
-    limit = getattr(settings, "MCP_RATE_LIMIT", 60)
-    window = int(time.time() // 60)
-    key = f"mcp:rate:{ctx.token.pk}:{window}"
-    cache.add(key, 0, timeout=120)
-    try:
-        count = cache.incr(key)
-    except ValueError:
-        cache.set(key, 1, timeout=120)
-        count = 1
-    if count > limit:
-        wait = 60 - int(time.time()) % 60
+    wait = seconds_to_wait(ctx.token.pk, "rate")
+    if wait:
+        limit = settings.MCP_RATE_LIMIT
         return f"Rate limit: {limit} tool calls a minute for this token. Try again in {wait} seconds."
     return ""
 

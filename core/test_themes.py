@@ -1,5 +1,6 @@
 """The theme store, how it renders, and the import of older themes."""
 import io
+import json
 import tempfile
 import threading
 from datetime import timedelta
@@ -12,7 +13,7 @@ from django.core.cache import cache
 from django.core.files.storage import FileSystemStorage
 from django.core.management import call_command
 from django.db import connection
-from django.template import TemplateDoesNotExist
+from django.template import TemplateDoesNotExist, engines
 from django.template.engine import Engine
 from django.test import SimpleTestCase, TestCase, TransactionTestCase, skipUnlessDBFeature
 from django.test.utils import override_settings
@@ -20,7 +21,7 @@ from django.utils import timezone
 
 from . import theme_bundle, theme_runtime, theme_storage, theme_store
 from .management.commands.bootstrap_storage import _bucket_policy
-from .models import SiteConfiguration, Theme, ThemeInstall, ThemeRevision
+from .models import Menu, SiteConfiguration, Theme, ThemeInstall, ThemeRevision
 from .template_loaders import ThemeAwareCachedLoader
 from .test_utils import build_test_theme, install_test_theme, theme_files
 from .theme_preview import make_token, preview_path
@@ -476,6 +477,18 @@ class ThemeRenderingTests(ThemeStorageMixin, TestCase):
                 self.assertEqual(response.context["theme"]["slug"], "webstead-default-2026")
                 self.assertContains(response, "/static/themes/webstead-default-2026/static/css/theme.css")
 
+    def test_a_page_the_theme_leaves_out_comes_from_the_builtin_theme(self):
+        """Its consent screen, sign-in page and feed items have no copy among the app templates."""
+        from blog.models import Post
+
+        Post.objects.create(title="Hi", slug="hi", content="FEED-BODY", kind="note", published_on=timezone.now())
+        theme_store.save_draft(self.theme, {"templates/base.html": b"MINE {% block content %}{% endblock %}"})
+        theme_store.publish_draft(self.theme)
+
+        self.assertContains(self.client.get("/blog/feed/"), "FEED-BODY")
+        self.assertContains(self.client.get("/indieauth/login"), "MINE")
+        self.assertContains(self.client.get("/indieauth/authorize"), "MINE", status_code=400)
+
     def test_a_warm_request_reads_no_storage_and_resolves_the_theme_once(self):
         self.client.get("/")
         for forget in (lambda: None, theme_runtime.forget_loaded):
@@ -765,6 +778,74 @@ class ThemeImportTests(ThemeStorageMixin, TestCase):
         self.assertEqual(self.snapshot(), before)
         self.assertContains(response, "IMPORTED")
 
+    def test_saved_settings_become_constants_that_render_the_same(self):
+        fields = {
+            "accent": {"type": "color", "default": "#000000"},
+            "kept": {"type": "color", "default": "#123456"},
+            "user": {"type": "string", "default": "guest", "label": "Usér"},
+            "blank": {"type": "string", "default": "x"},
+            "cursor": {"type": "boolean", "default": True},
+            "width": {"type": "number", "default": 3},
+            "layout": {"type": "select", "choices": ["wide", "narrow"], "default": "wide"},
+            "odd": {"type": "number", "default": 1},
+            "no_default": {"type": "string"},
+            "unset": {"type": "string"},
+            "cleared": {"type": "string", "default": "x"},
+        }
+        saved = {
+            "accent": "#4ade80",
+            "user": 'a "quoted" <é>',
+            "blank": "",
+            "cursor": False,
+            "width": 0.0,
+            "layout": "narrow",
+            "odd": "not a number",
+            "no_default": "now set",
+            "cleared": None,
+            "not_a_field": "ignored",
+        }
+        source = (
+            "{% for name, value in theme.settings.items|dictsort:0 %}{{ name }}={{ value }};{% endfor %}"
+            "{{ theme.settings.accent|default:'none' }} {{ theme.settings.blank|default:'fallback' }}"
+            "{% if theme.settings.cursor %}CURSOR{% endif %}[{{ theme.settings.unset }}]"
+        )
+        # How templates got their settings when they were saved in the database.
+        before = {
+            name: saved[name] if name in saved else definition["default"]
+            for name, definition in fields.items()
+            if name in saved or "default" in definition
+        }
+        expected = engines["django"].from_string(source).render({"theme": {"settings": before}})
+        self.legacy_theme("ink", metadata={"settings": {"fields": fields}}, extra_files=[(INDEX, source)])
+        self.legacy_theme("plain", metadata={"settings": {"fields": fields}})
+        self.activate("ink")
+        SiteConfiguration.objects.update(theme_settings={"ink": saved, "webstead-default-2026": {"radius_sm": "1px"}})
+
+        output = self.run_import()
+
+        self.assertEqual(self.client.get("/").content.decode(), expected)
+        self.assertIn("accent=#4ade80", expected)
+        revision = Theme.objects.get(slug="ink").published_revision
+        self.assertEqual(revision.metadata["settings"]["fields"]["user"]["label"], "Usér")
+        self.assertNotIn("not_a_field", revision.metadata["settings"]["fields"])
+        self.assertEqual(json.loads(theme_store.read_file(revision, "theme.json")), revision.metadata)
+        # No saved values: theme.json is copied byte for byte.
+        plain = Theme.objects.get(slug="plain").published_revision
+        original = (Path(self.legacy.name) / "themes/plain/theme.json").read_bytes()
+        self.assertEqual(theme_store.read_file(plain, "theme.json"), original)
+        self.assertIn("webstead-default-2026 no longer apply", output)
+
+    def test_settings_that_are_not_declared_properly_do_not_stop_an_import(self):
+        for number, declared in enumerate((None, [], {"fields": []}, {"fields": {"a": "x"}}, {})):
+            slug = f"odd-{number}"
+            self.legacy_theme(slug, metadata={"settings": declared})
+            self.activate(slug)
+            SiteConfiguration.objects.update(theme_settings={slug: {"a": 1}})
+            with self.subTest(declared=declared):
+                self.run_import()
+                self.assertEqual(theme_runtime.get_active_theme().slug, slug)
+                self.assertEqual(theme_runtime.get_active_theme().settings, {})
+
     def test_falls_back_to_disk_and_needs_no_install_record_for_the_active_theme(self):
         self.legacy_theme("ink", root=self.disk.name, install=False)
         self.activate("ink")
@@ -837,10 +918,18 @@ class ThemeImportTests(ThemeStorageMixin, TestCase):
         self.assertEqual(calls[:4], ["migrate", "bootstrap_storage", "theme_import", "collectstatic"])
         self.assertNotIn("theme_import", calls[4:])
 
-    def test_the_settings_form_keeps_an_active_theme_that_was_not_imported(self):
+    def test_saving_site_settings_keeps_an_active_theme_that_was_not_imported(self):
         self.activate("ink")
         self.client.force_login(
             get_user_model().objects.create_user(username="staff", password="x", is_staff=True)
         )
 
-        self.assertContains(self.client.get("/admin/settings/"), "ink (not available)")
+        form = self.client.get("/admin/settings/").context["form"]
+        menu = Menu.objects.create(title="Main").pk
+        data = {name: value for name, value in form.initial.items() if value is not None}
+        data |= {"title": "Renamed", "main_menu": menu, "footer_menu": menu}
+        response = self.client.post("/admin/settings/", data)
+
+        self.assertEqual(response.status_code, 302, response.context and response.context["form"].errors)
+        config = SiteConfiguration.objects.get()
+        self.assertEqual((config.title, config.active_theme), ("Renamed", "ink"))

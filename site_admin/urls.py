@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import collector_views, goal_views, project_views, views
+from . import collector_views, goal_views, project_views, theme_views, views
 
 app_name = "site_admin"
 
@@ -80,17 +80,12 @@ urlpatterns = [
         name="redirect_delete",
     ),
     path("settings/", views.site_settings, name="site_settings"),
-    path("settings/themes/", views.theme_settings, name="theme_settings"),
-    path("settings/themes/git-refs/", views.theme_git_refs, name="theme_git_refs"),
+    path("settings/themes/", theme_views.theme_settings, name="theme_settings"),
+    path("settings/themes/<slug:slug>.zip", theme_views.theme_download, name="theme_download"),
     path(
-        "settings/themes/<slug:slug>/edit/",
-        views.theme_file_edit,
-        name="theme_file_edit",
-    ),
-    path(
-        "settings/themes/installs/<slug:slug>/",
-        views.theme_install_detail,
-        name="theme_install_detail",
+        "settings/themes/<slug:slug>/<int:revision_id>.zip",
+        theme_views.theme_download,
+        name="theme_download",
     ),
     path("profile/", views.profile_edit, name="profile_edit"),
     path("profile/urls/<int:url_id>/delete/", views.profile_url_delete, name="profile_url_delete"),
