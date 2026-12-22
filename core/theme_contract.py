@@ -139,8 +139,8 @@ PAGES = {
             "webmention_reposts": "Reposts from other sites.",
             "webmention_total": "How many webmentions there are.",
             "social_responses": "Responses from Mastodon and Bluesky: likes, reposts, replies (a tree: each has "
-            "replies), reply_count, total, and copies (network, label, url) of the post there. An imported post is its own first copy, so leave out the "
-            "one whose network is post.via.source. A response has source, "
+            "replies), reply_count, total, and copies (network, label, url) of the post there. An imported post "
+            "is its own first copy, so leave out the one whose network is post.via.source. A response has source, "
             "author_name, author_handle, author_url, author_photo (may be empty), url, content (plain text), date and "
             "is_owner. blog/social_responses.html shows them.",
             "post_responses": "The same, with webmentions and comments included. Use it instead of the lists above "
