@@ -61,6 +61,8 @@ from core.models import (
     SiteConfiguration,
     ThemeInstall,
 )
+from collectors.models import SocialResponse
+from collectors.social.moderation import moderate as moderate_social_response
 from core.theme_runtime import configured_theme
 from core.theme_sync import reconcile_installed_themes
 from core.themes import (
@@ -529,22 +531,34 @@ def interactions(request):
     if current_status not in {"pending", "approved", "rejected", "spam", "all"}:
         current_status = "pending"
     interaction_type = request.GET.get("type", "")
-    if interaction_type not in {"", "comment", "webmention"}:
+    if interaction_type not in {"", "comment", "webmention", "social", "reaction"}:
         interaction_type = ""
     query = request.GET.get("q", "").strip()
 
     comments = Comment.objects.select_related("post").exclude(status=Comment.DELETED)
     webmentions = Webmention.objects.select_related("target_post").filter(is_incoming=True)
+    # Likes and reposts need no review and would bury the rest, so they are
+    # only listed when asked for.
+    social = SocialResponse.objects.select_related("post", "author").exclude(status=Comment.DELETED)
+    if interaction_type == "reaction":
+        social = social.exclude(kind=SocialResponse.REPLY)
+    else:
+        social = social.replies()
     status_counts = {
         "pending": comments.filter(status=Comment.PENDING).count()
-        + webmentions.filter(status=Webmention.PENDING).count(),
+        + webmentions.filter(status=Webmention.PENDING).count()
+        + social.filter(status=Comment.PENDING).count(),
         "approved": comments.filter(status=Comment.APPROVED).count()
-        + webmentions.filter(status=Webmention.ACCEPTED).count(),
+        + webmentions.filter(status=Webmention.ACCEPTED).count()
+        + social.filter(status=Comment.APPROVED).count(),
         "rejected": comments.filter(status=Comment.REJECTED).count()
-        + webmentions.filter(status=Webmention.REJECTED).count(),
-        "spam": comments.filter(status=Comment.SPAM).count(),
-        "all": comments.count() + webmentions.count(),
+        + webmentions.filter(status=Webmention.REJECTED).count()
+        + social.filter(status=Comment.REJECTED).count(),
+        "spam": comments.filter(status=Comment.SPAM).count() + social.filter(status=Comment.SPAM).count(),
+        "all": comments.count() + webmentions.count() + social.count(),
     }
+    if current_status != "all":
+        social = social.filter(status=current_status)
 
     if current_status == "pending":
         comments = comments.filter(status=Comment.PENDING)
@@ -573,14 +587,26 @@ def interactions(request):
             | Q(target_post__title__icontains=query)
             | Q(target_post__slug__icontains=query)
         )
+        social = social.filter(
+            Q(author__name__icontains=query)
+            | Q(author__handle__icontains=query)
+            | Q(content__icontains=query)
+            | Q(post__title__icontains=query)
+            | Q(post__slug__icontains=query)
+        )
 
     items = []
-    if interaction_type != "webmention":
+    if interaction_type in {"", "comment"}:
         for comment in comments:
             comment.interaction_kind = "comment"
             comment.moderation_status = comment.status
             items.append(comment)
-    if interaction_type != "comment":
+    if interaction_type in {"", "social", "reaction"}:
+        for response in social:
+            response.interaction_kind = "social"
+            response.moderation_status = response.status
+            items.append(response)
+    if interaction_type in {"", "webmention"}:
         for mention in webmentions:
             mention.interaction_kind = "webmention"
             mention.moderation_status = (
@@ -620,6 +646,7 @@ def interaction_bulk_action(request):
     selected = request.POST.getlist("interaction_ids")
     comment_ids = set()
     mention_ids = set()
+    social_ids = set()
     for value in selected:
         kind, separator, raw_id = value.partition(":")
         if not separator or not raw_id.isdigit():
@@ -628,11 +655,13 @@ def interaction_bulk_action(request):
             comment_ids.add(int(raw_id))
         elif kind == "webmention":
             mention_ids.add(int(raw_id))
+        elif kind == "social":
+            social_ids.add(int(raw_id))
 
     action = request.POST.get("action", "")
     changed = 0
     akismet_failures = 0
-    if not comment_ids and not mention_ids:
+    if not comment_ids and not mention_ids and not social_ids:
         messages.warning(request, "Select at least one interaction.")
     elif action not in {"approve", "reject", "spam"}:
         messages.error(request, "Choose a valid moderation action.")
@@ -656,6 +685,14 @@ def interaction_bulk_action(request):
                     submit(_akismet_payload_for_comment(comment, request))
                 except AkismetError:
                     akismet_failures += 1
+        for response in (
+            SocialResponse.objects.select_related("post", "author")
+            .filter(id__in=social_ids)
+            .exclude(status=Comment.DELETED)
+        ):
+            moved, akismet = moderate_social_response(response, action)
+            changed += moved
+            akismet_failures += akismet == "failed"
         if action != "spam":
             for mention in mentions:
                 if action == "approve":
@@ -669,7 +706,7 @@ def interaction_bulk_action(request):
         if akismet_failures:
             messages.warning(
                 request,
-                f"Akismet could not be notified about {akismet_failures} comment(s).",
+                f"Akismet could not be notified about {akismet_failures} response(s).",
             )
 
     return_url = request.POST.get("next", "")

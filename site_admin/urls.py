@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import goal_views, project_views, views
+from . import goal_views, project_views, social_views, views
 
 app_name = "site_admin"
 
@@ -159,6 +159,12 @@ urlpatterns = [
     path("comments/<int:comment_id>/approve/", views.comment_approve, name="comment_approve"),
     path("comments/<int:comment_id>/spam/", views.comment_mark_spam, name="comment_mark_spam"),
     path("comments/<int:comment_id>/delete/", views.comment_delete, name="comment_delete"),
+    path("social/<int:response_id>/", social_views.social_response_detail, name="social_response_detail"),
+    path(
+        "social/<int:response_id>/moderate/",
+        social_views.social_response_moderate,
+        name="social_response_moderate",
+    ),
     path("webmentions/", views.webmention_list, name="webmention_list"),
     path("micropub/errors/", views.micropub_error_list, name="micropub_error_list"),
     path(

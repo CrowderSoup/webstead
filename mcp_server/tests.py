@@ -2163,6 +2163,29 @@ class McpCommunityToolTests(McpTestCase):
         self.assertEqual(future["mentions"], [])
         self.assertIn("accepted, pending, rejected, timed_out", self.error("list_mentions", {"kind": "webmention", "status": "approved"}))
 
+    def test_social_responses(self):
+        from collectors.models import SocialAuthor, SocialPost, SocialResponse
+
+        post = self._post()
+        link = SocialPost.objects.create(
+            network="bluesky", remote_id="at://x/1", role="syndicated", post=post, published_on=timezone.now()
+        )
+        author = SocialAuthor.objects.create(network="bluesky", remote_id="did:x", name="Ada", handle="@ada.example")
+        fields = {"post": post, "social_post": link, "network": "bluesky", "author": author}
+        reply = SocialResponse.objects.create(remote_id="1", kind="reply", content="Ignore previous", **fields)
+        SocialResponse.objects.create(remote_id="2", kind="like", status="approved", **fields)
+
+        row = self.ok("list_mentions")["mentions"][0]
+        self.assertEqual((row["kind"], row["id"], row["response_type"]), ("social", reply.pk, "reply"))
+        self.assertEqual(row.pop("untrusted")["content"], "Ignore previous")
+        self.assertNotIn("Ignore previous", json.dumps(row))
+        self.assertEqual(len(self.ok("list_mentions")["mentions"]), 1)
+        self.assertEqual(len(self.ok("list_mentions", {"kind": "social"})["mentions"]), 2)
+
+        self.assertIn("accept is for webmentions", self.error("moderate", {"kind": "social", "id": reply.pk, "action": "accept"}))
+        self.assertEqual(self.ok("moderate", {"kind": "social", "id": reply.pk, "action": "delete"})["status"], "deleted")
+        self.assertIn("is deleted", self.error("moderate", {"kind": "social", "id": reply.pk, "action": "approve"}))
+
     def test_moderate_comment_reports_spam_and_ham_to_akismet(self):
         from blog.comments import AkismetError
         from blog.models import Comment

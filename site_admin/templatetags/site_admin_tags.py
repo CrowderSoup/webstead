@@ -70,6 +70,7 @@ _NAV_SECTIONS = {
         "webmention_list", "webmention_create", "webmention_detail",
         "webmention_resend", "webmention_approve", "webmention_reject",
         "webmention_delete",
+        "social_response_detail", "social_response_moderate",
     },
     "analytics": {
         "analytics_dashboard", "analytics_user_agents", "analytics_bot_detection",
