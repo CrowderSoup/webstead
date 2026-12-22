@@ -241,9 +241,6 @@ class SiteConfiguration(SingletonModel):
     robots_txt = models.TextField(default="", blank=True)
     main_menu = models.ForeignKey(Menu, null=True, on_delete=models.SET_NULL)
     footer_menu = models.ForeignKey(Menu, null=True, on_delete=models.SET_NULL, related_name="footer_siteconfigurations")
-    bridgy_publish_bluesky = models.BooleanField("Bridgy Publish: Bluesky", default=True)
-    bridgy_publish_flickr = models.BooleanField("Bridgy Publish: Flickr", default=True)
-    bridgy_publish_github = models.BooleanField("Bridgy Publish: GitHub", default=True)
     comments_enabled = models.BooleanField("Comments enabled", default=False)
     developer_tools_enabled = models.BooleanField("Developer tools enabled", default=False)
     default_feed_kinds = models.CharField(

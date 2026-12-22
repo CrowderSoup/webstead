@@ -1,5 +1,4 @@
 {% extends "site_admin/base.html" %}
-{% load mastodon_filters %}
 
 {% block title %}Mastodon{% endblock %}
 
@@ -11,7 +10,7 @@
     <div>
       <div class="text-xs font-semibold uppercase tracking-[0.24em] text-(--admin-muted)">Settings</div>
       <h1 class="mt-2 text-2xl font-semibold">Mastodon</h1>
-      <p class="mt-1 text-sm text-(--admin-muted)">Connect your Mastodon account for publishing and feed ingestion.</p>
+      <p class="mt-1 text-sm text-(--admin-muted)">Connect your Mastodon account for feed ingestion.</p>
     </div>
   </section>
 
@@ -27,7 +26,7 @@
         <div>
           <div class="font-semibold">{{ account.display_name|default:account.username }}</div>
           <div class="text-sm text-(--admin-muted)">@{{ account.username }}</div>
-          <div class="text-xs text-(--admin-muted) mt-0.5">{{ account.app.instance_url }} · max {{ account.max_toot_chars }} chars</div>
+          <div class="text-xs text-(--admin-muted) mt-0.5">{{ account.app.instance_url }}</div>
         </div>
       </div>
       <form method="post" action="{% url 'site_admin:mastodon_disconnect' %}" class="mt-4">
@@ -66,51 +65,14 @@
     {% endif %}
   </section>
 
-  {# ── Syndication defaults + channel selectors (only when connected) ─── #}
+  {# ── Channel selectors (only when connected) ─────────────────────────── #}
   {% if account %}
   <form method="post" action="{% url 'site_admin:mastodon_settings' %}">
     {% csrf_token %}
-    <input type="hidden" name="action" value="save_defaults">
-
-    {# Per-kind defaults #}
-    <section class="rounded-3xl border border-(--admin-border) bg-(--admin-surface) p-6 shadow-xs">
-      <h2 class="text-base font-semibold">Syndication defaults</h2>
-      <p class="mt-1 text-sm text-(--admin-muted)">
-        Which post kinds are published to Mastodon by default? Individual posts can override this.
-      </p>
-      <div class="mt-4 divide-y divide-(--admin-border)">
-        {% for kind_value, kind_label in post_kind_choices %}
-          {% with default=defaults|get_item:kind_value %}
-          <div class="flex items-center justify-between py-3">
-            <label for="publish_{{ kind_value }}" class="text-sm font-medium">{{ kind_label }}</label>
-            <input
-              type="checkbox"
-              id="publish_{{ kind_value }}"
-              name="publish_{{ kind_value }}"
-              {% if default and default.publish %}checked{% endif %}
-              class="h-4 w-4 rounded border-(--admin-border) text-(--admin-accent)"
-            >
-          </div>
-          {% endwith %}
-        {% empty %}
-          {% for kind_value, default in defaults.items %}
-          <div class="flex items-center justify-between py-3">
-            <label for="publish_{{ kind_value }}" class="text-sm font-medium capitalize">{{ kind_value }}</label>
-            <input
-              type="checkbox"
-              id="publish_{{ kind_value }}"
-              name="publish_{{ kind_value }}"
-              {% if default.publish %}checked{% endif %}
-              class="h-4 w-4 rounded border-(--admin-border) text-(--admin-accent)"
-            >
-          </div>
-          {% endfor %}
-        {% endfor %}
-      </div>
-    </section>
+    <input type="hidden" name="action" value="save_channels">
 
     {# Channel selectors #}
-    <section class="mt-6 rounded-3xl border border-(--admin-border) bg-(--admin-surface) p-6 shadow-xs">
+    <section class="rounded-3xl border border-(--admin-border) bg-(--admin-surface) p-6 shadow-xs">
       <h2 class="text-base font-semibold">Microsub channels</h2>
       <p class="mt-1 text-sm text-(--admin-muted)">
         Choose which Microsub channels receive Mastodon content. Leave blank to disable.

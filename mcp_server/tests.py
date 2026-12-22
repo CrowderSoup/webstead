@@ -10,9 +10,10 @@ from django.core.cache import cache
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 
-from blog.models import Post
+from blog.models import Post, PostRevision
 from files.models import File
 from indieauth.tokens import mint_personal_token
+from mastodon_integration.models import MastodonPost
 from mcp_server.models import McpRequestLog
 from mcp_server.resources import _DOCS
 
@@ -660,6 +661,25 @@ class McpContentToolTests(McpTestCase):
         self.ok("revert_post", {"id": draft["id"], "revision_id": edit["revision_id"], "confirm_token": plan["confirm_token"]})
         self.assertEqual(Post.objects.get(pk=draft["id"]).content, "original")
         self.assertIn("nothing before it", self.error("revert_post", {"id": draft["id"], "revision_id": revisions[1]["id"]}))
+
+    def test_revert_plan_ignores_fields_removed_since_the_snapshot(self):
+        draft = self.ok("create_post", {"kind": "note", "content": "original"})
+        edit = self.ok("update_post", {"id": draft["id"], "replace": {"content": ["changed"]}})
+        revision = PostRevision.objects.get(pk=edit["revision_id"])
+        revision.snapshot["mastodon_syndicate"] = False
+        revision.save(update_fields=["snapshot"])
+
+        plan = self.ok("revert_post", {"id": draft["id"], "revision_id": edit["revision_id"]})
+
+        self.assertEqual(plan["plan"]["changes"], ["content"])
+
+    def test_get_post_shows_an_existing_toot(self):
+        post = Post.objects.create(title="Old", slug="old", content="x", kind="note")
+        MastodonPost.objects.create(post=post, mastodon_id="1", mastodon_url="https://social.example/@me/1")
+
+        data = self.ok("get_post", {"id": post.pk})
+
+        self.assertEqual(data["mastodon"], {"tooted": "https://social.example/@me/1"})
 
     def test_search_and_get(self):
         now = timezone.now()

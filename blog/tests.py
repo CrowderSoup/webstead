@@ -1073,21 +1073,19 @@ class ScheduledPostVisibilityTests(TestCase):
         self.assertNotContains(response, "future-post")
 
 
-@patch("mastodon_integration.tasks.publish_post_to_mastodon.delay")
 @patch("micropub.tasks.dispatch_webmentions.delay")
 class GoLiveSideEffectTests(TestCase):
     source_url = "https://example.com/blog/post/x/"
 
-    def test_draft_sends_nothing(self, dispatch, mastodon):
+    def test_draft_sends_nothing(self, dispatch):
         from micropub.webmention import queue_webmentions_for_post
 
         post = Post.objects.create(title="Draft", slug="draft", content="text")
-        queue_webmentions_for_post(post, self.source_url, include_bridgy=True)
+        queue_webmentions_for_post(post, self.source_url)
 
         dispatch.assert_not_called()
-        mastodon.assert_not_called()
 
-    def test_scheduled_post_sends_nothing_until_due(self, dispatch, mastodon):
+    def test_scheduled_post_sends_nothing_until_due(self, dispatch):
         from micropub.tasks import publish_due_posts
         from micropub.webmention import queue_webmentions_for_post
 
@@ -1097,16 +1095,15 @@ class GoLiveSideEffectTests(TestCase):
             content="text",
             published_on=timezone.now() + timezone.timedelta(hours=1),
         )
-        queue_webmentions_for_post(post, self.source_url, include_bridgy=True)
+        queue_webmentions_for_post(post, self.source_url)
         publish_due_posts()
 
         dispatch.assert_not_called()
-        mastodon.assert_not_called()
         post.refresh_from_db()
         self.assertIsNone(post.went_live_at)
 
     @override_settings(MICROSUB_BASE_URL="https://example.com")
-    def test_publish_due_posts_sends_once_when_time_passes(self, dispatch, mastodon):
+    def test_publish_due_posts_sends_once_when_time_passes(self, dispatch):
         from micropub.tasks import publish_due_posts
 
         post = Post.objects.create(
@@ -1119,31 +1116,11 @@ class GoLiveSideEffectTests(TestCase):
         publish_due_posts()
         publish_due_posts()
 
-        dispatch.assert_called_once_with(
-            post.id, "https://example.com/blog/post/due/", include_bridgy=True
-        )
-        mastodon.assert_called_once_with(post.id)
+        dispatch.assert_called_once_with(post.id, "https://example.com/blog/post/due/")
         post.refresh_from_db()
         self.assertIsNotNone(post.went_live_at)
 
-    def test_first_go_live_always_includes_bridgy(self, dispatch, mastodon):
-        from micropub.webmention import queue_webmentions_for_post
-
-        post = Post.objects.create(
-            title="Now",
-            slug="now",
-            content="text",
-            published_on=timezone.now() - timezone.timedelta(minutes=1),
-        )
-        queue_webmentions_for_post(post, self.source_url, include_bridgy=False)
-        queue_webmentions_for_post(post, self.source_url, include_bridgy=False)
-
-        self.assertEqual(
-            [call.kwargs["include_bridgy"] for call in dispatch.call_args_list],
-            [True, False],
-        )
-
-    def test_already_live_posts_are_not_picked_up(self, dispatch, mastodon):
+    def test_already_live_posts_are_not_picked_up(self, dispatch):
         from micropub.tasks import publish_due_posts
 
         Post.objects.create(
@@ -1157,26 +1134,6 @@ class GoLiveSideEffectTests(TestCase):
         publish_due_posts()
 
         dispatch.assert_not_called()
-        mastodon.assert_not_called()
-
-
-class MastodonScheduledGuardTests(TestCase):
-    @patch("mastodon_integration.tasks._should_syndicate", return_value=True)
-    def test_scheduled_post_is_not_tooted(self, should_syndicate):
-        from mastodon_integration.models import MastodonPost
-        from mastodon_integration.tasks import publish_post_to_mastodon
-
-        post = Post.objects.create(
-            title="Later",
-            slug="later-toot",
-            content="text",
-            published_on=timezone.now() + timezone.timedelta(hours=1),
-        )
-
-        publish_post_to_mastodon(post.id)
-
-        should_syndicate.assert_not_called()
-        self.assertFalse(MastodonPost.objects.filter(post=post).exists())
 
 
 @patch("micropub.webmention.queue_webmentions_for_post")
@@ -1463,6 +1420,24 @@ class PostRevisionTests(TestCase):
 
         post.refresh_from_db()
         self.assertEqual(post.content, "two")
+
+    def test_revert_ignores_fields_removed_since_the_snapshot(self, queue):
+        from blog.models import PostRevision
+        from blog.services import create_post, revert_to, update_post
+
+        post = create_post(self.actor, kind=Post.NOTE, content="one")
+        update_post(self.actor, post, replace={"content": ["two"]})
+        revision = post.revisions.get(action=PostRevision.UPDATE)
+        revision.snapshot["mastodon_syndicate"] = True
+        revision.save(update_fields=["snapshot"])
+
+        revert_to(self.actor, post, revision)
+
+        post.refresh_from_db()
+        self.assertEqual(post.content, "one")
+        self.assertNotIn(
+            "mastodon_syndicate", post.revisions.get(action=PostRevision.REVERT).snapshot
+        )
 
     def test_revert_restores_status(self, queue):
         from blog.models import PostRevision

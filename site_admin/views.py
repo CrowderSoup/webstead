@@ -44,7 +44,7 @@ from analytics.reports import InvalidDateRange, daily_counts, date_range
 from files.models import Attachment, File
 from files.gpx import GpxAnonymizeError, GpxAnonymizeOptions, anonymize_gpx
 from mcp_server.models import McpRequestLog
-from mastodon_integration.models import MastodonAccount, MastodonSyndicationDefault
+from mastodon_integration.models import MastodonAccount
 from mastodon_integration.tasks import poll_mastodon_timeline, poll_mastodon_notifications
 from strava_integration.models import StravaAccount, StravaActivity
 from strava_integration.tasks import import_activity_task
@@ -2942,7 +2942,6 @@ def post_edit(request, slug=None):
     if slug:
         post = get_object_or_404(Post, slug=slug)
     is_new = post is None
-    was_published = post.is_published() if post else False
 
     if request.method == "POST":
         form = PostForm(request.POST, instance=post)
@@ -3114,13 +3113,11 @@ def post_edit(request, slug=None):
                 elif selected_kind == Post.EVENT:
                     content_value = saved_post.title or "Event"
             saved_post.content = content_value
-            include_bridgy = bool(saved_post.published_on) and (is_new or not was_published)
 
             with content_service.saving(
                 _admin_actor(request),
                 saved_post,
                 summary=_admin_save_summary(is_new, publishing_action),
-                include_bridgy=include_bridgy,
             ):
                 saved_post.save()
                 form.save_tags(saved_post)
@@ -4090,7 +4087,6 @@ def _build_post_form_context(
         "gpx_trim_distance": gpx_defaults["gpx_trim_distance"],
         "gpx_blur_enabled": gpx_defaults["gpx_blur_enabled"],
         "gpx_remove_timestamps": gpx_defaults["gpx_remove_timestamps"],
-        "mastodon_connected": MastodonAccount.get_active() is not None,
         "post_list_url": post_list_url,
         "preview_url": (
             request.build_absolute_uri(preview_path(post))
@@ -4787,8 +4783,8 @@ def microsub_import_opml(request):
 @require_http_methods(["GET", "POST"])
 def mastodon_settings(request):
     """
-    Mastodon settings page. Shows connection status, per-kind syndication
-    defaults, and channel selectors for timeline and notifications.
+    Mastodon settings page. Shows connection status and channel selectors
+    for timeline and notifications.
     """
     guard = _staff_guard(request)
     if guard:
@@ -4797,16 +4793,12 @@ def mastodon_settings(request):
     from microsub.models import Channel
 
     account = MastodonAccount.get_active()
-    defaults = {d.post_kind: d for d in MastodonSyndicationDefault.objects.all()}
     channels = Channel.objects.order_by("order", "name")
 
     if request.method == "POST":
         action = request.POST.get("action")
 
-        if action == "save_defaults":
-            for kind, obj in defaults.items():
-                obj.publish = request.POST.get(f"publish_{kind}") == "on"
-                obj.save(update_fields=["publish"])
+        if action == "save_channels":
             if account:
                 tl_channel_id = request.POST.get("timeline_channel") or None
                 notif_channel_id = request.POST.get("notifications_channel") or None
@@ -4835,9 +4827,7 @@ def mastodon_settings(request):
         "site_admin/mastodon/settings.html",
         {
             "account": account,
-            "defaults": defaults,
             "channels": channels,
-            "post_kind_choices": Post.KIND_CHOICES,
             "timeline_reply_filter_choices": MastodonAccount.TIMELINE_REPLY_FILTER_CHOICES,
         },
     )

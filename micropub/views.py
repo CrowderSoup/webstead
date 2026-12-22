@@ -44,12 +44,11 @@ from blog.services import (
     undelete_post,
     update_post,
 )
-from core.models import Page, SiteConfiguration, RequestErrorLog
+from core.models import Page, RequestErrorLog
 from core.outbound import safe_urlopen
 from core.request_logs import extract_response_error, log_request_error
 from files.models import Attachment, File
 from .models import Webmention
-from .webmention import BRIDGY_PUBLISH_TARGETS
 
 DEFAULT_TOKEN_ENDPOINT = "https://tokens.indieauth.com/token"
 logger = logging.getLogger(__name__)
@@ -441,22 +440,6 @@ def _require_scope(request, *needed):
     if needed and not any(scope in scopes for scope in needed):
         return JsonResponse({"error": "insufficient_scope"}, status=403)
     return None
-
-
-def _syndication_targets(settings_obj) -> list[dict]:
-    if not settings_obj:
-        return []
-    targets = []
-    for field_name, target_url in BRIDGY_PUBLISH_TARGETS:
-        if not getattr(settings_obj, field_name, False):
-            continue
-        name = field_name
-        try:
-            name = settings_obj._meta.get_field(field_name).verbose_name
-        except Exception:
-            pass
-        targets.append({"uid": target_url, "name": str(name)})
-    return targets
 
 
 def _slug_from_url(target_url, error_prefix):
@@ -905,7 +888,6 @@ class MicropubView(View):
             if insufficient:
                 return insufficient
             media_endpoint = request.build_absolute_uri(reverse("micropub-media"))
-            settings_obj = SiteConfiguration.get_solo()
             return JsonResponse(
                 {
                     "media-endpoint": media_endpoint,
@@ -918,15 +900,14 @@ class MicropubView(View):
                         {"type": Post.REPLY, "name": "Reply"},
                         {"type": Post.BOOKMARK, "name": "Bookmark"},
                     ],
-                    "syndicate-to": _syndication_targets(settings_obj),
+                    "syndicate-to": [],
                 }
             )
         if query == "syndicate-to":
             insufficient = _require_scope(request, None)
             if insufficient:
                 return insufficient
-            settings_obj = SiteConfiguration.get_solo()
-            return JsonResponse({"syndicate-to": _syndication_targets(settings_obj)})
+            return JsonResponse({"syndicate-to": []})
         if query == "source":
             insufficient = _require_scope(request, "read")
             if insufficient:

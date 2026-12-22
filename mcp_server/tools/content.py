@@ -118,16 +118,10 @@ def _latest_revision_id(post):
 
 
 def _go_live_effects(post) -> dict:
-    """What going live sends: webmentions, Mastodon, Bridgy."""
-    from core.models import SiteConfiguration
-    from mastodon_integration.tasks import _should_syndicate
-    from micropub.webmention import _bridgy_publish_targets, _extract_targets
+    """What going live sends: webmentions."""
+    from micropub.webmention import _extract_targets
 
-    return {
-        "webmention_targets": sorted(set(_extract_targets(post))),
-        "mastodon": _should_syndicate(post),
-        "bridgy": _bridgy_publish_targets(SiteConfiguration.get_solo()),
-    }
+    return {"webmention_targets": sorted(set(_extract_targets(post)))}
 
 
 def _content_error(exc: services.ContentError):
@@ -207,7 +201,7 @@ def search_posts(ctx, arguments):
     title="Get a post",
     description=(
         "Full source of one post: its Micropub properties, status, URLs, author, photos with "
-        "alt text, and Mastodon syndication state. Optionally its revision history."
+        "alt text, and the URL of its old toot, if it has one. Optionally its revision history."
     ),
     input_schema={
         "type": "object",
@@ -236,11 +230,7 @@ def get_post(ctx, arguments):
         mastodon_post = post.mastodon_post
     except ObjectDoesNotExist:
         mastodon_post = None
-    data["mastodon"] = {
-        "override": post.mastodon_syndicate,
-        "will_syndicate": _go_live_effects(post)["mastodon"],
-        "tooted": mastodon_post.mastodon_url if mastodon_post else None,
-    }
+    data["mastodon"] = {"tooted": mastodon_post.mastodon_url if mastodon_post else None}
     if arguments.get("include_revisions"):
         data["revisions"] = _revision_rows(post, 20)
     data["message"] = f"{post.kind} {post.pk} ({data['status']})."
@@ -281,10 +271,6 @@ def get_post(ctx, arguments):
             "published_at": {
                 "type": "string",
                 "description": "With status=published: when to go live (ISO 8601). Future = scheduled.",
-            },
-            "mastodon": {
-                "type": ["boolean", "null"],
-                "description": "Toot it when it goes live? null = the site's default for this kind.",
             },
         },
         "required": ["kind"],
@@ -337,7 +323,6 @@ def create_post(ctx, arguments):
             in_reply_to=arguments.get("in_reply_to", ""),
             bookmark_of=arguments.get("bookmark_of", ""),
             mf2=mf2,
-            mastodon_syndicate=arguments.get("mastodon"),
         )
     except services.ContentError as exc:
         _content_error(exc)
@@ -423,8 +408,7 @@ def update_post(ctx, arguments):
     title="Publish a post",
     description=(
         "Publish a draft now, or schedule it with `at` (ISO 8601, in the future). Going live "
-        "sends webmentions and, per the site's settings, Mastodon and Bridgy; the result lists "
-        "what will be sent. Needs the `create` scope. Only publish when the user asked to."
+        "sends webmentions; the result lists what will be sent. Needs the `create` scope. Only publish when the user asked to."
     ),
     input_schema={
         "type": "object",
@@ -453,10 +437,7 @@ def publish_post(ctx, arguments):
     elif was_live:
         data["message"] = "It was already live. Its webmentions were re-sent; nothing else changed."
     elif already_sent:
-        data["message"] = (
-            "Published again. It went live before, so webmentions are re-sent but Mastodon and "
-            "Bridgy won't post it a second time."
-        )
+        data["message"] = "Published again. It went live before, so its webmentions are re-sent."
     else:
         data["message"] = "Published."
         data["sent"] = effects
@@ -542,7 +523,7 @@ def undelete_post(ctx, arguments):
     if data["status"] == services.PUBLISHED and post.went_live_at is None:
         data["message"] += (
             " Its scheduled time has passed, so it goes live within a minute and sends its "
-            "webmentions and syndication then."
+            "webmentions then."
         )
     return data
 
@@ -618,7 +599,8 @@ def revert_post(ctx, arguments):
 
     if not check_confirm_token(ctx, "revert_post", arguments):
         current = services._snapshot(post)
-        changes = sorted(k for k, v in revision.snapshot.items() if current.get(k) != v)
+        # Old snapshots can hold fields that have since been removed.
+        changes = sorted(k for k, v in revision.snapshot.items() if k in current and current[k] != v)
         return {
             "message": (
                 "Nothing changed yet. "

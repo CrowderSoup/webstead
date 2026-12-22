@@ -33,9 +33,6 @@ _SETTING_FIELDS = (
     "comments_enabled",
     "activity_units",
     "default_feed_kinds",
-    "bridgy_publish_bluesky",
-    "bridgy_publish_flickr",
-    "bridgy_publish_github",
     "robots_txt",
     "home_page",
     "main_menu",
@@ -112,9 +109,6 @@ def _settings_snapshot(config):
         "comments_enabled": config.comments_enabled,
         "activity_units": config.activity_units,
         "default_feed_kinds": config.default_feed_kinds,
-        "bridgy_publish_bluesky": config.bridgy_publish_bluesky,
-        "bridgy_publish_flickr": config.bridgy_publish_flickr,
-        "bridgy_publish_github": config.bridgy_publish_github,
         "robots_txt": config.robots_txt,
         "home_page": config.home_page.slug if config.home_page_id else None,
         "main_menu": config.main_menu.title if config.main_menu_id else None,
@@ -173,8 +167,6 @@ def _integrations(config):
 )
 def get_site(ctx, arguments):
     from django.conf import settings
-    from mastodon_integration.models import MastodonAccount
-    from micropub.webmention import _bridgy_publish_targets
 
     from .content import CREATABLE_KINDS, STATUSES
 
@@ -196,10 +188,6 @@ def get_site(ctx, arguments):
         "post_kinds": CREATABLE_KINDS,
         "statuses": STATUSES,
         "scopes": sorted(ctx.scopes),
-        "syndication": {
-            "mastodon_connected": MastodonAccount.get_active() is not None,
-            "bridgy": _bridgy_publish_targets(config),
-        },
         "integrations": _integrations(config),
         "rules": [
             "create_post makes a draft unless you pass status=published (needs the create scope).",
@@ -844,8 +832,7 @@ def _theme_changes(config, incoming):
         "confirm_token; call again with the same arguments plus confirm_token to save. "
         "Allowlist: title, tagline, site_url, home_page (a page slug, or null), main_menu "
         "and footer_menu (a menu title, or null), comments_enabled, activity_units "
-        "(imperial or metric), default_feed_kinds (kind names), bridgy_publish_bluesky, "
-        "bridgy_publish_flickr, bridgy_publish_github, microsub_unfollow_removes_entries, "
+        "(imperial or metric), default_feed_kinds (kind names), microsub_unfollow_removes_entries, "
         "robots_txt, and theme_settings. theme_settings is a partial object validated "
         "against the active theme's schema from get_site. This cannot change the active "
         "theme, the favicon, or the site author."
@@ -865,9 +852,6 @@ def _theme_changes(config, incoming):
                         "type": ["string", "array"],
                         "items": {"type": "string"},
                     },
-                    "bridgy_publish_bluesky": {"type": "boolean"},
-                    "bridgy_publish_flickr": {"type": "boolean"},
-                    "bridgy_publish_github": {"type": "boolean"},
                     "robots_txt": {"type": "string"},
                     "home_page": {"type": ["string", "null"]},
                     "main_menu": {"type": ["string", "null"]},

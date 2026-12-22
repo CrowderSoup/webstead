@@ -101,12 +101,11 @@ def send_single_webmention(self, post_id: int, source_url: str, target_url: str,
 
 
 @shared_task
-def dispatch_webmentions(post_id: int, source_url: str, *, include_bridgy: bool = False) -> None:
+def dispatch_webmentions(post_id: int, source_url: str) -> None:
     import urllib.parse
     from blog.models import Post
     from micropub.models import Webmention
     from micropub.webmention import (
-        _bridgy_publish_targets,
         _extract_targets,
         _is_globally_blocked_target,
         _resolve_mention_type,
@@ -136,22 +135,6 @@ def dispatch_webmentions(post_id: int, source_url: str, *, include_bridgy: bool 
         mention_type = _resolve_mention_type(post, target)
         send_single_webmention.delay(post_id, source_url, target, mention_type)
 
-    if include_bridgy:
-        from core.models import SiteConfiguration
-        settings_obj = SiteConfiguration.get_solo()
-        bridgy_targets = [
-            target
-            for target in _bridgy_publish_targets(settings_obj)
-            if not _is_globally_blocked_target(target)
-        ]
-        bridgy_existing = set(
-            Webmention.objects.filter(source=source_url, target__in=bridgy_targets)
-            .values_list("target", flat=True)
-        )
-        for target in bridgy_targets:
-            if target not in bridgy_existing and post.kind not in (Post.LIKE, Post.REPLY, Post.REPOST):
-                send_single_webmention.delay(post_id, source_url, target, Webmention.MENTION)
-
 
 @shared_task
 def publish_due_posts() -> None:
@@ -172,4 +155,4 @@ def publish_due_posts() -> None:
                 "publish_due_posts: no site URL configured; post %s goes live without webmentions",
                 post.id,
             )
-        queue_webmentions_for_post(post, source_url, include_bridgy=True)
+        queue_webmentions_for_post(post, source_url)

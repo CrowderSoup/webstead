@@ -1,10 +1,11 @@
 from datetime import timedelta
 from unittest.mock import MagicMock, patch
 
+from django.contrib.auth import get_user_model
 from django.test import TestCase
+from django.urls import reverse
 from django.utils import timezone
 
-from blog.models import Post
 from mastodon_integration.client import status_to_jf2
 from mastodon_integration.models import MastodonAccount, MastodonApp
 from mastodon_integration.subscriptions import ensure_managed_subscription, sync_managed_subscriptions
@@ -373,3 +374,39 @@ class ManagedSubscriptionTests(TestCase):
         self.assertFalse(original.is_active)
         self.assertIsNotNone(synced)
         self.assertEqual(synced.channel, new_channel)
+
+
+class MastodonSettingsViewTests(TestCase):
+    def setUp(self):
+        self.client.force_login(
+            get_user_model().objects.create_user(username="staff", password="pw", is_staff=True)
+        )
+        self.channel = Channel.objects.create(uid="mastodon", name="Mastodon")
+        app = MastodonApp.objects.create(
+            instance_url="https://social.example",
+            client_id="client-id",
+            client_secret="client-secret",
+        )
+        self.account = MastodonAccount.objects.create(
+            app=app,
+            access_token="access-token",
+            account_id="10",
+            username="alice@social.example",
+        )
+
+    def test_page_offers_channels_but_no_publishing(self):
+        response = self.client.get(reverse("site_admin:mastodon_settings"))
+
+        self.assertContains(response, "alice@social.example")
+        self.assertContains(response, 'name="timeline_channel"')
+        self.assertNotContains(response, 'name="publish_note"')
+
+    def test_saves_channels(self):
+        response = self.client.post(
+            reverse("site_admin:mastodon_settings"),
+            {"action": "save_channels", "timeline_channel": self.channel.pk},
+        )
+
+        self.assertRedirects(response, reverse("site_admin:mastodon_settings"))
+        self.account.refresh_from_db()
+        self.assertEqual(self.account.timeline_channel, self.channel)
