@@ -117,6 +117,7 @@ INSTALLED_APPS = [
     "microsub.apps.MicrosubConfig",
     "mastodon_integration.apps.MastodonIntegrationConfig",
     "strava_integration.apps.StravaIntegrationConfig",
+    "goals.apps.GoalsConfig",
 
     # Django apps
     "django.contrib.auth",

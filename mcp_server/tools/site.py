@@ -194,7 +194,8 @@ def get_site(ctx, arguments):
             "Share a draft's preview_url with the user; publish only when they ask.",
             "Every post change is a revision; revert_post undoes it on this site, but can't unsend "
             "webmentions or toots.",
-            "delete_post, revert_post, upsert_page, update_menu, and update_settings take two calls: "
+            "delete_post, revert_post, upsert_page, update_menu, update_settings, upsert_goal, and "
+            "remove_goal_item take two calls: "
             "a plan with a confirm_token, then the change.",
             "Pages have no drafts: upsert_page publishes immediately once confirmed.",
             "upsert_redirect applies on the first call. Paths match exactly, including the trailing slash.",
