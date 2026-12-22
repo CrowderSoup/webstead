@@ -21,7 +21,7 @@ def geolocate_ip(ip):
     if not isinstance(data, dict):
         return {}
     return {
-        "country": data.get("country_code"),
-        "region": data.get("region"),
-        "city": data.get("city"),
+        "country": data.get("country_code") or "",
+        "region": data.get("region") or "",
+        "city": data.get("city") or "",
     }

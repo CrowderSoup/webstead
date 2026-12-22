@@ -43,6 +43,13 @@ class RecordVisitTests(TestCase):
         _record_visit()
         self.assertEqual(Visit.objects.get().country, "")
 
+    @patch("analytics.utils.requests.get")
+    def test_rate_limited_geolocation_still_records_the_visit(self, get):
+        get.return_value.json.return_value = {"error": True, "reason": "RateLimited"}
+        _record_visit()
+        visit = Visit.objects.get()
+        self.assertEqual((visit.country, visit.region, visit.city), ("", "", ""))
+
 
 class AnalyticsMiddlewareTests(TestCase):
     @patch(
