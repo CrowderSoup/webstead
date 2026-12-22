@@ -1,7 +1,21 @@
 from django.db import models
+from django.utils import timezone
 from encrypted_model_fields.fields import EncryptedCharField
 
 from blog.models import Post
+
+# Strava's SportType values.
+SPORT_TYPES = (
+    "AlpineSki", "BackcountrySki", "Badminton", "Canoeing", "Crossfit", "EBikeRide",
+    "Elliptical", "EMountainBikeRide", "Golf", "GravelRide", "Handcycle",
+    "HighIntensityIntervalTraining", "Hike", "IceSkate", "InlineSkate", "Kayaking",
+    "Kitesurf", "MountainBikeRide", "NordicSki", "Pickleball", "Pilates", "Racquetball",
+    "Ride", "RockClimbing", "RollerSki", "Rowing", "Run", "Sail", "Skateboard",
+    "Snowboard", "Snowshoe", "Soccer", "Squash", "StairStepper", "StandUpPaddling",
+    "Surfing", "Swim", "TableTennis", "Tennis", "TrailRun", "Velomobile", "VirtualRide",
+    "VirtualRow", "VirtualRun", "Walk", "WeightTraining", "Wheelchair", "Windsurf",
+    "Workout", "Yoga",
+)
 
 
 class StravaAccount(models.Model):
@@ -64,6 +78,12 @@ class StravaAccount(models.Model):
         return cls.objects.filter(is_active=True).first()
 
 
+class StravaActivityQuerySet(models.QuerySet):
+    def live(self):
+        """Activities whose post the public can see (see PostQuerySet.live)."""
+        return self.filter(post__deleted=False, post__published_on__lte=timezone.now())
+
+
 class StravaActivity(models.Model):
     """
     Links a Webstead Post to the Strava activity it was imported from.
@@ -82,6 +102,23 @@ class StravaActivity(models.Model):
         blank=True,
         help_text="Strava photo unique_ids already downloaded, so update webhooks don't re-download them.",
     )
+
+    # Strava's own numbers in SI units, whatever SiteConfiguration.activity_units
+    # says. Null means unknown, which is not the same as zero.
+    distance_m = models.FloatField("distance (m)", null=True, blank=True)
+    moving_time_s = models.PositiveIntegerField("moving time (s)", null=True, blank=True)
+    elevation_m = models.FloatField("elevation gain (m)", null=True, blank=True)
+    activity_type = models.CharField(
+        max_length=64, blank=True, default="", help_text="Strava sport type, like Run or TrailRun."
+    )
+    started_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    metrics_synced_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="When the metrics last came from the Strava API. Null means they were never fetched or were backfilled from the post.",
+    )
+
+    objects = StravaActivityQuerySet.as_manager()
 
     def __str__(self):
         return f"{self.post} → strava:{self.strava_activity_id}"

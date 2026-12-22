@@ -1,14 +1,20 @@
-from datetime import timedelta
+from datetime import date, datetime, timedelta, timezone as dt_timezone
+from io import StringIO
 from unittest.mock import MagicMock, patch
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.core.management import CommandError, call_command
+from django.db import connection
+from django.db.migrations.executor import MigrationExecutor
+from django.test import TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
 from blog.models import Post
 from core.models import SiteConfiguration
 from files.gpx import anonymize_gpx, GpxAnonymizeOptions
+from strava_integration import stats
+from strava_integration.client import StravaAPIError
 from strava_integration.gpx import streams_to_gpx
 from strava_integration.importer import (
     _activity_summary,
@@ -521,3 +527,227 @@ class AdminPageRenderTests(TestCase):
         )
         self.assertEqual(mock_delay.call_count, 2)
         mock_delay.assert_any_call("1001", skip_if_private=False)
+
+
+def _activity(strava_id, started_at, *, post=None, **metrics):
+    post = post or Post.objects.create(
+        title=f"Activity {strava_id}", content="Went out.", kind=Post.ACTIVITY, published_on=started_at
+    )
+    return StravaActivity.objects.create(
+        post=post, strava_activity_id=str(strava_id), started_at=started_at, **metrics
+    )
+
+
+def _utc(*args):
+    return datetime(*args, tzinfo=dt_timezone.utc)
+
+
+class MetricsImportTests(TestCase):
+    def setUp(self):
+        self.account = _make_account()
+
+    def _run(self, function, **payload):
+        with patch("strava_integration.importer.client.list_activity_photos", return_value=[]), \
+             patch("strava_integration.importer.client.get_activity_streams", return_value={}), \
+             patch("strava_integration.importer.client.get_activity", return_value=_activity_payload(**payload)):
+            function(self.account, 1001)
+        return StravaActivity.objects.get(strava_activity_id="1001")
+
+    def test_import_and_update_set_metrics(self):
+        link = self._run(
+            import_activity, sport_type="TrailRun", distance=8368.6, moving_time=2531, total_elevation_gain=95.1
+        )
+        self.assertEqual(
+            (link.distance_m, link.moving_time_s, link.elevation_m, link.activity_type, link.started_at),
+            (8368.6, 2531, 95.1, "TrailRun", _utc(2026, 1, 15, 8)),
+        )
+        self.assertIsNotNone(link.metrics_synced_at)
+
+        link = self._run(update_activity, sport_type="Run", distance=9000.0, moving_time=2600, total_elevation_gain=0)
+        self.assertEqual(
+            (link.distance_m, link.moving_time_s, link.elevation_m, link.activity_type),
+            (9000.0, 2600, 0, "Run"),
+        )
+
+    def test_missing_values_stay_null(self):
+        link = self._run(import_activity, start_date=None, start_date_local="2026-01-15T01:00:00Z")
+
+        self.assertIsNone(link.distance_m)
+        self.assertIsNone(link.moving_time_s)
+        self.assertIsNone(link.elevation_m)
+        # Local time labelled as UTC is not a usable start.
+        self.assertIsNone(link.started_at)
+
+
+class MetricsBackfillTests(TransactionTestCase):
+    before = [("strava_integration", "0002_stravaactivity_synced_photo_ids")]
+
+    def _migrate_to_latest(self):
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes())
+
+    def test_parses_what_the_importer_wrote_and_nothing_else(self):
+        full = _build_mf2(
+            _activity_payload(sport_type="TrailRun", distance=8368.6, moving_time=2531, total_elevation_gain=95.1)
+        )
+
+        def mf2(**properties):
+            return {"activity": [{"type": ["h-activity"], "properties": properties}]}
+
+        empty = (None, None, None, "")
+        cases = [
+            (full, (8368.6, 2531, 95.1, "TrailRun")),
+            # Integers, as Strava sends for round values.
+            (mf2(**{"activity-type": ["Yoga"], "x-distance": ["0"], "x-moving-time": ["1800"]}), (0.0, 1800, None, "Yoga")),
+            # The first importer version.
+            (mf2(**{"activity-type": ["Run"], "name": ["Morning Run"], "track": ["/x.gpx"]}), (None, None, None, "Run")),
+            # After a save in the admin editor.
+            (mf2(**{"activity-type": ["evening jog"], "name": ["evening jog"]}), empty),
+            # Shapes nothing here writes.
+            (mf2(**{"x-distance": ["5.2 mi"], "x-moving-time": ["42:11"], "x-total-elevation-gain": ["312 ft"]}), empty),
+            (mf2(**{"x-distance": ["-5"], "x-moving-time": ["2531.5"], "x-total-elevation-gain": ["1e3"]}), empty),
+            (mf2(**{"x-distance": ["nan"], "x-moving-time": ["２５"], "x-total-elevation-gain": [""]}), empty),
+            (mf2(**{"x-distance": "8368.6", "x-moving-time": [2531], "x-total-elevation-gain": ["1", "2"]}), empty),
+            (mf2(**{"x-distance": ["8368.6\n"]}), empty),
+            ({"activity": {"type": ["h-activity"], "properties": {"x-distance": ["1"]}}}, empty),
+            ({"activity": [{"properties": {"x-distance": ["1"]}}]}, empty),
+            ({}, empty),
+            ([], empty),
+        ]
+        posts = []
+        for index, (value, _expected) in enumerate(cases):
+            posts.append(
+                Post.objects.create(
+                    title=f"Post {index}", content="x", kind=Post.ACTIVITY, mf2=value,
+                    published_on=_utc(2026, 1, 1 + index, 8),
+                )
+            )
+        draft = Post.objects.create(title="Draft", content="x", kind=Post.ACTIVITY, mf2=full)
+        self.addCleanup(self._migrate_to_latest)
+        executor = MigrationExecutor(connection)
+        executor.migrate(self.before)
+        OldActivity = executor.loader.project_state(self.before).apps.get_model("strava_integration", "StravaActivity")
+        for post in [*posts, draft]:
+            OldActivity.objects.create(post_id=post.pk, strava_activity_id=f"s{post.pk}")
+
+        self._migrate_to_latest()
+
+        for post, (value, expected) in zip(posts, cases):
+            with self.subTest(mf2=value):
+                row = StravaActivity.objects.get(post=post)
+                self.assertEqual((row.distance_m, row.moving_time_s, row.elevation_m, row.activity_type), expected)
+                self.assertEqual(row.started_at, post.published_on)
+                self.assertIsNone(row.metrics_synced_at)
+        self.assertIsNone(StravaActivity.objects.get(post=draft).started_at)
+
+
+@patch("strava_integration.client.list_activities")
+class RefillCommandTests(TestCase):
+    def _call(self, *args):
+        out = StringIO()
+        call_command("refill_strava_metrics", *args, stdout=out)
+        return out.getvalue()
+
+    def _summary(self, strava_id, **overrides):
+        return _activity_payload(id=strava_id, distance=5000.0, moving_time=1500, total_elevation_gain=10.0, **overrides)
+
+    def test_resumes_after_a_rate_limit(self, mock_list):
+        _make_account()
+        for strava_id in (1, 2):
+            _activity(strava_id, _utc(2026, 1, 1))
+        limited = StravaAPIError("slow down", status_code=429, retriable=True)
+        mock_list.side_effect = [[self._summary(2), self._summary(99)], limited]
+
+        with self.assertRaisesMessage(CommandError, "1 of 2 filled"):
+            self._call()
+
+        mock_list.side_effect = [[self._summary(2)], [self._summary(1)]]
+        self.assertIn("Filled 1 of 1", self._call())
+        self.assertEqual(StravaActivity.objects.filter(distance_m=5000.0, moving_time_s=1500).count(), 2)
+
+        mock_list.reset_mock()
+        self.assertIn("Filled 0 of 0", self._call())
+        mock_list.assert_not_called()
+
+    def test_all_refreshes_filled_rows_and_reports_missing_ones(self, mock_list):
+        _make_account()
+        filled = _activity(1, _utc(2026, 1, 1), distance_m=1.0, metrics_synced_at=timezone.now())
+        gone = _activity(2, _utc(2026, 1, 2), distance_m=7.0)
+        mock_list.side_effect = [[self._summary(1)], []]
+
+        output = self._call("--all")
+
+        self.assertIn("Filled 1 of 2", output)
+        self.assertIn("connection): 2", output)
+        filled.refresh_from_db()
+        gone.refresh_from_db()
+        self.assertEqual((filled.distance_m, gone.distance_m), (5000.0, 7.0))
+
+    def test_needs_a_connected_account(self, mock_list):
+        with self.assertRaisesMessage(CommandError, "No Strava account"):
+            self._call()
+
+
+class StatsTests(TestCase):
+    def test_month_totals(self):
+        _activity(1, _utc(2026, 12, 1, 12), distance_m=5000.0, moving_time_s=1500, elevation_m=10.0, activity_type="Run")
+        longest = _activity(2, _utc(2026, 12, 16, 12), distance_m=17000.0, moving_time_s=6000, activity_type="Run")
+        _activity(3, _utc(2026, 12, 31, 23, 59), distance_m=3000.0, activity_type="Walk")
+        _activity(4, _utc(2026, 12, 20, 12), activity_type="Yoga")
+        # Outside the month, not live, or without a Strava row.
+        _activity(5, _utc(2026, 11, 30, 23, 59), distance_m=99000.0, activity_type="Run")
+        _activity(6, _utc(2027, 1, 1), distance_m=99000.0, activity_type="Run")
+        deleted = _activity(7, _utc(2026, 12, 5), distance_m=99000.0, activity_type="Run")
+        Post.objects.filter(pk=deleted.post_id).update(deleted=True)
+        draft = _activity(8, _utc(2026, 12, 6), distance_m=99000.0, activity_type="Run")
+        Post.objects.filter(pk=draft.post_id).update(published_on=None)
+        Post.objects.create(title="By hand", content="x", kind=Post.ACTIVITY, published_on=_utc(2026, 12, 7))
+
+        with patch("django.utils.timezone.now", return_value=_utc(2027, 1, 2)), self.assertNumQueries(1):
+            month = stats.month_totals(2026, 12)
+            self.assertEqual(month.longest, longest)
+            self.assertEqual(month.longest.post.get_absolute_url(), longest.post.get_absolute_url())
+
+        self.assertEqual((month.start, month.end), (date(2026, 12, 1), date(2026, 12, 31)))
+        self.assertEqual((month.count, month.distance_m, month.moving_time_s, month.elevation_m), (4, 25000.0, 7500, 10.0))
+        self.assertEqual(month.missing_distance, 1)
+        self.assertEqual(
+            [(t.activity_type, t.count, t.distance_m) for t in month.types],
+            [("Run", 2, 22000.0), ("Walk", 1, 3000.0), ("Yoga", 1, 0.0)],
+        )
+        # December 2026 starts on a Tuesday and ends on a Thursday.
+        self.assertEqual(
+            [(w.start.day, w.end.day, w.distance_m) for w in month.weeks],
+            [(1, 6, 5000.0), (7, 13, 0.0), (14, 20, 17000.0), (21, 27, 0.0), (28, 31, 3000.0)],
+        )
+
+    def test_week_totals_run_monday_to_sunday(self):
+        _activity(1, _utc(2026, 12, 13, 23, 59), distance_m=1000.0)
+        _activity(2, _utc(2026, 12, 14), distance_m=2000.0)
+        _activity(3, _utc(2026, 12, 20, 23, 59), distance_m=4000.0)
+        _activity(4, _utc(2026, 12, 21), distance_m=8000.0)
+
+        with patch("django.utils.timezone.now", return_value=_utc(2026, 12, 25)), self.assertNumQueries(1):
+            weeks = stats.week_totals(2, until=date(2026, 12, 15))
+
+        self.assertEqual(
+            [(w.start, w.end, w.distance_m) for w in weeks],
+            [(date(2026, 12, 7), date(2026, 12, 13), 1000.0), (date(2026, 12, 14), date(2026, 12, 20), 6000.0)],
+        )
+
+    @override_settings(TIME_ZONE="America/Denver")
+    def test_days_are_in_the_sites_time_zone(self):
+        # 8pm on Sunday December 20 in Denver.
+        _activity(1, _utc(2026, 12, 21, 3), distance_m=1000.0)
+
+        with patch("django.utils.timezone.now", return_value=_utc(2026, 12, 25)):
+            [week] = stats.week_totals(until=date(2026, 12, 20))
+            [following] = stats.week_totals(until=date(2026, 12, 21))
+
+        self.assertEqual((week.count, following.count), (1, 0))
+
+    def test_display(self):
+        self.assertEqual(stats.distance_display(17059.0, "imperial"), "10.6 mi")
+        self.assertEqual(stats.distance_display(17059.0, "metric"), "17.1 km")
+        self.assertEqual(stats.elevation_display(95.1, "imperial"), "312 ft")
+        self.assertEqual(stats.elevation_display(95.1, "metric"), "95 m")
