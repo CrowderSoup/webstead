@@ -54,11 +54,15 @@ class DigestTests(TestCase):
 
     def test_noise(self):
         for subject in (
-            "", "Merge pull request #1 from a/b", "Merge branch 'main' into x", "fixup! Add", "WIP",
+            "", "Merge pull request #1 from a/b", "Merge branch 'main' into x", "Merge origin/dev into x",
+            "Merge a into dev: resolve conflicts", "fixup! Add", "WIP",
             "Bump django from 5.1 to 5.2", "build(deps): bump x from 1 to 2", "chore(deps): update y",
         ):
             self.assertTrue(NOISE.match(subject), subject)
-        for subject in ("Merge sort for tags", "Add a thing", "Wipe the cache", "Bump the version", "fix: typo"):
+        for subject in (
+            "Merge sort for tags", "Merge the two lists into one", "Add a thing", "Wipe the cache", "Bump the version",
+            "fix: typo",
+        ):
             self.assertFalse(NOISE.match(subject), subject)
         self.commit(self.solo, 1, "Merge branch 'x'")
         self.assertFalse(write_digests(MONDAY))
