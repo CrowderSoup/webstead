@@ -2,17 +2,17 @@
 import datetime
 from unittest.mock import patch
 
-from django.test import TestCase
 from django.utils import timezone
 
 from microsub.models import BlockedUser, Channel, Entry, MutedUser, Subscription
+from microsub.tests.base import MicrosubViewTestCase
 
 MICROSUB_URL = "/microsub"
 ALL_SCOPES = ["read", "follow", "channels", "mute", "block"]
 authorized = patch("micropub.views._authorized", return_value=(True, ALL_SCOPES))
 
 
-class PostChannelsTests(TestCase):
+class PostChannelsTests(MicrosubViewTestCase):
     def setUp(self):
         self.channel = Channel.objects.create(uid="news", name="News", order=1)
 
@@ -157,7 +157,7 @@ class PostChannelsTests(TestCase):
         self.assertEqual(response.status_code, 403)
 
 
-class PostFollowTests(TestCase):
+class PostFollowTests(MicrosubViewTestCase):
     def setUp(self):
         self.channel = Channel.objects.create(uid="news", name="News")
 
@@ -254,7 +254,7 @@ class PostFollowTests(TestCase):
         self.assertIn("photo", data)
 
 
-class PostUnfollowTests(TestCase):
+class PostUnfollowTests(MicrosubViewTestCase):
     def setUp(self):
         self.channel = Channel.objects.create(uid="news", name="News")
         self.sub = Subscription.objects.create(channel=self.channel, url="https://example.com/feed")
@@ -333,30 +333,8 @@ class PostUnfollowTests(TestCase):
         )
         mock_unsubscribe.assert_called_once()
 
-    @authorized
-    def test_unfollow_removes_entries_when_configured(self, _auth):
-        from core.models import SiteConfiguration
 
-        Entry.objects.create(
-            channel=self.channel,
-            subscription=self.sub,
-            uid="entry-1",
-            data={"type": "entry"},
-            published=timezone.now(),
-        )
-        config = SiteConfiguration.get_solo()
-        config.microsub_unfollow_removes_entries = True
-        config.save(update_fields=["microsub_unfollow_removes_entries"])
-
-        self.client.post(
-            MICROSUB_URL,
-            {"action": "unfollow", "channel": "news", "url": "https://example.com/feed"},
-            HTTP_AUTHORIZATION="Bearer token",
-        )
-        self.assertTrue(Entry.objects.get(uid="entry-1").is_removed)
-
-
-class PostTimelineTests(TestCase):
+class PostTimelineTests(MicrosubViewTestCase):
     def setUp(self):
         self.channel = Channel.objects.create(uid="news", name="News")
         now = timezone.now()
@@ -492,7 +470,7 @@ class PostTimelineTests(TestCase):
         self.assertEqual(response.status_code, 400)
 
 
-class PostMuteTests(TestCase):
+class PostMuteTests(MicrosubViewTestCase):
     def setUp(self):
         self.channel = Channel.objects.create(uid="news", name="News")
 
@@ -560,7 +538,7 @@ class PostMuteTests(TestCase):
         self.assertEqual(MutedUser.objects.count(), 1)
 
 
-class PostUnmuteTests(TestCase):
+class PostUnmuteTests(MicrosubViewTestCase):
     def setUp(self):
         self.channel = Channel.objects.create(uid="news", name="News")
 
@@ -632,7 +610,7 @@ class PostUnmuteTests(TestCase):
         self.assertFalse(MutedUser.objects.filter(url="https://spammer.example.com/").exists())
 
 
-class PostBlockTests(TestCase):
+class PostBlockTests(MicrosubViewTestCase):
     def setUp(self):
         self.channel = Channel.objects.create(uid="news", name="News")
 
@@ -741,7 +719,7 @@ class PostBlockTests(TestCase):
         self.assertTrue(BlockedUser.objects.filter(channel=None, url="https://troll.example.com/").exists())
 
 
-class PostUnblockTests(TestCase):
+class PostUnblockTests(MicrosubViewTestCase):
     def setUp(self):
         self.channel = Channel.objects.create(uid="news", name="News")
 
@@ -812,7 +790,7 @@ class PostUnblockTests(TestCase):
         self.assertFalse(BlockedUser.objects.filter(url="https://troll.example.com/").exists())
 
 
-class PostTimelineDefaultMethodTests(TestCase):
+class PostTimelineDefaultMethodTests(MicrosubViewTestCase):
     """Fix 3 — omitting method defaults to mark_read per the spec."""
 
     def setUp(self):
@@ -833,7 +811,7 @@ class PostTimelineDefaultMethodTests(TestCase):
         self.assertTrue(self.e1.is_read)
 
 
-class PostChannelsReorderTests(TestCase):
+class PostChannelsReorderTests(MicrosubViewTestCase):
     """Fix 4 — reorder channels via channels[] without method=order."""
 
     def setUp(self):
@@ -855,7 +833,7 @@ class PostChannelsReorderTests(TestCase):
         self.assertLess(ordered.index("tech"), ordered.index("news"))
 
 
-class PostFollowInitialEntriesTests(TestCase):
+class PostFollowInitialEntriesTests(MicrosubViewTestCase):
     """Fix 10 — initial entries stored immediately on follow."""
 
     def setUp(self):

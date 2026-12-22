@@ -4,6 +4,7 @@ from django.http import HttpResponse
 from django.shortcuts import render, get_object_or_404, redirect
 from django.templatetags.static import static
 from django.urls import reverse
+from django.views.decorators.csrf import csrf_exempt
 
 from .models import Page, SiteConfiguration
 from .og import absolute_url, first_attachment_image_url, summarize_markdown
@@ -23,7 +24,7 @@ def index(request):
     if settings_obj.home_feed_mode == SiteConfiguration.HOME_FEED_HOME:
         feed_context = build_posts_listing_context(request, include_og=False)
 
-    response = render(
+    return render(
         request,
         "core/index.html",
         {
@@ -32,11 +33,13 @@ def index(request):
             **feed_context,
         },
     )
-    microsub_url = request.build_absolute_uri(reverse("microsub-endpoint"))
-    existing_link = response.get("Link", "")
-    microsub_link = f'<{microsub_url}>; rel="microsub"'
-    response["Link"] = f"{existing_link}, {microsub_link}" if existing_link else microsub_link
-    return response
+
+
+@csrf_exempt
+def microsub_gone(request, subscription_id=None):
+    """410 for the retired Microsub endpoint and its WebSub callbacks, so clients and hubs stop calling."""
+    return HttpResponse("Microsub is no longer available on this site.\n", status=410, content_type="text/plain")
+
 
 def page(request, slug):
     page = get_object_or_404(

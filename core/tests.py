@@ -3,6 +3,7 @@ import io
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import zipfile
 from datetime import timedelta
@@ -19,12 +20,13 @@ from django.core.management.base import CommandError
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 from django.template import Context, Template
-from django.test import TestCase, RequestFactory, TransactionTestCase
+from django.test import Client, TestCase, RequestFactory, TransactionTestCase
 from django.test.utils import override_settings
 from django.urls import reverse
 from django.templatetags.static import static
 from django.utils import timezone
 from django.core.files.storage import FileSystemStorage
+from django_celery_beat.models import IntervalSchedule, PeriodicTask, PeriodicTasks
 
 from .models import (
     Menu,
@@ -340,6 +342,99 @@ class HomeFeedMigrationTests(TransactionTestCase):
                 config = NewConfig.objects.get(pk=pk)
                 self.assertEqual((config.home_feed_mode, config.home_feed_redirect), (mode, redirect))
                 self.assertEqual(config.theme_settings, theme_settings)
+
+
+class DeleteBeatRowsMigrationTests(TransactionTestCase):
+    before = [("core", "0050_remove_siteconfiguration_microsub_unfollow_removes_entries")]
+    after = [("core", "0051_delete_microsub_mastodon_beat_rows")]
+
+    def setUp(self):
+        self.addCleanup(self._migrate_to_latest)
+        MigrationExecutor(connection).migrate(self.before)
+        # The tables outlive the migration, so rows from here are what it sees.
+        self.schedule = IntervalSchedule.objects.create(every=900, period=IntervalSchedule.SECONDS)
+
+    def _migrate_to_latest(self):
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes())
+
+    def _add_tasks(self, tasks):
+        for name, task in tasks.items():
+            PeriodicTask.objects.create(name=name, task=task, interval=self.schedule)
+        long_ago = timezone.now() - timedelta(days=30)
+        PeriodicTasks.objects.update_or_create(ident=1, defaults={"last_update": long_ago})
+        return long_ago
+
+    def test_deletes_polling_rows_and_tells_beat(self):
+        long_ago = self._add_tasks(
+            {
+                "poll-microsub-feeds": "microsub.tasks.poll_microsub_feeds",
+                "renamed by hand": "mastodon_integration.tasks.poll_mastodon_timeline",
+                "poll-mastodon-notifications": "mastodon_integration.tasks.poll_mastodon_notifications",
+                "publish-due-posts": "micropub.tasks.publish_due_posts",
+            }
+        )
+
+        MigrationExecutor(connection).migrate(self.after)
+
+        self.assertEqual(list(PeriodicTask.objects.values_list("name", flat=True)), ["publish-due-posts"])
+        self.assertGreater(PeriodicTasks.last_change(), long_ago)
+
+    def test_leaves_beat_alone_when_there_is_nothing_to_delete(self):
+        long_ago = self._add_tasks({"publish-due-posts": "micropub.tasks.publish_due_posts"})
+
+        MigrationExecutor(connection).migrate(self.after)
+
+        self.assertEqual(PeriodicTask.objects.count(), 1)
+        self.assertEqual(PeriodicTasks.last_change(), long_ago)
+
+
+class MicrosubOffTests(TestCase):
+    """The microsub app stays installed for its data, but nothing serves or runs it."""
+
+    def test_endpoint_and_websub_callback_are_gone_for_every_method(self):
+        client = Client(enforce_csrf_checks=True)
+        self.assertEqual(reverse("microsub-endpoint"), "/microsub")
+        for path in ["/microsub", "/microsub?action=channels", "/microsub/websub/callback/7/?token=x"]:
+            for method in ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]:
+                with self.subTest(path=path, method=method):
+                    self.assertEqual(client.generic(method, path).status_code, 410)
+
+    def test_homepage_and_metadata_do_not_advertise_it(self):
+        response = self.client.get("/")
+        self.assertNotContains(response, "microsub")
+        self.assertNotIn("microsub", response.get("Link", ""))
+
+        scopes = self.client.get(reverse("indieauth-metadata")).json()["scopes_supported"]
+        self.assertFalse({"channels", "follow", "mute", "block"} & set(scopes))
+
+    def test_nothing_is_scheduled(self):
+        tasks = [entry["task"] for entry in settings.CELERY_BEAT_SCHEDULE.values()]
+        self.assertFalse([task for task in tasks if task.startswith(("microsub.", "mastodon_integration."))])
+
+    def test_incoming_webmention_creates_no_entry(self):
+        from micropub.models import Webmention
+        from microsub.models import Channel, Entry
+
+        self.assertTrue(Channel.objects.filter(uid="notifications").exists())
+        Webmention.objects.create(
+            source="https://source.example/post",
+            target="http://testserver/blog/post/hello/",
+            status=Webmention.ACCEPTED,
+            is_incoming=True,
+        )
+
+        self.assertFalse(Entry.objects.exists())
+
+    def test_startup_does_not_import_the_signal_receivers(self):
+        code = "import django, sys; django.setup(); sys.exit('microsub.signals' in sys.modules)"
+        env = {
+            **os.environ,
+            "DJANGO_SETTINGS_MODULE": "config.settings",
+            "THEME_STARTUP_SYNC_ENABLED": "False",
+        }
+        result = subprocess.run([sys.executable, "-c", code], cwd=settings.BASE_DIR, env=env)
+        self.assertEqual(result.returncode, 0)
 
 
 class PurgeExpiredSessionsTests(TestCase):

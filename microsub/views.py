@@ -18,7 +18,6 @@ from django.utils.text import slugify
 from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 
-from core.models import SiteConfiguration
 from core.outbound import safe_urlopen
 
 from .feed_parser import fetch_and_parse_feed
@@ -777,8 +776,6 @@ class MicrosubView(View):
             if sub.websub_hub:
                 base_url = getattr(settings, "SITE_BASE_URL", "").rstrip("/") or request.build_absolute_uri("/").rstrip("/")
                 _unsubscribe_from_websub(sub, base_url)
-            if SiteConfiguration.get_solo().microsub_unfollow_removes_entries:
-                channel.entries.filter(subscription=sub).update(is_removed=True)
         return JsonResponse({})
 
     def _post_timeline(self, request):

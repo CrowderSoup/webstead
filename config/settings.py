@@ -322,18 +322,6 @@ if RUNNING_TESTS:
     CELERY_TASK_EAGER_PROPAGATES = True
 
 CELERY_BEAT_SCHEDULE = {
-    "poll-microsub-feeds": {
-        "task": "microsub.tasks.poll_microsub_feeds",
-        "schedule": 900,  # every 15 min (matches REFETCH_INTERVAL_SECONDS)
-    },
-    "poll-mastodon-timeline": {
-        "task": "mastodon_integration.tasks.poll_mastodon_timeline",
-        "schedule": 900,  # every 15 min
-    },
-    "poll-mastodon-notifications": {
-        "task": "mastodon_integration.tasks.poll_mastodon_notifications",
-        "schedule": 900,  # every 15 min
-    },
     "publish-due-posts": {
         "task": "micropub.tasks.publish_due_posts",
         "schedule": 60,  # every minute, so scheduled posts go out on time

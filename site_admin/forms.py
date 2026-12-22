@@ -399,7 +399,6 @@ class TaskLogFilterForm(forms.Form):
             ("core.tasks.reconcile_themes", "core.tasks.reconcile_themes"),
             ("core.tasks.sync_themes", "core.tasks.sync_themes"),
             ("micropub.tasks.dispatch_webmentions", "micropub.tasks.dispatch_webmentions"),
-            ("microsub.tasks.poll_microsub_feeds", "microsub.tasks.poll_microsub_feeds"),
         ],
         label="Task",
     )
@@ -628,7 +627,6 @@ class SiteConfigurationForm(forms.ModelForm):
             "main_menu",
             "footer_menu",
             "default_feed_kinds",
-            "microsub_unfollow_removes_entries",
             "activity_units",
             "comments_enabled",
             "developer_tools_enabled",
@@ -1345,35 +1343,3 @@ class WidgetInstanceForm(forms.Form):
         obj.config = config
         obj.save()
         return obj
-
-
-_ADMIN_INPUT_CLASS = (
-    "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white "
-    "px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) "
-    "focus:ring-(--admin-accent)"
-)
-
-
-class ChannelForm(forms.Form):
-    name = forms.CharField(
-        max_length=255,
-        label="Channel name",
-        widget=forms.TextInput(attrs={"class": _ADMIN_INPUT_CLASS, "placeholder": "e.g. Blogs"}),
-    )
-
-
-class SubscriptionForm(forms.Form):
-    url = forms.URLField(
-        max_length=2000,
-        label="Feed URL",
-        widget=forms.URLInput(attrs={"class": _ADMIN_INPUT_CLASS, "placeholder": "https://example.com/feed.xml"}),
-    )
-    channel = forms.CharField(widget=forms.HiddenInput())
-
-
-class OPMLImportForm(forms.Form):
-    opml_file = forms.FileField(
-        label="OPML file",
-        help_text="Upload an OPML file exported from your feed reader.",
-        widget=forms.FileInput(attrs={"accept": ".opml,.xml", "class": _ADMIN_INPUT_CLASS}),
-    )
