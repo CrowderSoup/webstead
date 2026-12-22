@@ -19,6 +19,8 @@
         <div class="mt-5 grid gap-4 sm:grid-cols-2">
           <div><label for="{{ form.home_page.id_for_label }}" class="text-xs font-semibold uppercase tracking-wide text-(--admin-muted)">Homepage content</label>{{ form.home_page }}<p class="mt-1 text-xs text-(--admin-muted)">{{ form.home_page.help_text }}</p>{{ form.home_page.errors }}</div>
           <div><label for="{{ form.active_theme.id_for_label }}" class="text-xs font-semibold uppercase tracking-wide text-(--admin-muted)">Active theme</label>{{ form.active_theme }}{{ form.active_theme.errors }}</div>
+          <div><label for="{{ form.home_feed_mode.id_for_label }}" class="text-xs font-semibold uppercase tracking-wide text-(--admin-muted)">Home feed mode</label>{{ form.home_feed_mode }}<p class="mt-1 text-xs text-(--admin-muted)">{{ form.home_feed_mode.help_text }}</p>{{ form.home_feed_mode.errors }}</div>
+          <div><p class="text-xs font-semibold uppercase tracking-wide text-(--admin-muted)">Blog index</p><label for="{{ form.home_feed_redirect.id_for_label }}" class="mt-3 flex items-center gap-2 text-sm font-semibold">{{ form.home_feed_redirect }}<span>Redirect /blog/ to the homepage</span></label><p class="mt-1 text-xs text-(--admin-muted)">{{ form.home_feed_redirect.help_text }}</p>{{ form.home_feed_redirect.errors }}</div>
           <div><label for="{{ form.main_menu.id_for_label }}" class="text-xs font-semibold uppercase tracking-wide text-(--admin-muted)">Main menu</label>{{ form.main_menu }}{{ form.main_menu.errors }}</div>
           <div><label for="{{ form.footer_menu.id_for_label }}" class="text-xs font-semibold uppercase tracking-wide text-(--admin-muted)">Footer menu</label>{{ form.footer_menu }}{{ form.footer_menu.errors }}</div>
         </div>

@@ -14,8 +14,10 @@ from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.core.management.base import CommandError
+from django.db import connection
+from django.db.migrations.executor import MigrationExecutor
 from django.template import Context, Template
-from django.test import TestCase, RequestFactory
+from django.test import TestCase, RequestFactory, TransactionTestCase
 from django.test.utils import override_settings
 from django.urls import reverse
 from django.templatetags.static import static
@@ -194,6 +196,147 @@ class SitemapTests(TestCase):
         self.assertIn(f"http://testserver{post.get_absolute_url()}", body)
         self.assertIn(f"http://testserver{reverse('posts_by_tag', kwargs={'tag': tag.tag})}", body)
         self.assertNotIn("/admin/", body)
+
+
+class HomeFeedTests(TestCase):
+    def setUp(self):
+        self.post = Post.objects.create(
+            title="Hello",
+            slug="hello",
+            content="text",
+            kind=Post.ARTICLE,
+            published_on=timezone.now(),
+        )
+
+    def _configure(self, mode, redirect=False, **fields):
+        config = SiteConfiguration.get_solo()
+        config.home_feed_mode = mode
+        config.home_feed_redirect = redirect
+        for name, value in fields.items():
+            setattr(config, name, value)
+        config.save()
+
+    def _sitemap_lists_blog(self):
+        body = self.client.get("/sitemap.xml").content.decode()
+        return "<loc>http://testserver/blog/</loc>" in body
+
+    def test_defaults_to_blog_without_redirect(self):
+        config = SiteConfiguration.get_solo()
+
+        self.assertEqual(config.home_feed_mode, "blog")
+        self.assertFalse(config.home_feed_redirect)
+
+    def test_blog_mode_keeps_the_feed_at_blog(self):
+        # The redirect flag does nothing on its own.
+        self._configure("blog", redirect=True)
+
+        index = self.client.get("/")
+        blog = self.client.get("/blog/")
+
+        self.assertEqual(index.context["home_feed_mode"], "blog")
+        self.assertEqual(index.context["posts_index_url"], "/blog/")
+        self.assertNotIn("posts", index.context)
+        self.assertContains(index, self.post.get_absolute_url())
+        self.assertNotContains(index, "data-filter-form")
+        self.assertEqual(blog.status_code, 200)
+        self.assertTrue(self._sitemap_lists_blog())
+
+    def test_home_mode_puts_the_feed_on_the_index(self):
+        self._configure("home")
+
+        index = self.client.get("/")
+
+        self.assertEqual(index.context["home_feed_mode"], "home")
+        self.assertEqual(index.context["posts_index_url"], "/")
+        self.assertEqual(list(index.context["posts"]), [self.post])
+        self.assertContains(index, "data-filter-form")
+        self.assertEqual(self.client.get("/blog/").status_code, 200)
+        self.assertTrue(self._sitemap_lists_blog())
+
+    def test_home_mode_with_redirect_retires_blog(self):
+        self._configure("home", redirect=True)
+
+        response = self.client.get("/blog/?tag=news")
+
+        self.assertRedirects(response, "/?tag=news", status_code=301)
+        self.assertFalse(self._sitemap_lists_blog())
+
+    def test_theme_copies_of_the_settings_are_ignored(self):
+        fields = {
+            "home_feed_mode": {"type": "select", "default": "home", "choices": ["home", "blog"]},
+            "home_feed_redirect": {"type": "boolean", "default": True},
+        }
+        page = "mode={{ home_feed_mode }} theme={{ theme.settings.home_feed_mode }}"
+        with tempfile.TemporaryDirectory() as root, override_settings(THEMES_ROOT=root):
+            build_test_theme(
+                "legacy",
+                root,
+                metadata={"settings": {"fields": fields}},
+                extra_files=[("templates/core/index.html", page)],
+            )
+            self._configure(
+                "blog",
+                active_theme="legacy",
+                theme_settings={"legacy": {"home_feed_mode": "home", "home_feed_redirect": True}},
+            )
+
+            index = self.client.get("/")
+            blog = self.client.get("/blog/")
+
+            self.assertContains(index, "mode=blog theme=home")
+            self.assertNotIn("posts", index.context)
+            self.assertEqual(blog.status_code, 200)
+            self.assertTrue(self._sitemap_lists_blog())
+
+
+class HomeFeedMigrationTests(TransactionTestCase):
+    before = [("core", "0046_siteconfiguration_home_feed")]
+    after = [("core", "0047_copy_home_feed_theme_settings")]
+
+    def setUp(self):
+        executor = MigrationExecutor(connection)
+        self.addCleanup(self._migrate_to_latest)
+        executor.migrate(self.before)
+        self.old_apps = executor.loader.project_state(self.before).apps
+
+    def _migrate_to_latest(self):
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes())
+
+    def test_copies_only_valid_values_of_the_active_theme(self):
+        home = {"home_feed_mode": "home", "home_feed_redirect": False}
+        redirecting = {"home_feed_mode": "home", "home_feed_redirect": True}
+        cases = [
+            # (active_theme, theme_settings, expected mode, expected redirect)
+            ("terminal", {"terminal": {**home, "prompt_user": "aaron"}}, "home", False),
+            ("terminal", {"terminal": redirecting}, "home", True),
+            ("terminal", {"terminal": {"home_feed_mode": "blog"}}, "blog", False),
+            ("", {"webstead-default-2026": redirecting}, "home", True),
+            ("azure-ink", {}, "blog", False),
+            ("azure-ink", {"terminal": redirecting}, "blog", False),
+            ("terminal", {"terminal": {}}, "blog", False),
+            ("terminal", {"terminal": {"home_feed_mode": "sideways", "home_feed_redirect": "yes"}}, "blog", False),
+            ("terminal", {"terminal": {"home_feed_mode": ["home"], "home_feed_redirect": 1}}, "blog", False),
+            ("terminal", {"terminal": {"home_feed_mode": None, "home_feed_redirect": None}}, "blog", False),
+            ("terminal", {"terminal": "home"}, "blog", False),
+            ("terminal", {"terminal": None}, "blog", False),
+            ("terminal", ["terminal"], "blog", False),
+            ("terminal", "terminal", "blog", False),
+        ]
+        OldConfig = self.old_apps.get_model("core", "SiteConfiguration")
+        OldConfig.objects.all().delete()
+        for pk, (active_theme, theme_settings, _mode, _redirect) in enumerate(cases, start=1):
+            OldConfig.objects.create(pk=pk, active_theme=active_theme, theme_settings=theme_settings)
+
+        executor = MigrationExecutor(connection)
+        executor.migrate(self.after)
+        NewConfig = executor.loader.project_state(self.after).apps.get_model("core", "SiteConfiguration")
+
+        for pk, (active_theme, theme_settings, mode, redirect) in enumerate(cases, start=1):
+            with self.subTest(active_theme=active_theme, theme_settings=theme_settings):
+                config = NewConfig.objects.get(pk=pk)
+                self.assertEqual((config.home_feed_mode, config.home_feed_redirect), (mode, redirect))
+                self.assertEqual(config.theme_settings, theme_settings)
 
 
 class ServerErrorHandlerTests(TestCase):

@@ -1256,6 +1256,7 @@ class SiteAdminProfileEditTests(TestCase):
                 "main_menu": str(main_menu.id),
                 "footer_menu": str(footer_menu.id),
                 "default_feed_kinds": "article,note",
+                "home_feed_mode": "blog",
                 "activity_units": "imperial",
                 "analytics_retention_days": 90,
             },
@@ -1299,6 +1300,8 @@ class SiteAdminProfileEditTests(TestCase):
                 "site_url": "https://advanced.example.com",
                 "main_menu": main_menu.id,
                 "footer_menu": footer_menu.id,
+                "home_feed_mode": "home",
+                "home_feed_redirect": "on",
                 "activity_units": "metric",
                 "analytics_retention_days": 30,
                 "comments_enabled": "on",
@@ -1314,6 +1317,8 @@ class SiteAdminProfileEditTests(TestCase):
         self.assertTrue(settings_obj.comments_enabled)
         self.assertTrue(settings_obj.developer_tools_enabled)
         self.assertTrue(settings_obj.microsub_unfollow_removes_entries)
+        self.assertEqual(settings_obj.home_feed_mode, "home")
+        self.assertTrue(settings_obj.home_feed_redirect)
         self.assertEqual(settings_obj.activity_units, "metric")
         self.assertEqual(settings_obj.analytics_retention_days, 30)
         self.assertIn("Disallow", settings_obj.robots_txt)

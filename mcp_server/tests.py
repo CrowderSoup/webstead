@@ -1982,11 +1982,13 @@ class McpSiteToolTests(McpTestCase):
         changes = {
             "title": "Crowder Soup",
             "home_page": "about",
+            "home_feed_mode": "home",
+            "home_feed_redirect": True,
             "main_menu": "Main",
             "activity_units": "metric",
             "default_feed_kinds": ["article", "note"],
             "comments_enabled": True,
-            "theme_settings": {"accent_color": "#112233", "show_background_pattern": False, "home_feed_mode": "home"},
+            "theme_settings": {"accent_color": "#112233", "show_background_pattern": False},
         }
         plan = self.ok("update_settings", {"changes": changes})
 
@@ -2008,7 +2010,9 @@ class McpSiteToolTests(McpTestCase):
         stored = config.theme_settings["webstead-default-2026"]
         self.assertEqual(stored["accent_color"], "#112233")
         self.assertFalse(stored["show_background_pattern"])
-        self.assertEqual(stored["home_feed_mode"], "home")
+        self.assertEqual(config.home_feed_mode, "home")
+        self.assertTrue(config.home_feed_redirect)
+        self.assertEqual(done["settings"]["home_feed_mode"], "home")
         self.assertEqual(done["settings"]["title"], "Crowder Soup")
 
         same = self.ok("update_settings", {"changes": {"theme_settings": {"accent_color": "#112233"}}})
@@ -2024,8 +2028,22 @@ class McpSiteToolTests(McpTestCase):
         self.assertIn("No menu", self.error("update_settings", {"changes": {"footer_menu": "Missing"}}))
         self.assertIn("accent_color", self.error("update_settings", {"changes": {"theme_settings": {"accent_color": "blue"}}}))
         self.assertIn("not_a_field", self.error("update_settings", {"changes": {"theme_settings": {"not_a_field": "x"}}}))
-        self.assertIn("home_feed_mode", self.error("update_settings", {"changes": {"theme_settings": {"home_feed_mode": "nope"}}}))
+        self.assertIn("home_feed_mode", self.error("update_settings", {"changes": {"home_feed_mode": "nope"}}))
         self.assertEqual(SiteConfiguration.get_solo().title, "")
+
+    def test_update_settings_rejects_a_theme_select_value_outside_its_choices(self):
+        from core.models import SiteConfiguration
+        from core.test_utils import build_test_theme
+
+        fields = {"layout": {"type": "select", "default": "wide", "choices": ["wide", "narrow"]}}
+        with tempfile.TemporaryDirectory() as root, override_settings(THEMES_ROOT=root):
+            build_test_theme("demo", root, metadata={"settings": {"fields": fields}})
+            config = SiteConfiguration.get_solo()
+            config.active_theme = "demo"
+            config.save()
+            error = self.error("update_settings", {"changes": {"theme_settings": {"layout": "nope"}}})
+
+        self.assertIn("layout must be one of: wide, narrow", error)
 
     def test_clearing_home_page_and_menu(self):
         from core.models import Menu, Page, SiteConfiguration
