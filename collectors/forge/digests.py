@@ -32,6 +32,7 @@ NOISE = re.compile(
     r"""
     $                                                       # no message
     | merge\ (pull\ request|branch|branches|tag|commit|remote-tracking\ branch)\b
+    | merge\ \S+\ into\ \S+                                 # merge main into feature
     | (fixup|squash|amend)!                                 # meant to be squashed
     | wip[.!]*$
     | (\w+(\([^)]*\))?!?:\ )?bump\ \S+\ from\ \S+\ to\ \S+   # dependency bots

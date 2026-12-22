@@ -95,3 +95,7 @@ env:
     - CELERY_BROKER_URL  # redis://vtodo-redis:6379/2
     - CELERY_RESULT_BACKEND  # redis://vtodo-redis:6379/4
     - STRAVA_CLIENT_SECRET
+    # Empty switches the collector off.
+    - GITHUB_WEBHOOK_SECRET
+    - FORGEJO_WEBHOOK_SECRET
+    - VTODO_API_TOKEN
