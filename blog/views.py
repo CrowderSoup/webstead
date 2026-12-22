@@ -85,29 +85,21 @@ def _is_default_interaction_content(post, target_url):
     return False
 
 
-def _local_target_from_url(target_url, request):
-    if not target_url:
-        return None
+def _local_slug(target_url, request):
+    """The slug in a URL that is on this site, or ""."""
     parsed = urlparse(target_url)
-    if not parsed.scheme and not parsed.netloc:
-        is_local = True
-    elif request:
-        is_local = parsed.netloc == request.get_host()
-    else:
-        is_local = False
+    if (parsed.scheme or parsed.netloc) and not (request and parsed.netloc == request.get_host()):
+        return ""
+    return parsed.path.rstrip("/").split("/")[-1]
 
-    if not is_local:
-        return None
 
-    slug = parsed.path.rstrip("/").split("/")[-1]
-    if not slug:
-        return None
+def _local_posts(slugs):
+    """Posts that a response here may be to, by slug."""
+    posts = Post.objects.live().filter(slug__in=[slug for slug in slugs if slug]).only("slug", "title", "content")
+    return {post.slug: post for post in posts}
 
-    target_post = (
-        Post.objects.live().filter(slug=slug)
-        .only("title", "content")
-        .first()
-    )
+
+def _local_target(target_url, target_post):
     if not target_post:
         return None
 
@@ -124,37 +116,44 @@ def _local_target_from_url(target_url, request):
     }
 
 
+_INTERACTIONS = {
+    Post.LIKE: ("like_of", "Liked"),
+    Post.REPOST: ("repost_of", "Reposted"),
+    Post.REPLY: ("in_reply_to", "Replying to"),
+    Post.RSVP: ("in_reply_to", "RSVP to"),
+    Post.BOOKMARK: ("bookmark_of", "Bookmarked"),
+}
+
+
 def _interaction_payload(post, request=None, fetch_remote=True):
-    if post.kind == Post.LIKE:
-        target_url = post.like_of
-        label = "Liked"
-    elif post.kind == Post.REPOST:
-        target_url = post.repost_of
-        label = "Reposted"
-    elif post.kind == Post.REPLY:
-        target_url = post.in_reply_to
-        label = "Replying to"
-    elif post.kind == Post.RSVP:
-        target_url = post.in_reply_to
-        label = "RSVP to"
-    elif post.kind == Post.BOOKMARK:
-        target_url = post.bookmark_of
-        label = "Bookmarked"
-    else:
+    if post.kind not in _INTERACTIONS:
         return None
-
-    target_url = target_url or ""
+    target_url = getattr(post, _INTERACTIONS[post.kind][0]) or ""
     target = fetch_target_from_url(target_url) if (fetch_remote and target_url) else None
-    if not target and target_url:
-        target = _local_target_from_url(target_url, request)
+    slug = _local_slug(target_url, request) if target_url and not target else ""
+    if slug:
+        target = _local_target(target_url, _local_posts([slug]).get(slug))
+    return _interaction(post, target_url, target)
 
+
+def _interaction(post, target_url, target):
     return {
         "kind": post.kind,
-        "label": label,
+        "label": _INTERACTIONS[post.kind][1],
         "target_url": target_url,
         "target": target,
         "show_content": not _is_default_interaction_content(post, target_url),
     }
+
+
+def attach_interactions(posts, request):
+    """Set post.interaction on many posts, with one query and without asking
+    other sites: only targets on this site have details."""
+    targets = {post: getattr(post, _INTERACTIONS[post.kind][0]) for post in posts if post.kind in _INTERACTIONS}
+    slugs = {url: _local_slug(url, request) for url in targets.values()}
+    local = _local_posts(slugs.values()) if any(slugs.values()) else {}
+    for post, url in targets.items():
+        post.interaction = _interaction(post, url, _local_target(url, local.get(slugs[url])))
 
 
 def _normalize_webmention_reply(source_url, created_at, payload):
@@ -293,12 +292,12 @@ def _post_context(request, post, *, comment_form=None):
     context.update(_comment_context(request, post, comment_form=comment_form))
     return context
 
-def _split_filter_values(values):
+def split_filter_values(values):
     items = []
     for value in values:
         if value is None:
             continue
-        for chunk in value.split(","):
+        for chunk in value.replace("\0", "").split(","):  # PostgreSQL refuses NUL
             chunk = chunk.strip()
             if chunk:
                 items.append(chunk.lower())
@@ -322,8 +321,8 @@ def _build_filter_query(selected_kinds, selected_tags):
 
 def build_posts_listing_context(request, *, include_og=True):
     settings = SiteConfiguration.get_solo()
-    requested_kinds = _split_filter_values(request.GET.getlist("kind"))
-    selected_tags = _split_filter_values(request.GET.getlist("tag"))
+    requested_kinds = split_filter_values(request.GET.getlist("kind"))
+    selected_tags = split_filter_values(request.GET.getlist("tag"))
     valid_kinds = {kind for kind, _ in Post.KIND_CHOICES}
     selected_kinds = [kind for kind in requested_kinds if kind in valid_kinds]
     visible_kinds = placement.visible_kinds(settings.feed_placement)

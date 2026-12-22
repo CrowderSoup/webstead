@@ -78,7 +78,8 @@ def activities_between(start: date, end: date):
     )
 
 
-def _fill(totals: Totals, activities) -> Totals:
+def fill(totals: Totals, activities) -> Totals:
+    """Add StravaActivity objects to an empty Totals and return it."""
     types = defaultdict(lambda: TypeTotal(""))
     for activity in activities:
         distance = activity.distance_m or 0.0
@@ -106,7 +107,7 @@ def _split_weeks(activities, start: date, end: date) -> list[Totals]:
     monday = week_start(start)
     while monday <= end:
         week = Totals(start=max(monday, start), end=min(monday + timedelta(days=6), end))
-        weeks.append(_fill(week, by_week[monday]))
+        weeks.append(fill(week, by_week[monday]))
         monday += timedelta(days=7)
     return weeks
 
@@ -119,7 +120,7 @@ def month_totals(year: int, month: int, *, activity_types=None) -> MonthTotals:
     if activity_types is not None:
         activities = activities.filter(activity_type__in=activity_types)
     activities = list(activities)
-    totals = _fill(MonthTotals(start=start, end=end), activities)
+    totals = fill(MonthTotals(start=start, end=end), activities)
     totals.weeks = _split_weeks(activities, start, end)
     return totals
 
