@@ -2246,3 +2246,92 @@ class McpCommunityToolTests(McpTestCase):
         self.assertIn("`moderate` scope", self.error("moderate", {"kind": "comment", "id": comment.pk, "action": "approve"}, raw_token=raw))
         comment.refresh_from_db()
         self.assertEqual(comment.status, "pending")
+
+
+class McpProjectToolTests(McpTestCase):
+    scopes = (*McpTestCase.scopes, "site")
+
+    def setUp(self):
+        from projects.models import Project
+
+        super().setUp()
+        self.secret = Project.objects.create(name="Skunkworks")
+        self.shown = Project.objects.create(name="Shown", is_public=True)
+
+    def test_reads_mark_private_projects(self):
+        rows = {row["slug"]: row for row in self.ok("list_projects")["projects"]}
+        self.assertEqual(rows["skunkworks"]["visibility"], "private")
+        self.assertEqual(rows["shown"]["visibility"], "public")
+        only = self.ok("list_projects", {"visibility": "public"})["projects"]
+        self.assertEqual([row["slug"] for row in only], ["shown"])
+        self.assertEqual(self.ok("get_project", {"slug": "skunkworks"})["project"]["visibility"], "private")
+        self.assertIn("No project", self.error("get_project", {"slug": "nope"}))
+        _token, raw = self.mint(("draft",))
+        self.assertIn("needs the", self.error("list_projects", raw_token=raw))
+
+    def test_upsert_creates_private_and_updates_at_once(self):
+        from projects.models import Project
+
+        self.assertIn("name is required", self.error("upsert_project", {"slug": "vtodo"}))
+        arguments = {
+            "slug": "vtodo",
+            "name": "vTodo",
+            "stack": ["Django"],
+            "started_on": "2026-01-02",
+            "forge": "github",
+            "repo_name": "me/vtodo",
+            "related": ["shown"],
+        }
+        created = self.ok("upsert_project", arguments)["project"]
+        self.assertEqual((created["visibility"], created["started_on"]), ("private", "2026-01-02"))
+        self.assertEqual(created["related"], [{"slug": "shown", "name": "Shown", "visibility": "public"}])
+
+        self.ok("upsert_project", {"slug": "vtodo", "status": "paused"})
+        project = Project.objects.get(slug="vtodo")
+        self.assertEqual((project.status, project.stack), ("paused", ["Django"]))
+        self.assertEqual(project.related_projects.count(), 1)
+
+        self.assertIn("color", self.error("upsert_project", {"slug": "vtodo", "color": "red"}))
+        self.assertIn("already uses", self.error("upsert_project", {"slug": "shown", "forge": "github", "repo_name": "Me/vTodo"}))
+
+    def test_making_a_project_public_needs_confirming(self):
+        for arguments in (
+            {"slug": "skunkworks", "is_public": True},
+            {"slug": "new", "name": "New", "is_public": True},
+        ):
+            with self.subTest(arguments):
+                plan = self.ok("upsert_project", arguments)
+                self.assertIn("PUBLIC", plan["message"])
+                self.assertEqual(type(self.shown).objects.public().filter(slug=arguments["slug"]).count(), 0)
+                self.ok("upsert_project", {**arguments, "confirm_token": plan["confirm_token"]})
+                self.assertEqual(type(self.shown).objects.public().filter(slug=arguments["slug"]).count(), 1)
+        self.assertIn("Updated", self.ok("upsert_project", {"slug": "shown", "featured": True})["message"])
+
+    def test_bench_swap(self):
+        self.ok("upsert_project", {"slug": "skunkworks", "is_on_bench": True})
+        swapped = self.ok("upsert_project", {"slug": "shown", "is_on_bench": True, "bench_blurb": "Sync"})
+        self.assertIn("It replaced Skunkworks", swapped["message"])
+        self.assertTrue(swapped["project"]["is_on_bench"])
+        self.assertFalse(self.ok("upsert_project", {"slug": "shown", "is_on_bench": False})["project"]["is_on_bench"])
+
+    def test_posts_take_show_and_filter_by_a_project(self):
+        created = self.ok("create_post", {"kind": "release", "name": "v1", "content": "x", "project": "skunkworks"})
+        self.assertEqual(created["project"]["visibility"], "private")
+        self.assertIn("No project", self.error("create_post", {"kind": "note", "content": "x", "project": "nope"}))
+        self.ok("create_post", {"kind": "note", "content": "other"})
+        found = self.ok("search_posts", {"project": "skunkworks"})["posts"]
+        self.assertEqual([row["id"] for row in found], [created["id"]])
+
+        updated = self.ok("update_post", {"id": created["id"], "project": "shown"})
+        self.assertIn("Updated project", updated["message"])
+        self.assertEqual(self.ok("get_post", {"id": created["id"]})["project"]["slug"], "shown")
+        self.ok("update_post", {"id": created["id"], "replace": {"content": ["y"]}})
+        self.assertEqual(self.ok("get_post", {"id": created["id"]})["project"]["slug"], "shown")
+        self.assertIsNone(self.ok("update_post", {"id": created["id"], "project": None})["project"])
+
+    def test_the_source_is_shown_but_cannot_be_set(self):
+        post = Post.objects.create(title="v1", content="x", source=Post.GITHUB, source_id="9", source_url="https://g.test/9")
+        row = self.ok("get_post", {"id": post.pk})
+        self.assertEqual((row["source"], row["source_id"], row["source_url"]), ("github", "9", "https://g.test/9"))
+        self.assertIn("source", self.error("update_post", {"id": post.pk, "replace": {"source": ["manual"]}}))
+        self.assertIn("source_id", self.error("create_post", {"kind": "note", "content": "x", "source_id": "1"}))
