@@ -19,16 +19,21 @@ from blog import services
 from blog.models import Post, PostRevision
 
 from . import DESTRUCTIVE, READ_ONLY, WRITE, ToolError, check_confirm_token, make_confirm_token, tool
+from .projects import find_project, project_ref
 
 # Kinds an agent can create. Activities come from the Strava importer, and
 # events/RSVPs have no structured fields yet.
-CREATABLE_KINDS = ["note", "article", "photo", "reply", "like", "repost", "bookmark", "checkin"]
+CREATABLE_KINDS = ["note", "article", "photo", "reply", "like", "repost", "bookmark", "checkin", "release", "digest"]
 STATUSES = [services.DRAFT, services.SCHEDULED, services.PUBLISHED, services.DELETED]
 UPDATABLE_PROPERTIES = ["content", "name", "category", "location", "photo", "post-status"]
 
 POST_REF = {
     "id": {"type": "integer", "description": "Post id (from search_posts or get_post)."},
     "url": {"type": "string", "description": "The post's URL on this site. Use instead of id."},
+}
+PROJECT = {
+    "type": ["string", "null"],
+    "description": "Slug of the project the post is about. A private project is never shown with the post.",
 }
 PHOTOS = {
     "type": "array",
@@ -65,7 +70,12 @@ def _row(ctx, post) -> dict:
         "status": status,
         "published": _iso(post.published_on),
         "tags": sorted(post.tags.values_list("tag", flat=True)),
+        "project": project_ref(post.project),
+        "source": post.source,
     }
+    if post.source_id:
+        row["source_id"] = post.source_id
+        row["source_url"] = post.source_url
     preview = services.preview_url(ctx.actor, post)
     if preview:
         row["preview_url"] = preview
@@ -135,7 +145,7 @@ def _content_error(exc: services.ContentError):
     name="search_posts",
     title="Search posts",
     description=(
-        "Find posts by text, kind, status, tag, or date. Returns compact rows, newest first "
+        "Find posts by text, kind, status, tag, project, or date. Returns compact rows, newest first "
         "(drafts first). Deleted posts only appear with status=deleted. "
         "Drafts and scheduled posts include a preview_url that works logged out."
     ),
@@ -146,6 +156,7 @@ def _content_error(exc: services.ContentError):
             "kind": {"type": "string", "description": "Post kind, e.g. note or article."},
             "status": {"type": "string", "enum": STATUSES},
             "tag": {"type": "string"},
+            "project": {"type": "string", "description": "Project slug, from list_projects."},
             "since": {"type": "string", "description": "Published on or after (ISO 8601)."},
             "until": {"type": "string", "description": "Published before (ISO 8601)."},
             "limit": {"type": "integer", "minimum": 1, "maximum": 50, "description": "Default 20."},
@@ -157,7 +168,7 @@ def _content_error(exc: services.ContentError):
     annotations=READ_ONLY,
 )
 def search_posts(ctx, arguments):
-    posts = Post.objects.prefetch_related("tags")
+    posts = Post.objects.select_related("project").prefetch_related("tags")
     status = arguments.get("status")
     now = timezone.now()
     if status == services.DELETED:
@@ -177,6 +188,8 @@ def search_posts(ctx, arguments):
         posts = posts.filter(kind=arguments["kind"])
     if arguments.get("tag"):
         posts = posts.filter(tags__tag=slugify(arguments["tag"]))
+    if arguments.get("project"):
+        posts = posts.filter(project=find_project(arguments["project"]))
     if arguments.get("since"):
         posts = posts.filter(published_on__gte=_parse_when(arguments["since"], "since"))
     if arguments.get("until"):
@@ -262,6 +275,7 @@ def get_post(ctx, arguments):
             },
             "tags": {"type": "array", "items": {"type": "string"}},
             "photos": PHOTOS,
+            "project": PROJECT,
             "in_reply_to": {"type": "string"},
             "like_of": {"type": "string"},
             "repost_of": {"type": "string"},
@@ -304,7 +318,7 @@ def create_post(ctx, arguments):
     for field, needed_by in (("in_reply_to", "reply"), ("like_of", "like"), ("repost_of", "repost"), ("bookmark_of", "bookmark")):
         if kind == needed_by and not arguments.get(field):
             raise ToolError(f"A {kind} needs {field}.")
-    if kind in ("note", "article") and not (arguments.get("content") or "").strip():
+    if kind in ("note", "article", "release", "digest") and not (arguments.get("content") or "").strip():
         raise ToolError(f"A {kind} needs content.")
 
     try:
@@ -323,6 +337,7 @@ def create_post(ctx, arguments):
             in_reply_to=arguments.get("in_reply_to", ""),
             bookmark_of=arguments.get("bookmark_of", ""),
             mf2=mf2,
+            project=find_project(arguments["project"]) if arguments.get("project") else None,
         )
     except services.ContentError as exc:
         _content_error(exc)
@@ -348,6 +363,7 @@ def create_post(ctx, arguments):
         f"properties ({', '.join(UPDATABLE_PROPERTIES)}) to lists of values; `delete` can also "
         "be a list of property names to clear. Example: "
         '{"id": 12, "replace": {"content": ["New text"]}, "add": {"category": ["travel"]}}. '
+        "`project` sets the post's project by slug, or clears it with null. "
         "Every change is saved as a revision and can be reverted. Editing a live post "
         "re-sends its webmentions."
     ),
@@ -358,6 +374,7 @@ def create_post(ctx, arguments):
             "replace": {"type": "object"},
             "add": {"type": "object"},
             "delete": {"type": ["object", "array"]},
+            "project": PROJECT,
         },
         "additionalProperties": False,
     },
@@ -373,8 +390,8 @@ def update_post(ctx, arguments):
     delete = arguments.get("delete") or {}
     if isinstance(delete, list):
         delete = {name: [] for name in delete}
-    if not (replace or add or delete):
-        raise ToolError("Nothing to change: pass replace, add, or delete.")
+    if not (replace or add or delete or "project" in arguments):
+        raise ToolError("Nothing to change: pass replace, add, delete, or project.")
 
     for op_name, op in (("replace", replace), ("add", add), ("delete", delete)):
         for prop, values in op.items():
@@ -390,15 +407,19 @@ def update_post(ctx, arguments):
     if new_status and new_status != services.post_status(post):
         ctx.require("create", action=f"change a post's status to {new_status}")
 
+    project = services.UNCHANGED
+    if "project" in arguments:
+        project = find_project(arguments["project"]) if arguments["project"] else None
+
     try:
-        services.update_post(ctx.actor, post, replace=replace, add=add, delete=delete)
+        services.update_post(ctx.actor, post, replace=replace, add=add, delete=delete, project=project)
     except services.ContentError as exc:
         _content_error(exc)
 
     post.refresh_from_db()
     data = _row(ctx, post)
     data["revision_id"] = _latest_revision_id(post)
-    changed = ", ".join(sorted({*replace, *add, *delete}))
+    changed = ", ".join(sorted({*replace, *add, *delete, *arguments.keys() & {"project"}}))
     data["message"] = f"Updated {changed}. Revert with revert_post(revision_id={data['revision_id']}) to undo."
     return data
 

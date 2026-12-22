@@ -54,6 +54,9 @@ _NAV_SECTIONS = {
     "pages": {
         "page_list", "page_create", "page_edit", "page_delete",
     },
+    "projects": {
+        "project_list", "project_create", "project_edit",
+    },
     "files": {
         "file_list", "file_create", "file_edit", "file_delete",
     },
@@ -91,6 +94,10 @@ _NAV_SECTIONS = {
         "mcp_activity_list", "mcp_activity_detail",
         "micropub_error_list", "micropub_error_detail",
         "indieauth_error_list", "indieauth_error_detail",
+        "collector_list",
+    },
+    "collectors": {
+        "collector_list",
     },
     "integrations": {
         "widget_list", "widget_add", "widget_reorder",

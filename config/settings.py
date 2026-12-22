@@ -2,6 +2,7 @@ from pathlib import Path
 import sys
 
 import environ
+from celery.schedules import crontab
 
 # ---------------------------------------------------------------------------
 # Paths and environment
@@ -56,6 +57,18 @@ TURNSTILE_SECRET_KEY = env("TURNSTILE_SECRET_KEY", default="")
 STRAVA_CLIENT_ID = env("STRAVA_CLIENT_ID", default="")
 STRAVA_CLIENT_SECRET = env("STRAVA_CLIENT_SECRET", default="")
 
+# Forge collector (collectors/forge). Each webhook secret turns that forge's
+# webhooks on. The tokens are optional: public repos can be read without one.
+GITHUB_WEBHOOK_SECRET = env("GITHUB_WEBHOOK_SECRET", default="")
+GITHUB_TOKEN = env("GITHUB_TOKEN", default="")
+FORGEJO_WEBHOOK_SECRET = env("FORGEJO_WEBHOOK_SECRET", default="")
+FORGEJO_URL = env("FORGEJO_URL", default="").rstrip("/")
+FORGEJO_TOKEN = env("FORGEJO_TOKEN", default="")
+
+# vTodo, for the tasks of the project on the bench (collectors/bench.py).
+VTODO_API_URL = env("VTODO_API_URL", default="").rstrip("/")
+VTODO_API_TOKEN = env("VTODO_API_TOKEN", default="")
+
 # MCP server at /mcp (see mcp_server). Off unless enabled per site.
 MCP_ENABLED = env.bool("MCP_ENABLED", default=False)
 MCP_RATE_LIMIT = env.int("MCP_RATE_LIMIT", default=60)  # tool calls per minute per token
@@ -103,6 +116,8 @@ INSTALLED_APPS = [
     # Local apps
     "core.apps.CoreConfig",
     "blog.apps.BlogConfig",
+    "projects.apps.ProjectsConfig",
+    "collectors.apps.CollectorsConfig",
     "files.apps.FilesConfig",
     "micropub.apps.MicropubConfig",
     "indieauth.apps.IndieauthConfig",
@@ -344,6 +359,14 @@ CELERY_BEAT_SCHEDULE = {
         "task": "strava_integration.tasks.reconcile_strava_activities",
         "schedule": 3600,  # hourly safety net; the webhook does the real-time work
     },
+    "write-weekly-digests": {
+        "task": "collectors.tasks.write_weekly_digests",
+        "schedule": crontab(hour=7, minute=0),  # daily, so late commits get in; see collectors/forge/digests.py
+    },
+    "sync-vtodo-bench": {
+        "task": "collectors.tasks.sync_vtodo_bench",
+        "schedule": 600,  # does nothing unless vTodo is set up and its project is on the bench
+    },
 }
 
 # ---------------------------------------------------------------------------
@@ -461,7 +484,5 @@ if RUNNING_TESTS:
         {
             # Suppress 5xx request logs (e.g. intentional 502 in preview tests)
             "django.request": {"handlers": [], "level": "CRITICAL", "propagate": False},
-            # Suppress expected warning logs from websub/subscribe tests
-            "microsub.views": {"handlers": [], "level": "CRITICAL", "propagate": False},
         }
     )

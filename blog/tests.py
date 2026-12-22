@@ -1,12 +1,18 @@
 from django.contrib.auth import get_user_model
-from django.test import TestCase, RequestFactory
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError, connection, transaction
+from django.db.migrations.executor import MigrationExecutor
+from django.test import TestCase, RequestFactory, TransactionTestCase
 from django.test.utils import override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from . import placement, services
 from .models import Comment, Post, Tag
 from core.models import SiteConfiguration
+from core.test_utils import install_test_theme
 from micropub.models import Webmention
+from projects.models import Project
 from .views import _interaction_payload
 import copy
 import json
@@ -1718,3 +1724,247 @@ class PublicDeletePostTests(TestCase):
         revision = post.revisions.get()
         self.assertEqual(revision.action, PostRevision.DELETE)
         self.assertEqual(revision.actor_user, staff)
+
+
+class PostSourceTests(TestCase):
+    def test_a_source_id_is_unique_within_its_source(self):
+        actor = services.Actor()
+        services.create_post(actor, kind=Post.RELEASE, name="v1", source=Post.GITHUB, source_id="1")
+        services.create_post(actor, kind=Post.RELEASE, name="v1", source=Post.FORGEJO, source_id="1")
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            services.create_post(actor, kind=Post.RELEASE, name="v1", source=Post.GITHUB, source_id="1")
+
+    def test_posts_people_write_have_no_source_id(self):
+        first = services.create_post(services.Actor(), kind=Post.NOTE, content="a")
+        second = services.create_post(services.Actor(), kind=Post.NOTE, content="b")
+        self.assertEqual([(p.source, p.source_id) for p in (first, second)], [(Post.MANUAL, "")] * 2)
+
+
+class ReleaseAndDigestKindTests(TestCase):
+    def test_they_render_with_their_title_and_body(self):
+        for kind, label in ((Post.RELEASE, "Release"), (Post.DIGEST, "Digest")):
+            with self.subTest(kind=kind):
+                post = Post.objects.create(kind=kind, content="**Changes**", published_on=timezone.now())
+                self.assertTrue(post.title.startswith(f"{label}: "))
+                response = self.client.get(post.get_absolute_url())
+                self.assertContains(response, post.title)
+                self.assertContains(response, "<strong>Changes</strong>")
+                self.assertEqual(response.context["og_type"], "article")
+                self.assertContains(self.client.get(reverse("posts"), {"kind": kind}, follow=True), post.title)
+                self.assertContains(self.client.get(reverse("posts_feed"), {"kind": kind}), post.title)
+
+
+class PostProjectTests(TestCase):
+    def setUp(self):
+        self.actor = services.Actor()
+        self.public = Project.objects.create(name="Shown", is_public=True)
+        self.secret = Project.objects.create(name="Skunkworks")
+        self.post = services.create_post(
+            self.actor, kind=Post.NOTE, content="Hi", status="published", project=self.public
+        )
+
+    def test_public_project_hides_a_private_project(self):
+        self.assertEqual(self.post.public_project, self.public)
+        services.update_post(self.actor, self.post, project=self.secret)
+        self.assertIsNone(self.post.public_project)
+
+    def test_revert_restores_the_project(self):
+        services.update_post(self.actor, self.post, project=self.secret)
+        services.update_post(self.actor, self.post, replace={"content": ["Bye"]})
+        self.assertEqual(self.post.project, self.secret)
+        self.assertEqual(self.post.revisions.all()[1].change_summary, "replace project")
+
+        services.revert_to(self.actor, self.post, self.post.revisions.all()[1])
+        self.post.refresh_from_db()
+        self.assertEqual(self.post.project, self.public)
+
+    def test_reverting_to_a_deleted_project_leaves_none(self):
+        services.update_post(self.actor, self.post, project=None)
+        revision = self.post.revisions.first()
+        self.public.delete()
+        services.revert_to(self.actor, self.post, revision)
+        self.post.refresh_from_db()
+        self.assertIsNone(self.post.project)
+
+    def test_a_snapshot_from_before_projects_still_restores(self):
+        services.update_post(self.actor, self.post, replace={"content": ["Bye"]})
+        revision = self.post.revisions.first()
+        del revision.snapshot["project"]
+        revision.save()
+        services.revert_to(self.actor, self.post, revision)
+        self.post.refresh_from_db()
+        self.assertEqual((self.post.content, self.post.project), ("Hi", self.public))
+
+    def test_a_private_project_is_not_named_in_public(self):
+        services.update_post(self.actor, self.post, project=self.secret)
+        for url in (self.post.get_absolute_url(), reverse("posts"), reverse("posts_feed"), reverse("sitemap"), "/"):
+            with self.subTest(url=url):
+                body = self.client.get(url, follow=True).content.decode().lower()
+                self.assertNotIn("skunkworks", body)
+
+    def test_micropub_can_neither_set_nor_probe_a_project(self):
+        from micropub.views import _build_properties_response
+
+        services.update_post(self.actor, self.post, replace={"project": ["skunkworks"]})
+        self.assertEqual(self.post.project, self.public)
+        self.assertNotIn("project", _build_properties_response(self.post))
+
+
+class StravaSourceMigrationTests(TransactionTestCase):
+    before = [("blog", "0022_post_project_source_and_kinds"), ("strava_integration", "0001_initial")]
+    after = [("blog", "0023_backfill_strava_source"), ("strava_integration", "0001_initial")]
+
+    def _migrate_to_latest(self):
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes())
+
+    def test_only_imported_posts_get_the_strava_source(self):
+        self.addCleanup(self._migrate_to_latest)
+        executor = MigrationExecutor(connection)
+        executor.migrate(self.before)
+        apps = executor.loader.project_state(self.before).apps
+        OldPost = apps.get_model("blog", "Post")
+        imported = OldPost.objects.create(title="Run", slug="run", kind="activity", content="")
+        by_hand = OldPost.objects.create(title="Hike", slug="hike", kind="activity", content="")
+        apps.get_model("strava_integration", "StravaActivity").objects.create(
+            post=imported, strava_activity_id="123"
+        )
+
+        MigrationExecutor(connection).migrate(self.after)
+
+        imported.refresh_from_db()
+        by_hand.refresh_from_db()
+        self.assertEqual(
+            (imported.source, imported.source_id, imported.source_url),
+            ("strava", "123", "https://www.strava.com/activities/123"),
+        )
+        self.assertEqual((by_hand.source, by_hand.source_id, by_hand.source_url), ("manual", "", ""))
+
+
+class FeedPlacementTests(TestCase):
+    def setUp(self):
+        self.tag = Tag.objects.create(tag="soup")
+        self.posts = {}
+        for kind in (Post.ARTICLE, Post.LIKE, Post.CHECKIN):
+            self.posts[kind] = Post.objects.create(
+                title=f"The {kind}", slug=f"the-{kind}", kind=kind, content="x", published_on=timezone.now()
+            )
+            self.posts[kind].tags.add(self.tag)
+
+    def place(self, **placements):
+        config = SiteConfiguration.get_solo()
+        config.feed_placement = placements
+        config.save()
+
+    def feed(self, query=""):
+        body = self.client.get(f"{reverse('posts_feed')}{query}").content.decode()
+        return {kind for kind in self.posts if f"The {kind}" in body}
+
+    def listing(self, query=""):
+        return {post.kind for post in self.client.get(f"{reverse('posts')}{query}").context["posts"]}
+
+    def test_new_sites_list_the_main_feed_kinds(self):
+        self.assertEqual(placement.main_feed_kinds({}), ["article", "note", "photo", "release"])
+        self.assertEqual(self.feed(), {"article"})
+        self.assertEqual(self.listing(), {"article"})
+
+    def test_placement_drives_the_feed_and_the_listing(self):
+        self.place(article="hidden", checkin="main_feed")
+        for read in (self.feed, self.listing):
+            with self.subTest(read.__name__):
+                self.assertEqual(read(), {"checkin"})
+                self.assertEqual(read("?kind=article&kind=like"), {"like"})
+                self.assertEqual(read("?kind=article,like"), {"like"})
+                self.assertEqual(read("?kind=article"), set())
+                self.assertEqual(read("?kind=nope"), {"checkin"})
+        self.assertEqual(self.feed("?all=1"), {"like", "checkin"})
+        self.assertEqual(self.listing("?tag=soup"), {"like", "checkin"})
+        self.assertEqual(self.client.get(self.posts["article"].get_absolute_url()).status_code, 200)
+        self.assertEqual(list(self.client.get("/").context["recent_posts"]), [])
+
+    def test_the_feed_combines_a_tag_with_any_mode(self):
+        self.posts["like"].tags.clear()
+        self.assertEqual(self.feed("?tag=soup"), {"article"})
+        self.assertEqual(self.feed("?tag=soup&all=1"), {"article", "checkin"})
+        self.assertEqual(self.feed("?tag=soup&kind=like,checkin"), {"checkin"})
+
+    def test_a_tag_listing_links_to_the_matching_feed(self):
+        context = self.client.get(reverse("posts"), {"tag": "soup"}).context
+        self.assertEqual(self.feed("?" + context["feed_filter_query"]), self.listing("?tag=soup"))
+
+    def test_every_mode_stops_at_50_items(self):
+        for n in range(60):
+            Post.objects.create(title=f"N{n}", kind=Post.NOTE, content="x", published_on=timezone.now())
+        for query in ("", "?all=1", "?kind=note"):
+            with self.subTest(query=query):
+                body = self.client.get(f"{reverse('posts_feed')}{query}").content
+                self.assertEqual(body.count(b"<item>"), 50)
+
+    def test_guids_are_the_absolute_post_urls(self):
+        self.assertContains(
+            self.client.get(reverse("posts_feed")), "<guid>http://testserver/blog/post/the-article/</guid>"
+        )
+
+    def feed_under_theme(self, extra_files=()):
+        """The feed of every kind while a theme with only ``extra_files`` is active."""
+        with tempfile.TemporaryDirectory() as root, override_settings(MEDIA_ROOT=root):
+            install_test_theme("bare", activate=True, extra_files=extra_files)
+            return self.client.get(reverse("posts_feed") + "?all=1")
+
+    def test_every_kind_renders_under_a_theme_without_a_feed_template(self):
+        Post.objects.all().delete()
+        for kind, _label in Post.KIND_CHOICES:
+            Post.objects.create(
+                title=f"The {kind}",
+                kind=kind,
+                content=f"Body of {kind}",
+                published_on=timezone.now(),
+                like_of="https://example.com/" if kind == Post.LIKE else "",
+                repost_of="https://example.com/" if kind == Post.REPOST else "",
+                in_reply_to="https://example.com/" if kind in (Post.REPLY, Post.RSVP) else "",
+                bookmark_of="https://example.com/" if kind == Post.BOOKMARK else "",
+            )
+        response = self.feed_under_theme()
+        self.assertEqual(response.status_code, 200)
+        for kind, _label in Post.KIND_CHOICES:
+            with self.subTest(kind=kind):
+                self.assertContains(response, f"Body of {kind}")
+
+    def test_a_theme_can_override_the_feed_template(self):
+        response = self.feed_under_theme([("templates/blog/feed_item.html", "Themed {{ post.title }}")])
+        self.assertContains(response, "Themed The article")
+
+    def test_a_feed_request_keeps_its_own_state(self):
+        from .feeds import render_to_string as real_render
+
+        def render_during_another_request(*args):
+            with patch("blog.feeds.render_to_string", real_render):
+                self.client.get(reverse("posts_feed"), headers={"host": "other.test"})
+            return real_render(*args)
+
+        with override_settings(ALLOWED_HOSTS=["*"]), patch(
+            "blog.feeds.render_to_string", side_effect=render_during_another_request
+        ):
+            response = self.client.get(reverse("posts_feed") + "?all=1")
+        self.assertNotContains(response, "other.test")
+
+    def test_filters_offer_release_and_digest_only_once_used(self):
+        def offered():
+            return {kind for kind, _label in self.client.get(reverse("posts")).context["post_kinds"]}
+
+        self.place(rsvp="hidden")
+        self.assertEqual(offered(), set(dict(Post.KIND_CHOICES)) - {"rsvp", "release", "digest"})
+        self.assertEqual(self.client.get(reverse("posts")).context["filter_query"], "kind=article,note,photo")
+        Post.objects.create(kind=Post.RELEASE, content="x", published_on=timezone.now())
+        self.assertIn("release", offered())
+        self.assertIn("release", self.listing())
+
+    def test_validate_and_merge(self):
+        for bad in (["note"], {"nope": "hidden"}, {"note": "top"}):
+            with self.subTest(bad), self.assertRaises(ValidationError):
+                SiteConfiguration(feed_placement=bad).clean()
+        self.assertEqual(placement.resolve({"note": "top", "x": "hidden"}), placement.DEFAULTS)
+        self.assertEqual(
+            placement.merge({"like": "hidden"}, {"note": "main_feed", "photo": "hidden"}),
+            {"like": "hidden", "photo": "hidden"},
+        )

@@ -59,7 +59,6 @@ These are the main files you will override or delete depending on your needs.
 - `templates/blog/interaction_forms.html`: Reply/repost/like forms.
 - `templates/blog/interaction_forms_panel.html`: Condensed interaction form panel.
 - `templates/blog/interaction-target.html`: Target context used by interaction templates.
-- `templates/blog/feed_item.html`: RSS item rendering.
 - `templates/400.html`, `templates/403.html`, `templates/404.html`, `templates/500.html`: Error pages.
 - `templates/indieauth/authorize.html`: IndieAuth authorization screen.
 - `templates/indieauth/error.html`: IndieAuth error screen.

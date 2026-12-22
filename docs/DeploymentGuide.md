@@ -218,6 +218,7 @@ Optional:
 - `AKISMET_API_KEY`
 - `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`
 - `STRAVA_CLIENT_ID`, `STRAVA_CLIENT_SECRET` — register an app at [strava.com/settings/api](https://www.strava.com/settings/api). The webhook (used for auto-posting) requires the site to be publicly reachable over HTTPS.
+- `GITHUB_WEBHOOK_SECRET`, `GITHUB_TOKEN`, `FORGEJO_WEBHOOK_SECRET`, `FORGEJO_URL`, `FORGEJO_TOKEN`, `VTODO_API_URL`, `VTODO_API_TOKEN` — see Collectors in the README.
 
 ---
 

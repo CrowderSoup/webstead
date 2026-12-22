@@ -16,6 +16,7 @@ urlpatterns = [
     path('microsub/websub/callback/<int:subscription_id>/', microsub_gone, name='microsub-websub-callback'),
     path("", include("mastodon_integration.urls")),
     path("", include("strava_integration.urls")),
+    path("", include("collectors.urls")),
 ]
 
 handler500 = "core.views.server_error"

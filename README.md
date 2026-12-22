@@ -96,6 +96,26 @@ The Micropub endpoint supports creating the following post types based on the Mi
 
 Webmentions are stored with their source and target URLs, along with an optional `wm-property` to mark likes, reposts, and replies. When you publish a post, outgoing Webmentions are automatically discovered and sent to any linked URLs (including `like-of`, `repost-of`, and `in-reply-to` targets).
 
+## Collectors
+
+Collectors copy activity from other services onto the site. All of them are optional and off until their environment variables are set (see `sample.env`). **Collectors** in the admin shows what is on and how the last runs went.
+
+### Commits and releases
+
+`POST /collect/forge` takes webhooks from GitHub (`GITHUB_WEBHOOK_SECRET`) and Forgejo (`FORGEJO_WEBHOOK_SECRET`). In the repo's or organization's webhook settings, use content type `application/json` and the same secret, and send pushes and releases. On GitHub also send "Repositories" events, so that a repo turning private is noticed at once.
+
+- Only public projects that name the repo collect anything. Events for other repos, and private ones, are dropped.
+- Commits on the default branch are stored. A published release becomes a post; a version tag without a release is only remembered.
+- Every morning at 7:00 in the site's `TIME_ZONE`, last week's commits are written up in one digest per project family.
+- If you change a collected post's title, text or project, later changes from the source are ignored. A post you delete doesn't come back.
+- Forgejo leaves commits out of larger pushes. Set `FORGEJO_URL` so they can be looked up. `GITHUB_TOKEN` and `FORGEJO_TOKEN` are optional for public repos.
+
+`manage.py backfill_forge` collects history: `--dry-run` counts first, `--project` and `--since` narrow it, and `--digests` also writes past digests. If a rate limit stops it, run the same command again to continue.
+
+### The bench
+
+With `VTODO_API_URL` and `VTODO_API_TOKEN` set, the titles and state of the bench project's vTodo tasks are copied every ten minutes. Titles become public with the project; nothing else about a task is stored. vTodo tokens have no scopes. This site only reads with it, but the safest token is one from an account that is just a viewer in the project's workspace.
+
 ## Admin UX roadmap
 
 The first admin UX foundation is complete on the `admin-ux-foundation` branch. It covers the publishing workflow and post composer, posts workspace, moderation inbox, pages, media library, site settings, navigation editor, and profile editor. This work should be reviewed and merged into `dev` before starting the next layer. The `main` branch deploys Azure's blog, while `dev` deploys the more experimental installation, so do not target `main` directly with bleeding-edge admin work.

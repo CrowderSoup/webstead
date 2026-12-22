@@ -1,0 +1,78 @@
+{% extends "site_admin/base.html" %}
+
+{% block title %}{% if project %}Edit project{% else %}New project{% endif %}{% endblock %}
+
+{% block head %}{{ form.media }}{% endblock %}
+
+{% block content %}
+  <div class="flex flex-col gap-6">
+    <section class="flex flex-wrap items-center justify-between gap-4">
+      <div>
+        <div class="text-xs font-semibold uppercase tracking-[0.24em] text-(--admin-muted)">Projects</div>
+        <div class="mt-2 flex flex-wrap items-center gap-3">
+          <h1 class="text-2xl font-semibold">{% if project %}{{ project.name }}{% else %}New project{% endif %}</h1>
+          {% if project %}{% include "site_admin/projects/_visibility.html" %}{% endif %}
+        </div>
+      </div>
+      <a href="{% url 'site_admin:project_list' %}" class="rounded-full border border-(--admin-border) px-4 py-2 text-sm font-semibold text-(--admin-ink) transition hover:bg-(--admin-bg)">Back to projects</a>
+    </section>
+
+    <form method="post" class="flex flex-col gap-6">
+      {% csrf_token %}
+      {% if form.errors %}
+        <div class="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          <p class="font-semibold">Nothing was saved. Please fix the errors below.</p>
+          {{ form.non_field_errors }}
+        </div>
+      {% endif %}
+
+      <section class="rounded-3xl border border-(--admin-border) bg-(--admin-surface) p-6 shadow-xs">
+        <h2 class="text-lg font-semibold">Visibility</h2>
+        <label for="{{ form.is_public.id_for_label }}" class="mt-3 flex items-center gap-2 text-sm font-semibold">{{ form.is_public }}<span>Public</span></label>
+        <p class="mt-1 text-xs text-(--admin-muted)">{{ form.is_public.help_text }}</p>
+        {% if form.needs_public_confirmation %}
+          <div class="mt-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700">
+            <p class="font-semibold">Make this project public?</p>
+            <p class="mt-1">Anyone will be able to see its name, description, links, bench notes, and commit messages, and that its posts belong to it.</p>
+            <label for="{{ form.confirm_public.id_for_label }}" class="mt-3 flex items-center gap-2 font-semibold">{{ form.confirm_public }}<span>{{ form.confirm_public.label }}</span></label>
+          </div>
+        {% else %}{{ form.is_public.errors }}{% endif %}
+      </section>
+
+      {% for title, fields in form.sections %}
+        <section class="rounded-3xl border border-(--admin-border) bg-(--admin-surface) p-6 shadow-xs">
+          <h2 class="text-lg font-semibold">{{ title }}</h2>
+          <div class="mt-4 grid gap-4 sm:grid-cols-2">
+            {% for field in fields %}
+              <div>
+                <label for="{{ field.id_for_label }}" class="text-xs font-semibold uppercase tracking-wide text-(--admin-muted)">{{ field.label }}</label>
+                {{ field }}
+                {% if field.help_text %}<p class="mt-1 text-xs text-(--admin-muted)">{{ field.help_text }}</p>{% endif %}
+                {{ field.errors }}
+              </div>
+            {% endfor %}
+          </div>
+          {% if forloop.first %}
+            <div class="mt-4">
+              <label for="{{ form.description.id_for_label }}" class="text-xs font-semibold uppercase tracking-wide text-(--admin-muted)">Description</label>
+              {{ form.description }}
+              {{ form.description.errors }}
+            </div>
+          {% endif %}
+        </section>
+      {% endfor %}
+
+      <div><button type="submit" class="rounded-xl bg-(--admin-accent) px-5 py-2 text-sm font-semibold text-white transition hover:bg-(--admin-accent-strong)">Save project</button></div>
+    </form>
+
+    {% if project %}
+      <details class="rounded-2xl border border-rose-200 bg-(--admin-surface) p-4">
+        <summary class="cursor-pointer text-sm font-semibold text-rose-700">Danger zone</summary>
+        <div class="mt-4 flex flex-wrap items-center justify-between gap-3">
+          <p class="text-sm text-(--admin-muted)">Deletes the project and its collected commits. Its posts stay, without a project. This cannot be undone.</p>
+          <form method="post" action="{% url 'site_admin:project_delete' slug=project.slug %}" onsubmit="return confirm('Permanently delete this project?');">{% csrf_token %}<button type="submit" class="rounded-xl border border-rose-300 px-4 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50">Delete permanently</button></form>
+        </div>
+      </details>
+    {% endif %}
+  </div>
+{% endblock %}
