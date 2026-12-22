@@ -427,7 +427,7 @@ The page template lives at `core/page.html` and receives:
 
 ## Pages Your Theme Switches On
 
-These pages exist only while the active theme has a template for them. There is no built-in version: without the template, the address is a 404.
+These pages exist only while the active theme has a template for them. There is no built-in version: without the template, the address is a 404 (`/stream/` redirects to the posts listing instead).
 
 | Template | Address | What changes |
 | --- | --- | --- |

@@ -45,7 +45,7 @@ This is the directory structure and base set of files for a theme:
           └── indieauth_login.html
 ```
 
-No single template is required: a page that a theme leaves out comes from the site's plain templates, then from the built-in theme. The templates that switch a page on are the exception: without one, its address is a 404. `static/` and `templates/` must each have at least one file, and nothing else may sit next to them except `theme.json`. Subdirectories are optional but recommended based on the features the theme supports.
+No single template is required: a page that a theme leaves out comes from the site's plain templates, then from the built-in theme. The templates that switch a page on are the exception: without one, its address is a 404, or for `/stream/` a redirect to the posts listing. `static/` and `templates/` must each have at least one file, and nothing else may sit next to them except `theme.json`. Subdirectories are optional but recommended based on the features the theme supports.
 
 Per-kind post templates (`article.html`, `note.html`, etc.) are optional. The dispatcher in `blog/post.html` typically uses `{% include %}` to compose them; themes are free to structure this however they like.
 
