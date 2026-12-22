@@ -41,3 +41,17 @@ class CollectorState(models.Model):
         state.last_success_at = timezone.now()
         state.last_error = ""
         state.save(update_fields=["cursor", "last_success_at", "last_error"])
+
+
+class HiddenRepo(models.Model):
+    """A public project whose repo has turned private on the forge.
+
+    Nothing more is collected for it until the repo is public again. What the
+    site already shows stays up until the owner decides.
+    """
+
+    project = models.OneToOneField("projects.Project", on_delete=models.CASCADE, related_name="hidden_repo")
+    noticed_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.project} (repo is private)"

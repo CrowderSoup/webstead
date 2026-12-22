@@ -57,6 +57,14 @@ TURNSTILE_SECRET_KEY = env("TURNSTILE_SECRET_KEY", default="")
 STRAVA_CLIENT_ID = env("STRAVA_CLIENT_ID", default="")
 STRAVA_CLIENT_SECRET = env("STRAVA_CLIENT_SECRET", default="")
 
+# Forge collector (collectors/forge). Each webhook secret turns that forge's
+# webhooks on. The tokens are optional: public repos can be read without one.
+GITHUB_WEBHOOK_SECRET = env("GITHUB_WEBHOOK_SECRET", default="")
+GITHUB_TOKEN = env("GITHUB_TOKEN", default="")
+FORGEJO_WEBHOOK_SECRET = env("FORGEJO_WEBHOOK_SECRET", default="")
+FORGEJO_URL = env("FORGEJO_URL", default="").rstrip("/")
+FORGEJO_TOKEN = env("FORGEJO_TOKEN", default="")
+
 # MCP server at /mcp (see mcp_server). Off unless enabled per site.
 MCP_ENABLED = env.bool("MCP_ENABLED", default=False)
 MCP_RATE_LIMIT = env.int("MCP_RATE_LIMIT", default=60)  # tool calls per minute per token
