@@ -10,7 +10,9 @@ from pathlib import Path
 from typing import Optional
 from unittest import mock
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.contrib.sessions.models import Session
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.core.management.base import CommandError
@@ -37,6 +39,7 @@ from .models import (
 )
 from .apps import CoreConfig, _reset_startup_state
 from .theme_sync import reconcile_installed_themes
+from .tasks import purge_expired_sessions
 from .themes import (
     ThemeUploadError,
     get_theme,
@@ -337,6 +340,61 @@ class HomeFeedMigrationTests(TransactionTestCase):
                 config = NewConfig.objects.get(pk=pk)
                 self.assertEqual((config.home_feed_mode, config.home_feed_redirect), (mode, redirect))
                 self.assertEqual(config.theme_settings, theme_settings)
+
+
+class PurgeExpiredSessionsTests(TestCase):
+    def _sessions(self, prefix, count, age):
+        # Higher numbers expired longer ago.
+        now = timezone.now()
+        Session.objects.bulk_create(
+            Session(
+                session_key=f"{prefix}{number}",
+                session_data="",
+                expire_date=now - age - timedelta(minutes=number),
+            )
+            for number in range(count)
+        )
+
+    def _keys(self):
+        return set(Session.objects.values_list("session_key", flat=True))
+
+    def test_deletes_every_expired_session_across_batches(self):
+        self._sessions("old", 7, timedelta(days=1))
+        self._sessions("live", 2, -timedelta(days=1))
+
+        with mock.patch("core.tasks.SESSION_PURGE_BATCH_SIZE", 3):
+            # Batches of 3, 3 and 1, one DELETE each.
+            with self.assertNumQueries(3):
+                deleted = purge_expired_sessions()
+
+        self.assertEqual(deleted, 7)
+        self.assertEqual(self._keys(), {"live0", "live1"})
+
+    def test_stops_when_the_time_budget_runs_out(self):
+        self._sessions("old", 7, timedelta(days=1))
+
+        with (
+            mock.patch("core.tasks.SESSION_PURGE_BATCH_SIZE", 3),
+            mock.patch("core.tasks.SESSION_PURGE_MAX_SECONDS", 60),
+            mock.patch("core.tasks.time.monotonic", side_effect=[0, 1, 61]),
+        ):
+            deleted = purge_expired_sessions()
+
+        self.assertEqual(deleted, 3)
+        # The oldest go first, so the next run carries on from here.
+        self.assertEqual(self._keys(), {"old0", "old1", "old2", "old3"})
+
+    def test_nothing_expired(self):
+        self._sessions("live", 1, -timedelta(days=1))
+
+        self.assertEqual(purge_expired_sessions(), 0)
+        self.assertEqual(self._keys(), {"live0"})
+
+    def test_beat_runs_it_daily(self):
+        scheduled = settings.CELERY_BEAT_SCHEDULE["purge-expired-sessions"]
+
+        self.assertEqual(scheduled["task"], purge_expired_sessions.name)
+        self.assertEqual(scheduled["schedule"], 86400)
 
 
 class ServerErrorHandlerTests(TestCase):
