@@ -12,8 +12,7 @@ _DOCS = Path(__file__).resolve().parents[1] / "docs"
 AGENT_GUIDE = """# Working on a Webstead site
 
 Webstead is an IndieWeb CMS. Posts are published on the owner's own site and
-can be syndicated (Mastodon, Bridgy) and send webmentions to the pages they
-reply to, like, repost, or bookmark.
+send webmentions to the pages they reply to, like, repost, or bookmark.
 
 ## Post kinds
 - note: short text, no title. article: titled, Markdown body. photo: images
@@ -26,8 +25,7 @@ reply to, like, repost, or bookmark.
 ## Statuses
 - draft: not public. Only the owner and holders of its preview_url see it.
 - scheduled: public at its time, and sends nothing until then.
-- published: live. Going live sends webmentions and, per the site's settings,
-  Mastodon and Bridgy, once.
+- published: live. Going live sends webmentions.
 - deleted: soft-deleted; undelete_post restores it.
 
 ## Scopes

@@ -112,33 +112,10 @@ class MastodonAccount(models.Model):
         return cls.objects.filter(is_active=True).select_related("app").first()
 
 
-class MastodonSyndicationDefault(models.Model):
-    """
-    Per-post-kind default: should new posts of this kind be published to
-    Mastodon?  Individual posts can override this via Post.mastodon_syndicate.
-    """
-
-    post_kind = models.CharField(
-        max_length=16,
-        choices=Post.KIND_CHOICES,
-        unique=True,
-    )
-    publish = models.BooleanField(
-        default=False,
-        help_text="Publish posts of this kind to Mastodon by default.",
-    )
-
-    def __str__(self):
-        return f"{self.post_kind}: {'publish' if self.publish else 'skip'}"
-
-    class Meta:
-        verbose_name = "Mastodon Syndication Default"
-        ordering = ["post_kind"]
-
-
 class MastodonPost(models.Model):
     """
-    Links a Webstead Post to the Mastodon status that was created for it.
+    Links a Webstead Post to the Mastodon status that was created for it, back
+    when Webstead published to Mastodon. No new rows are written.
     Used for backfeed matching (looking up which toot corresponds to a post
     when a favourite or boost notification arrives).
     """

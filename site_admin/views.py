@@ -44,7 +44,7 @@ from analytics.reports import InvalidDateRange, daily_counts, date_range
 from files.models import Attachment, File
 from files.gpx import GpxAnonymizeError, GpxAnonymizeOptions, anonymize_gpx
 from mcp_server.models import McpRequestLog
-from mastodon_integration.models import MastodonAccount, MastodonSyndicationDefault
+from mastodon_integration.models import MastodonAccount
 from mastodon_integration.tasks import poll_mastodon_timeline, poll_mastodon_notifications
 from strava_integration.models import StravaAccount, StravaActivity
 from strava_integration.tasks import import_activity_task
@@ -57,7 +57,6 @@ from core.models import (
     Menu,
     MenuItem,
     Page,
-    PluginInstall,
     Redirect,
     RequestErrorLog,
     SiteConfiguration,
@@ -106,7 +105,6 @@ from .forms import (
     MenuItemForm,
     PageFilterForm,
     PageForm,
-    PluginGitInstallForm,
     PostFilterForm,
     PostForm,
     RedirectForm,
@@ -2942,7 +2940,6 @@ def post_edit(request, slug=None):
     if slug:
         post = get_object_or_404(Post, slug=slug)
     is_new = post is None
-    was_published = post.is_published() if post else False
 
     if request.method == "POST":
         form = PostForm(request.POST, instance=post)
@@ -3114,13 +3111,11 @@ def post_edit(request, slug=None):
                 elif selected_kind == Post.EVENT:
                     content_value = saved_post.title or "Event"
             saved_post.content = content_value
-            include_bridgy = bool(saved_post.published_on) and (is_new or not was_published)
 
             with content_service.saving(
                 _admin_actor(request),
                 saved_post,
                 summary=_admin_save_summary(is_new, publishing_action),
-                include_bridgy=include_bridgy,
             ):
                 saved_post.save()
                 form.save_tags(saved_post)
@@ -4090,7 +4085,6 @@ def _build_post_form_context(
         "gpx_trim_distance": gpx_defaults["gpx_trim_distance"],
         "gpx_blur_enabled": gpx_defaults["gpx_blur_enabled"],
         "gpx_remove_timestamps": gpx_defaults["gpx_remove_timestamps"],
-        "mastodon_connected": MastodonAccount.get_active() is not None,
         "post_list_url": post_list_url,
         "preview_url": (
             request.build_absolute_uri(preview_path(post))
@@ -4200,118 +4194,6 @@ def nearby_checkin_places(request):
 
     places.sort(key=lambda p: p["distance_km"])
     return JsonResponse({"places": places[:10]})
-
-
-# ---------------------------------------------------------------------------
-# Plugin management views
-# ---------------------------------------------------------------------------
-
-
-@require_http_methods(["GET"])
-def plugin_list(request):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    from core.plugin_loader import discover_plugins
-    from core.plugins import registry
-
-    db_installs = {inst.name: inst for inst in PluginInstall.objects.all()}
-    fs_plugins = {p.name: p for p in discover_plugins()}
-
-    plugins = []
-    for name, install in db_installs.items():
-        fs = fs_plugins.get(name)
-        manage_url = None
-        plugin_instance = registry.get_plugin(name)
-        if plugin_instance:
-            nav_items = plugin_instance.get_admin_nav_items()
-            if nav_items:
-                try:
-                    manage_url = reverse(nav_items[0]["url_name"])
-                except Exception:
-                    pass
-        plugins.append({"install": install, "definition": fs, "manage_url": manage_url})
-
-    return render(request, "site_admin/plugins/index.html", {"plugins": plugins})
-
-
-@require_http_methods(["GET", "POST"])
-def plugin_install(request):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    form = PluginGitInstallForm(request.POST or None)
-    if request.method == "POST" and form.is_valid():
-        from core.plugin_loader import PluginInstallError, install_plugin_from_git
-
-        try:
-            plugin = install_plugin_from_git(
-                form.cleaned_data["git_url"],
-                form.cleaned_data["slug"],
-                ref=form.cleaned_data.get("ref", ""),
-            )
-            messages.success(
-                request,
-                f"Plugin '{plugin.label}' installed. The server is restarting to load it.",
-            )
-            return redirect("site_admin:plugin_list")
-        except PluginInstallError as exc:
-            messages.error(request, str(exc))
-        except Exception as exc:
-            logger.exception("Unexpected error installing plugin")
-            messages.error(request, f"Unexpected error: {exc}")
-
-    return render(request, "site_admin/plugins/install.html", {"form": form})
-
-
-@require_POST
-def plugin_update(request, slug):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    from core.plugin_loader import PluginInstallError, update_plugin_from_git
-
-    install = get_object_or_404(PluginInstall, name=slug)
-    try:
-        update_plugin_from_git(install)
-        messages.success(request, f"Plugin '{install.label or install.name}' updated successfully.")
-    except PluginInstallError as exc:
-        messages.error(request, str(exc))
-    except Exception as exc:
-        logger.exception("Unexpected error updating plugin %s", slug)
-        messages.error(request, f"Unexpected error: {exc}")
-
-    return redirect("site_admin:plugin_list")
-
-
-@require_POST
-def plugin_remove(request, slug):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    from core.plugin_loader import remove_plugin
-
-    try:
-        remove_plugin(slug)
-        messages.success(request, f"Plugin '{slug}' removed. Restart required for changes to take effect.")
-    except Exception as exc:
-        logger.exception("Unexpected error removing plugin %s", slug)
-        messages.error(request, f"Unexpected error: {exc}")
-
-    return redirect("site_admin:plugin_list")
-
-
-@require_GET
-def plugin_restart_status(request):
-    """Lightweight health check endpoint polled during server restart."""
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-    return JsonResponse({"status": "ok"})
 
 
 # ---------------------------------------------------------------------------
@@ -4787,8 +4669,8 @@ def microsub_import_opml(request):
 @require_http_methods(["GET", "POST"])
 def mastodon_settings(request):
     """
-    Mastodon settings page. Shows connection status, per-kind syndication
-    defaults, and channel selectors for timeline and notifications.
+    Mastodon settings page. Shows connection status and channel selectors
+    for timeline and notifications.
     """
     guard = _staff_guard(request)
     if guard:
@@ -4797,16 +4679,12 @@ def mastodon_settings(request):
     from microsub.models import Channel
 
     account = MastodonAccount.get_active()
-    defaults = {d.post_kind: d for d in MastodonSyndicationDefault.objects.all()}
     channels = Channel.objects.order_by("order", "name")
 
     if request.method == "POST":
         action = request.POST.get("action")
 
-        if action == "save_defaults":
-            for kind, obj in defaults.items():
-                obj.publish = request.POST.get(f"publish_{kind}") == "on"
-                obj.save(update_fields=["publish"])
+        if action == "save_channels":
             if account:
                 tl_channel_id = request.POST.get("timeline_channel") or None
                 notif_channel_id = request.POST.get("notifications_channel") or None
@@ -4835,9 +4713,7 @@ def mastodon_settings(request):
         "site_admin/mastodon/settings.html",
         {
             "account": account,
-            "defaults": defaults,
             "channels": channels,
-            "post_kind_choices": Post.KIND_CHOICES,
             "timeline_reply_filter_choices": MastodonAccount.TIMELINE_REPLY_FILTER_CHOICES,
         },
     )

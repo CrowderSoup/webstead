@@ -1,15 +1,15 @@
 from datetime import timedelta
 from unittest.mock import MagicMock, patch
 
+from django.contrib.auth import get_user_model
 from django.test import TestCase
+from django.urls import reverse
 from django.utils import timezone
 
-from blog.models import Post
-from core.models import SiteConfiguration
 from mastodon_integration.client import status_to_jf2
 from mastodon_integration.models import MastodonAccount, MastodonApp
 from mastodon_integration.subscriptions import ensure_managed_subscription, sync_managed_subscriptions
-from mastodon_integration.tasks import _build_canonical_url, poll_mastodon_notifications, poll_mastodon_timeline
+from mastodon_integration.tasks import poll_mastodon_notifications, poll_mastodon_timeline
 from microsub.models import Channel, Entry
 from microsub.views import _entry_json
 
@@ -376,13 +376,37 @@ class ManagedSubscriptionTests(TestCase):
         self.assertEqual(synced.channel, new_channel)
 
 
-class CanonicalUrlTests(TestCase):
-    def test_uses_site_configuration_site_url(self):
-        config = SiteConfiguration.get_solo()
-        config.site_url = "https://example.com"
-        config.save(update_fields=["site_url"])
-        post = Post.objects.create(title="Hello", slug="hello", kind=Post.NOTE, content="Hi")
+class MastodonSettingsViewTests(TestCase):
+    def setUp(self):
+        self.client.force_login(
+            get_user_model().objects.create_user(username="staff", password="pw", is_staff=True)
+        )
+        self.channel = Channel.objects.create(uid="mastodon", name="Mastodon")
+        app = MastodonApp.objects.create(
+            instance_url="https://social.example",
+            client_id="client-id",
+            client_secret="client-secret",
+        )
+        self.account = MastodonAccount.objects.create(
+            app=app,
+            access_token="access-token",
+            account_id="10",
+            username="alice@social.example",
+        )
 
-        canonical = _build_canonical_url(post)
+    def test_page_offers_channels_but_no_publishing(self):
+        response = self.client.get(reverse("site_admin:mastodon_settings"))
 
-        self.assertEqual(canonical, "https://example.com/blog/post/hello/")
+        self.assertContains(response, "alice@social.example")
+        self.assertContains(response, 'name="timeline_channel"')
+        self.assertNotContains(response, 'name="publish_note"')
+
+    def test_saves_channels(self):
+        response = self.client.post(
+            reverse("site_admin:mastodon_settings"),
+            {"action": "save_channels", "timeline_channel": self.channel.pk},
+        )
+
+        self.assertRedirects(response, reverse("site_admin:mastodon_settings"))
+        self.account.refresh_from_db()
+        self.assertEqual(self.account.timeline_channel, self.channel)

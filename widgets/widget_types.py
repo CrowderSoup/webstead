@@ -1,13 +1,22 @@
 from __future__ import annotations
 
 import logging
+from abc import ABC, abstractmethod
 
 import markdown
 from django.template.loader import render_to_string
 
-from core.plugins import BaseWidget
-
 logger = logging.getLogger(__name__)
+
+
+class BaseWidget(ABC):
+    slug: str = ""
+    label: str = ""
+    config_schema: dict = {}
+    template_name: str = ""
+
+    @abstractmethod
+    def render(self, config: dict, request=None) -> str: ...
 
 
 class TextWidget(BaseWidget):
@@ -97,3 +106,17 @@ class ProfileWidget(BaseWidget):
             {"hcard": hcard, "show_photo": show_photo, "note_html": note_html},
             request=request,
         )
+
+
+WIDGET_TYPES: list[type[BaseWidget]] = [TextWidget, RecentPostsWidget, ProfileWidget]
+
+
+def get_widget_type(slug: str) -> type[BaseWidget] | None:
+    for cls in WIDGET_TYPES:
+        if cls.slug == slug:
+            return cls
+    return None
+
+
+def widget_choices() -> list[tuple[str, str]]:
+    return [(cls.slug, cls.label) for cls in WIDGET_TYPES]

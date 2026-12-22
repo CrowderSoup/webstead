@@ -937,11 +937,9 @@ class SiteAdminPostTests(TestCase):
             callback()
             queue_mock.assert_called_once()
 
-            args, kwargs = queue_mock.call_args
+            args = queue_mock.call_args.args
             self.assertIsInstance(args[0], Post)
             self.assertTrue(args[1].endswith(args[0].get_absolute_url()))
-            self.assertTrue(kwargs.get("include_bridgy"))
-            self.assertIn("settings_obj", kwargs)
 
     def test_post_form_renders_single_in_reply_to_field(self):
         self.client.force_login(self.staff)
@@ -1277,7 +1275,6 @@ class SiteAdminProfileEditTests(TestCase):
         self.assertContains(response, "Identity")
         self.assertContains(response, "Homepage and appearance")
         self.assertContains(response, "Publishing defaults")
-        self.assertContains(response, "Syndication")
         self.assertContains(response, "Crawler and developer controls")
         self.assertContains(response, "Unsaved changes")
         self.assertContains(
@@ -1307,7 +1304,6 @@ class SiteAdminProfileEditTests(TestCase):
                 "comments_enabled": "on",
                 "developer_tools_enabled": "on",
                 "microsub_unfollow_removes_entries": "on",
-                "bridgy_publish_bluesky": "on",
                 "robots_txt": "User-agent: *\nDisallow: /private/",
             },
         )

@@ -33,9 +33,6 @@ _SETTING_FIELDS = (
     "comments_enabled",
     "activity_units",
     "default_feed_kinds",
-    "bridgy_publish_bluesky",
-    "bridgy_publish_flickr",
-    "bridgy_publish_github",
     "robots_txt",
     "home_page",
     "home_feed_mode",
@@ -114,9 +111,6 @@ def _settings_snapshot(config):
         "comments_enabled": config.comments_enabled,
         "activity_units": config.activity_units,
         "default_feed_kinds": config.default_feed_kinds,
-        "bridgy_publish_bluesky": config.bridgy_publish_bluesky,
-        "bridgy_publish_flickr": config.bridgy_publish_flickr,
-        "bridgy_publish_github": config.bridgy_publish_github,
         "robots_txt": config.robots_txt,
         "home_page": config.home_page.slug if config.home_page_id else None,
         "home_feed_mode": config.home_feed_mode,
@@ -143,7 +137,6 @@ def _theme_payload():
 
 def _integrations(config):
     from django.conf import settings
-    from core.plugins import registry
     from mastodon_integration.models import MastodonAccount
     from strava_integration.models import StravaAccount
 
@@ -159,7 +152,6 @@ def _integrations(config):
             "auto_post": bool(strava and strava.auto_post_enabled),
         },
         "akismet": bool(settings.AKISMET_API_KEY),
-        "plugins": sorted(plugin.name for plugin in registry.all_plugins()),
         "comments_enabled": config.comments_enabled,
     }
 
@@ -177,8 +169,6 @@ def _integrations(config):
 )
 def get_site(ctx, arguments):
     from django.conf import settings
-    from mastodon_integration.models import MastodonAccount
-    from micropub.webmention import _bridgy_publish_targets
 
     from .content import CREATABLE_KINDS, STATUSES
 
@@ -200,10 +190,6 @@ def get_site(ctx, arguments):
         "post_kinds": CREATABLE_KINDS,
         "statuses": STATUSES,
         "scopes": sorted(ctx.scopes),
-        "syndication": {
-            "mastodon_connected": MastodonAccount.get_active() is not None,
-            "bridgy": _bridgy_publish_targets(config),
-        },
         "integrations": _integrations(config),
         "rules": [
             "create_post makes a draft unless you pass status=published (needs the create scope).",
@@ -850,8 +836,7 @@ def _theme_changes(config, incoming):
         "home_feed_mode (home puts the full posts feed on the homepage; blog keeps it at "
         "/blog/), home_feed_redirect (send /blog/ to the homepage in home mode), main_menu "
         "and footer_menu (a menu title, or null), comments_enabled, activity_units "
-        "(imperial or metric), default_feed_kinds (kind names), bridgy_publish_bluesky, "
-        "bridgy_publish_flickr, bridgy_publish_github, microsub_unfollow_removes_entries, "
+        "(imperial or metric), default_feed_kinds (kind names), microsub_unfollow_removes_entries, "
         "robots_txt, and theme_settings. theme_settings is a partial object validated "
         "against the active theme's schema from get_site. This cannot change the active "
         "theme, the favicon, or the site author."
@@ -871,9 +856,6 @@ def _theme_changes(config, incoming):
                         "type": ["string", "array"],
                         "items": {"type": "string"},
                     },
-                    "bridgy_publish_bluesky": {"type": "boolean"},
-                    "bridgy_publish_flickr": {"type": "boolean"},
-                    "bridgy_publish_github": {"type": "boolean"},
                     "robots_txt": {"type": "string"},
                     "home_page": {"type": ["string", "null"]},
                     "home_feed_mode": {"type": "string", "enum": ["blog", "home"]},

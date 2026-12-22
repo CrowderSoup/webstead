@@ -1393,3 +1393,18 @@ class OutboundURLGuardTests(TestCase):
         self.assertFalse(retry)
         self.assertIn("public", error)
         mocked_open.assert_not_called()
+
+
+class CanonicalUrlTests(TestCase):
+    def test_uses_site_configuration_site_url(self):
+        from blog.models import Post
+        from core.canonical import build_canonical_url
+
+        config = SiteConfiguration.get_solo()
+        config.site_url = "https://example.com"
+        config.save(update_fields=["site_url"])
+        post = Post.objects.create(title="Hello", slug="hello", kind=Post.NOTE, content="Hi")
+
+        canonical = build_canonical_url(post)
+
+        self.assertEqual(canonical, "https://example.com/blog/post/hello/")

@@ -80,7 +80,6 @@ _NAV_SECTIONS = {
         "menu_list", "menu_create", "menu_edit", "menu_item_delete", "menu_delete",
     },
     "advanced": {
-        "plugin_list", "plugin_install", "plugin_restart_status", "plugin_update", "plugin_remove",
         "widget_list", "widget_add", "widget_reorder", "widget_edit", "widget_delete",
         "indieauth_settings", "indieauth_client_create", "indieauth_client_detail", "indieauth_client_edit",
         "microsub_channel_list", "microsub_channel_create", "microsub_channel_reorder",
@@ -93,9 +92,8 @@ _NAV_SECTIONS = {
         "micropub_error_list", "micropub_error_detail",
         "indieauth_error_list", "indieauth_error_detail",
     },
-    "plugins": {
-        "plugin_list", "plugin_install", "plugin_restart_status", "plugin_update",
-        "plugin_remove", "widget_list", "widget_add", "widget_reorder",
+    "integrations": {
+        "widget_list", "widget_add", "widget_reorder",
         "widget_edit", "widget_delete", "microsub_channel_list",
         "microsub_channel_create", "microsub_channel_reorder",
         "microsub_channel_detail", "microsub_channel_edit",
