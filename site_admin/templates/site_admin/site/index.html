@@ -1,0 +1,54 @@
+{% extends "site_admin/base.html" %}
+{% block title %}Site{% endblock %}
+{% block content %}
+<header class="wb-head"><h1>Site</h1><p>Who you are, how it looks, and what shows where. Everything is on this one page.</p></header>
+<div class="wb-set">
+<nav class="wb-setnav wb-swipe" aria-label="On this page"><a href="#you">You</a><a href="#basics">Basics</a><a href="#menus">Menus</a><a href="#feeds">What shows where</a><a href="#theme">Theme</a><a href="#comments">Comments</a><a href="#redirects">Redirects</a><a href="#advanced">Advanced</a></nav>
+<div class="wb-stack">
+  {% if has_errors %}<div class="wb-problems" role="alert"><b>Nothing was saved yet.</b> Fix what's marked below.{{ site.non_field_errors }}{{ you.non_field_errors }}</div>{% endif %}
+  <section class="wb-card" id="you"><h2>You</h2>
+    <div class="wb-fields wb-detail-body">{% include "site_admin/_field.html" with field=you.name %}{% include "site_admin/_field.html" with field=you.locality %}{% include "site_admin/_field.html" with field=you.note wide=True %}</div>
+    <details{% if you.errors or urls.total_error_count or emails.total_error_count %} open{% endif %}><summary class="wb-link">Photo, links and contact details</summary>
+      <p class="wb-muted wb-small wb-note">Your profile card. All of it is public, and other sites read it when you sign in or link to them.</p>
+      <p class="wb-label wb-note">Photos</p>
+      <div class="wb-bar">{% for photo in photos %}<div class="wb-portrait"><img src="{{ photo.url }}" alt="Photo {{ forloop.counter }} of you"><label class="wb-check"><input type="radio" name="photo_main" value="{{ photo.pk }}" form="{{ FORM_ID }}"{% if forloop.first %} checked{% endif %}> Main</label><label class="wb-check"><input type="checkbox" name="photo_remove" value="{{ photo.pk }}" form="{{ FORM_ID }}"> Remove</label></div>{% endfor %}
+        <label class="wb-field"><span>Add photos</span><input type="file" name="photos" accept="image/*" multiple form="{{ FORM_ID }}"></label></div>
+      <p class="wb-label wb-note">Links</p>
+      <div data-rows="urls">{% for row in urls %}{% include "site_admin/site/_card_row.html" %}{% endfor %}</div>
+      <p class="wb-label wb-note">Email</p>
+      <div data-rows="emails">{% for row in emails %}{% include "site_admin/site/_card_row.html" %}{% endfor %}</div>
+      <div class="wb-fields wb-note">{% for field in you %}{% if field.name != "name" and field.name != "locality" and field.name != "note" %}{% include "site_admin/_field.html" %}{% endif %}{% endfor %}</div>
+    </details>
+  </section>
+  <section class="wb-card" id="basics"><h2>Basics</h2><div class="wb-fields wb-detail-body">{% include "site_admin/_field.html" with field=site.title %}{% include "site_admin/_field.html" with field=site.tagline %}{% include "site_admin/_field.html" with field=site.site_url %}{% include "site_admin/_field.html" with field=site.activity_units %}{% include "site_admin/_field.html" with field=site.favicon %}{% include "site_admin/_field.html" with field=site.site_author %}</div></section>
+  <section class="wb-card" id="menus"><div class="wb-top"><h2>Menus</h2><span class="wb-mono">saved as you go</span></div>
+    <div class="wb-halves">{% for place in menus %}<div><p class="wb-label">{{ place.label }}</p>
+      <div{% if place.menu %} data-sort="{% url 'site_admin:menu_order' menu_id=place.menu.pk %}"{% endif %}>{% for item in place.items %}<div class="wb-row wb-menu-row" data-sort-id="{{ item.pk }}"><button type="button" class="wb-handle" data-handle aria-label="Move {{ item.text }}. Use the arrow keys.">⠿</button>
+        <details class="wb-grow"><summary><b>{{ item.text }}</b> <span class="wb-mono">{{ item.url }}</span></summary><form method="post" action="{% url 'site_admin:menu_item_edit' item_id=item.pk %}" class="wb-stack wb-note" data-quick data-refresh="#menus">{% csrf_token %}<input name="text" value="{{ item.text }}" aria-label="Name" required><input name="url" value="{{ item.url }}" aria-label="Address" list="destinations" required><div class="wb-bar"><button class="wb-btn wb-sm">Save</button><button class="wb-link" form="remove-{{ item.pk }}">Remove</button></div></form><form id="remove-{{ item.pk }}" method="post" action="{% url 'site_admin:menu_item_remove' item_id=item.pk %}" data-quick data-refresh="#menus">{% csrf_token %}</form></details></div>
+      {% empty %}<p class="wb-muted wb-small wb-note">Nothing here yet.</p>{% endfor %}</div>
+      <details class="wb-note"><summary class="wb-link">Add a link</summary><form method="post" action="{% url 'site_admin:menu_add' place=place.key %}" class="wb-stack wb-note" data-quick data-refresh="#menus">{% csrf_token %}<input name="url" placeholder="Pick a page, or paste a link" aria-label="Address" list="destinations" data-names="text" required><input name="text" placeholder="What to call it" aria-label="Name" required><div><button class="wb-btn wb-sm">Add</button></div></form></details>
+    </div>{% endfor %}</div>
+    {% if other_menus %}<details class="wb-note"><summary class="wb-link">Menus that aren't on your site</summary>{% for menu in other_menus %}<form class="wb-row" method="post" action="{% url 'site_admin:menu_use' menu_id=menu.pk %}" data-quick data-refresh="#menus">{% csrf_token %}<h3 class="wb-grow">{{ menu.title }}</h3><button class="wb-link" name="action" value="main_menu">Use at the top</button><button class="wb-link" name="action" value="footer_menu">Use in the footer</button><button class="wb-link" name="action" value="delete" onclick="return confirm('Delete this menu? It can\'t be brought back.')">Delete</button></form>{% endfor %}</details>{% endif %}
+  </section>
+  <section class="wb-card" id="feeds"><h2>What shows where</h2><p class="wb-muted wb-small wb-detail-body">The main feed is your homepage, stream and RSS. “Stream only” shows when someone asks for everything. Hidden posts still have their own address.</p>
+    <div class="wb-scroll"><table class="wb-table wb-radios"><thead><tr><th>Kind</th><th>Main feed</th><th>Stream only</th><th>Hidden</th></tr></thead><tbody>{% for field in site.placement_fields %}<tr><td><b>{{ field.label }}</b></td>{% for option in field %}<td><label><span class="wb-sr">{{ field.label }}: {{ option.choice_label }}</span>{{ option.tag }}</label></td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
+    <details class="wb-note"{% if site.home_page.errors or site.home_feed_mode.errors %} open{% endif %}><summary class="wb-link">The homepage</summary><div class="wb-fields wb-note">{% include "site_admin/_field.html" with field=site.home_page %}{% include "site_admin/_field.html" with field=site.home_feed_mode %}<label class="wb-check wb-wide">{{ site.home_feed_redirect }} <span>{{ site.home_feed_redirect.label }}, when all your posts are there</span></label></div></details>
+  </section>
+  <section class="wb-card" id="theme"><div class="wb-top"><h2>Theme</h2><a class="wb-link" href="{% url 'site_admin:theme_settings' %}">All themes, or upload one →</a></div>
+    {% if theme %}{% include "site_admin/site/_theme.html" with row=theme active_slug=theme.theme.slug %}{% else %}<p class="wb-muted">The built-in theme.</p>{% endif %}
+    <p class="wb-muted wb-small wb-note">To change it, ask Claude or upload a zip. Changes wait as a draft until you publish.</p>
+  </section>
+  <section class="wb-card" id="comments"><h2>Comments</h2>
+    <label class="wb-row"><span class="wb-grow"><b>Let people comment</b><span class="wb-muted wb-small wb-block">You approve each one first.</span></span>{{ site.comments_enabled }}</label>
+    <label class="wb-row"><span class="wb-grow"><b>Show replies from Mastodon and Bluesky</b><span class="wb-muted wb-small wb-block">Only when the spam check is sure. The rest wait in your inbox. Turned off, they all wait.</span></span>{{ site.show_social_replies }}</label>
+  </section>
+  <section class="wb-card" id="redirects"><div class="wb-top"><h2>Redirects</h2><a class="wb-link" href="{% url 'site_admin:redirect_list' %}">All, or add one →</a></div>
+    {% if missing %}<p class="wb-muted wb-small">Pages people asked for and didn't find, most wanted first.</p>{% include "site_admin/site/_missing.html" %}{% else %}<p class="wb-muted wb-small">Nobody asked for a page that isn't there this month.</p>{% endif %}
+  </section>
+  <section class="wb-card" id="advanced"><h2>Advanced</h2><details{% if site.robots_txt.errors or site.analytics_retention_days.errors %} open{% endif %}><summary class="wb-link">How long to keep visits, robots.txt, and parts of this admin</summary><div class="wb-stack wb-note">{% include "site_admin/_field.html" with field=site.analytics_retention_days %}{% include "site_admin/_field.html" with field=site.robots_txt %}<p><a class="wb-link" href="{% url 'site_admin:section_list' %}">Turn Projects or Goals on or off →</a></p></div></details></section>
+  <form id="{{ FORM_ID }}" method="post" enctype="multipart/form-data" data-dirty>{% csrf_token %}{{ urls.management_form }}{{ emails.management_form }}
+    <div class="wb-savebar" data-dirty-bar><span>Unsaved changes</span><span class="wb-space"></span><a class="wb-btn wb-ghost wb-sm" href="{% url 'site_admin:site_settings' %}" data-discard>Discard</a><button class="wb-btn wb-hot wb-sm">Save</button></div>
+  </form>
+  {% include "site_admin/site/_destinations.html" %}
+</div></div>
+{% endblock %}

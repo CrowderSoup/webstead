@@ -263,6 +263,12 @@ class SiteConfiguration(SingletonModel):
     main_menu = models.ForeignKey(Menu, null=True, on_delete=models.SET_NULL)
     footer_menu = models.ForeignKey(Menu, null=True, on_delete=models.SET_NULL, related_name="footer_siteconfigurations")
     comments_enabled = models.BooleanField("Comments enabled", default=False)
+    show_social_replies = models.BooleanField(
+        "Show Mastodon and Bluesky replies",
+        default=True,
+        help_text="Replies that pass the spam check show right away. Otherwise they all wait in the inbox.",
+    )
+    # Deprecated: nothing reads this any more.
     developer_tools_enabled = models.BooleanField("Developer tools enabled", default=False)
     admin_sections = models.JSONField(
         "Admin sections",

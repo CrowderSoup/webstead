@@ -299,7 +299,7 @@ def _uses(asset, user):
             {"label": attachment.content_type.name.capitalize(), "title": str(item or "something deleted"), "url": url}
         )
     for photo in asset.hcard_photos.select_related("hcard"):
-        url = reverse("site_admin:profile_edit") if photo.hcard.user_id == user.pk else ""
+        url = reverse("site_admin:site_settings") + "#you" if photo.hcard.user_id == user.pk else ""
         found.append({"label": "Profile photo", "title": photo.hcard.name or "Profile", "url": url})
     for project in asset.project_logos.all():
         url = reverse("site_admin:project_edit", args=[project.slug])

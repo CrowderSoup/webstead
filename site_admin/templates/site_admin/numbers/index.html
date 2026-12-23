@@ -1,0 +1,19 @@
+{% extends "site_admin/base.html" %}
+{% load humanize %}
+{% block title %}Numbers{% endblock %}
+{% block content %}
+<header class="wb-head wb-head-row"><div><h1>Numbers</h1><p>How much your site is read, without the bots it knows about.</p></div><nav class="wb-chips" aria-label="How far back">{% for key, label in choices %}<a class="wb-chip" href="?days={{ key }}"{% if key == days %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav></header>
+<div class="wb-stack">
+  <section class="wb-card"><div class="wb-top"><h2>{{ report.total|intcomma }} page view{{ report.total|pluralize }}</h2>{% if report.change is not None %}<span class="wb-pill{% if report.change > 0 %} wb-go{% endif %}">{% if report.change > 0 %}up {{ report.change }}%{% elif report.change < 0 %}down {{ report.change|cut:"-" }}%{% else %}no change{% endif %}</span>{% endif %}</div>
+    <div class="wb-bars" role="img" aria-label="Page views from {{ report.since|date:'M j' }} to {{ report.until|date:'M j' }}">{% for bar in report.bars %}<i{% if bar.since == report.peak.day %} class="wb-top-bar"{% endif %} style="height:{{ bar.height }}%" title="{{ bar.since|date:'M j' }}{% if bar.until != bar.since %} to {{ bar.until|date:'M j' }}{% endif %}: {{ bar.count|intcomma }}"></i>{% endfor %}</div>
+    <p class="wb-mono wb-note">{{ report.since|date:"M j" }} to {{ report.until|date:"M j" }}{% if report.peak %} · {{ report.peak.day|date:"M j" }} stands out with {{ report.peak.count|intcomma }}, mostly “{{ report.peak.page }}”{% endif %}</p>
+  </section>
+  <div class="wb-thirds">
+    <section class="wb-card"><h2>What they read</h2>{% for row in report.pages %}<a class="wb-hbar" style="--w:{{ row.width }}%" href="{{ row.key }}"><span>{{ row.label }}</span><span class="wb-mono">{{ row.count|intcomma }}</span></a>{% empty %}<p class="wb-muted wb-note">Nothing yet.</p>{% endfor %}</section>
+    <section class="wb-card"><h2>How they found it</h2>{% for row in report.sources %}<div class="wb-hbar" style="--w:{{ row.width }}%"><span>{{ row.label }}</span><span class="wb-mono">{{ row.count|intcomma }}</span></div>{% empty %}<p class="wb-muted wb-note">Nothing yet.</p>{% endfor %}</section>
+    <section class="wb-card"><h2>Where they are</h2>{% for row in report.countries %}<div class="wb-hbar" style="--w:{{ row.width }}%"><span data-country="{{ row.key }}">{{ row.label }}</span><span class="wb-mono">{{ row.count|intcomma }}</span></div>{% empty %}<p class="wb-muted wb-note">Nothing yet.</p>{% endfor %}{% if report.countries %}<p class="wb-muted wb-small wb-note">Most visits don't say, so this is only a sample.</p>{% endif %}</section>
+  </div>
+  <a class="wb-card wb-status" href="{% url 'site_admin:bot_list' %}"><span class="wb-grow"><b>Bots</b><span class="wb-mono">{{ report.bots|intcomma }} request{{ report.bots|pluralize }} filtered out</span></span><span class="wb-link">Look →</span></a>
+</div>
+<script>document.querySelectorAll("[data-country]").forEach((name) => { try { name.textContent = new Intl.DisplayNames(["en"], { type: "region" }).of(name.dataset.country); } catch { /* not a country code */ } });</script>
+{% endblock %}

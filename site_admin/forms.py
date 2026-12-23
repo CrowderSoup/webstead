@@ -11,13 +11,13 @@ from analytics.bot_detection import validate_bot_pattern
 from analytics.models import UserAgentBotRule
 from blog import placement
 from blog.models import Post, Tag
+from core import redirects
 from indieauth.models import IndieAuthClient
 from indieauth.tokens import PERSONAL_TOKEN_SCOPES
 from core.models import (
     HCard,
     HCardEmail,
     HCardUrl,
-    Menu,
     MenuItem,
     Page,
     Redirect,
@@ -26,10 +26,13 @@ from core.models import (
 from files.models import File
 from micropub.models import Webmention
 from projects.models import Project
-from core.widgets import EasyMDETextarea
 
 
 DATETIME_LOCAL = "%Y-%m-%dT%H:%M"
+COMMON_BOTS = (
+    r"(?i)(bot|spider|crawl|slurp|fetcher|feed|rss|archive|curl|wget|python-|httpx|go-http-client|okhttp|java/|libwww"
+    r"|scrapy|headless|mastodon|misskey|akkoma|friendica|gptbot|claude|perplexity|monitor|preview)"
+)
 
 
 def _for_input(moment):
@@ -371,66 +374,58 @@ class FileForm(forms.ModelForm):
 
 
 class SiteConfigurationForm(forms.ModelForm):
-    favicon = forms.ModelChoiceField(
-        queryset=File.objects.none(),
-        required=False,
-        label="Favicon",
-        help_text="Pick an uploaded image to use as the site favicon.",
-    )
-
     class Meta:
         model = SiteConfiguration
         fields = [
-            "title",
-            "tagline",
-            "site_url",
-            "home_page",
-            "home_feed_mode",
-            "home_feed_redirect",
-            "favicon",
-            "site_author",
-            "main_menu",
-            "footer_menu",
-            "activity_units",
-            "comments_enabled",
-            "developer_tools_enabled",
-            "analytics_retention_days",
-            "robots_txt",
+            "title", "tagline", "site_url", "activity_units", "favicon", "site_author",
+            "home_page", "home_feed_mode", "home_feed_redirect",
+            "comments_enabled", "show_social_replies", "analytics_retention_days", "robots_txt",
         ]
+        labels = {
+            "title": "Site name",
+            "site_url": "Address",
+            "activity_units": "Distances",
+            "favicon": "Site icon",
+            "site_author": "Whose site it is",
+            "home_page": "Page to show on the homepage",
+            "home_feed_mode": "All your posts are at",
+            "home_feed_redirect": "Send /blog/ to the homepage",
+            "analytics_retention_days": "Keep visits for (days)",
+            "robots_txt": "robots.txt",
+        }
+        help_texts = {
+            "site_url": "Used for links in feeds and messages to other sites.",
+            "activity_units": "",
+            "favicon": "Any image in Media.",
+            "site_author": "Their card is shown to visitors and other sites.",
+            "home_page": "",
+            "home_feed_mode": "A theme with a stream page decides this itself.",
+            "home_feed_redirect": "",
+            "analytics_retention_days": "Older ones are deleted every night. 0 keeps them all.",
+            "robots_txt": "Tells crawlers what to leave alone.",
+        }
         widgets = {
-            "robots_txt": EasyMDETextarea(),
+            "comments_enabled": forms.CheckboxInput(attrs={"class": "wb-switch", "role": "switch"}),
+            "show_social_replies": forms.CheckboxInput(attrs={"class": "wb-switch", "role": "switch"}),
+            "robots_txt": forms.Textarea(attrs={"rows": 6, "class": "wb-code"}),
         }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["favicon"].queryset = File.objects.filter(kind=File.IMAGE).order_by(
-            "-created_at"
-        )
+        self.fields["favicon"].queryset = File.objects.filter(kind=File.IMAGE).order_by("-created_at")
         self.fields["home_page"].queryset = Page.objects.order_by("title")
+        for name, empty in (("favicon", "None"), ("home_page", "None, just your posts"), ("site_author", "Nobody")):
+            self.fields[name].empty_label = empty
         placements = placement.resolve(self.instance.feed_placement)
         for kind, label in Post.KIND_CHOICES:
             self.fields[f"placement_{kind}"] = forms.ChoiceField(
-                choices=placement.PLACEMENT_CHOICES, initial=placements[kind], required=False, label=label
+                choices=placement.PLACEMENT_CHOICES, initial=placements[kind], required=False, label=label,
+                widget=forms.RadioSelect,
             )
-        for field in self.fields.values():
-            if isinstance(field.widget, forms.CheckboxInput):
-                field.widget.attrs.setdefault(
-                    "class",
-                    "h-4 w-4 rounded border-(--admin-border) text-(--admin-accent) focus:ring-(--admin-accent)",
-                )
-            else:
-                field.widget.attrs.setdefault(
-                    "class",
-                    "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)",
-                )
 
     @property
     def placement_fields(self):
         return [self[f"placement_{kind}"] for kind, _label in Post.KIND_CHOICES]
-
-    @property
-    def placement_help(self):
-        return SiteConfiguration._meta.get_field("feed_placement").help_text
 
     def clean(self):
         cleaned_data = super().clean()
@@ -443,16 +438,7 @@ class SiteConfigurationForm(forms.ModelForm):
 
 
 class ThemeUploadForm(forms.Form):
-    archive = forms.FileField(
-        help_text="Upload a .zip containing theme.json plus templates/ and static/ folders."
-    )
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.fields["archive"].widget.attrs.setdefault(
-            "class",
-            "block w-full text-sm text-(--admin-ink) file:mr-4 file:rounded-full file:border-0 file:bg-(--admin-bg) file:px-4 file:py-2 file:text-sm file:font-semibold file:text-(--admin-ink) hover:file:bg-(--admin-border)",
-        )
+    archive = forms.FileField(widget=forms.FileInput(attrs={"accept": ".zip"}))
 
     def clean_archive(self):
         file = self.cleaned_data["archive"]
@@ -461,100 +447,75 @@ class ThemeUploadForm(forms.Form):
         return file
 
 
-class MenuForm(forms.ModelForm):
-    class Meta:
-        model = Menu
-        fields = ["title"]
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.fields["title"].widget.attrs.setdefault(
-            "class",
-            "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)",
-        )
-
-
 class MenuItemForm(forms.ModelForm):
     class Meta:
         model = MenuItem
-        fields = ["text", "url", "weight"]
+        fields = ["text", "url"]
+        error_messages = {"text": {"required": "Give it a name."}, "url": {"required": "Say where it goes."}}
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.fields["text"].widget.attrs.setdefault(
-            "class",
-            "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)",
-        )
-        self.fields["text"].widget.attrs.setdefault("placeholder", "Label")
-        self.fields["url"].widget.attrs.setdefault(
-            "class",
-            "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)",
-        )
-        self.fields["url"].widget.attrs.setdefault("placeholder", "/about or https://...")
-        self.fields["weight"].widget.attrs.setdefault(
-            "class",
-            "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)",
-        )
-        self.fields["weight"].widget.attrs.setdefault("min", "0")
-        self.fields["weight"].widget.attrs.setdefault("inputmode", "numeric")
+    def clean_url(self):
+        url = self.cleaned_data["url"].strip()
+        menu = self.instance.menu
+        if menu.pk and menu.menuitem_set.filter(url=url).exclude(pk=self.instance.pk).exists():
+            raise ValidationError("That address is already in this menu.")
+        if not url.startswith(("/", "#", "https://", "http://", "mailto:")):
+            raise ValidationError("Start it with / for a page here, or https:// for another site.")
+        return url
 
 
 class RedirectForm(forms.ModelForm):
     class Meta:
         model = Redirect
         fields = ["from_path", "to_path", "redirect_type"]
+        labels = {"from_path": "From", "to_path": "To", "redirect_type": "For how long"}
+        widgets = {
+            "from_path": forms.TextInput(attrs={"placeholder": "/old/"}),
+            "to_path": forms.TextInput(attrs={"placeholder": "/new/ or https://", "list": "destinations"}),
+        }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["from_path"].widget.attrs.setdefault(
-            "class",
-            "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)",
-        )
-        self.fields["from_path"].widget.attrs.setdefault("placeholder", "/old/")
-        self.fields["to_path"].widget.attrs.setdefault(
-            "class",
-            "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)",
-        )
-        self.fields["to_path"].widget.attrs.setdefault("placeholder", "/new/ or https://...")
-        self.fields["redirect_type"].widget.attrs.setdefault(
-            "class",
-            "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)",
-        )
+        self.fields["redirect_type"].choices = [
+            (Redirect.PERMANENTLY, "For good (301)"), (Redirect.TEMPORARY, "For now (307)"),
+        ]
+
+    def clean_from_path(self):
+        path = redirects.clean_from(self.cleaned_data["from_path"])
+        if Redirect.objects.filter(from_path=path).exclude(pk=self.instance.pk).exists():
+            raise ValidationError(f"{path} already goes somewhere.")
+        return path
+
+    def clean_to_path(self):
+        return redirects.clean_to(self.cleaned_data["to_path"])
+
+    def clean(self):
+        cleaned = super().clean()
+        if cleaned.get("from_path") and cleaned.get("from_path") == cleaned.get("to_path"):
+            self.add_error("to_path", "It can't lead to itself.")
+        return cleaned
 
 
 class UserAgentBotRuleForm(forms.ModelForm):
     class Meta:
         model = UserAgentBotRule
         fields = ["enabled", "pattern"]
+        widgets = {"pattern": forms.Textarea(attrs={"rows": 4, "class": "wb-code"})}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["enabled"].widget.attrs.setdefault(
-            "class",
-            "h-4 w-4 rounded border-(--admin-border) text-(--admin-accent) focus:ring-(--admin-accent)",
-        )
-        self.fields["pattern"].widget.attrs.setdefault(
-            "class",
-            "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs font-mono focus:border-(--admin-accent) focus:ring-(--admin-accent)",
-        )
-        self.fields["pattern"].widget.attrs.setdefault("rows", 4)
-        self.fields["pattern"].widget.attrs.setdefault(
-            "placeholder",
-            r"(?i)(bot|crawler|spider|headless)",
-        )
+        if not self.instance.pattern:
+            self.initial["pattern"] = COMMON_BOTS
 
     def clean(self):
         cleaned_data = super().clean()
-        enabled = cleaned_data.get("enabled")
         pattern = cleaned_data.get("pattern", "")
-        if enabled and not pattern.strip():
-            self.add_error("pattern", "Regex pattern is required when bot detection is enabled.")
-            return cleaned_data
-        if pattern:
+        if cleaned_data.get("enabled") and not pattern.strip():
+            self.add_error("pattern", "Say what to look for, or turn the filter off.")
+        elif pattern:
             try:
                 validate_bot_pattern(pattern)
             except ValueError as exc:
-                self.add_error("pattern", f"Invalid regex: {exc}")
+                self.add_error("pattern", f"That isn't a valid regular expression: {exc}")
         return cleaned_data
 
 
@@ -562,72 +523,43 @@ class HCardForm(forms.ModelForm):
     class Meta:
         model = HCard
         fields = [
-            "name",
-            "nickname",
-            "note",
-            "uid",
-            "org_name",
-            "job_title",
-            "role",
-            "locality",
-            "region",
-            "country_name",
-            "bday",
-            "anniversary",
+            "name", "nickname", "note", "uid", "org_name", "job_title", "role",
+            "locality", "region", "country_name", "bday", "anniversary",
         ]
+        labels = {
+            "note": "Short bio",
+            "uid": "Your address on the web",
+            "org_name": "Where you work",
+            "locality": "Town",
+            "region": "State or region",
+            "country_name": "Country",
+            "bday": "Birthday",
+        }
+        help_texts = {"uid": "Usually this site's homepage."}
         widgets = {
-            "note": EasyMDETextarea(),
-            "bday": forms.DateInput(attrs={"type": "date"}),
-            "anniversary": forms.DateInput(attrs={"type": "date"}),
+            "note": forms.Textarea(attrs={"rows": 3}),
+            "bday": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+            "anniversary": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
             "uid": forms.URLInput(attrs={"placeholder": "https://"}),
         }
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        for field in self.fields.values():
-            field.widget.attrs.setdefault(
-                "class",
-                "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)",
-            )
-        self.fields["uid"].help_text = (
-            "Your permanent public identity URL, usually the homepage of this site."
-        )
-
 
 class HCardUrlForm(forms.ModelForm):
-    value = forms.CharField(required=True)
+    value = forms.CharField(label="Link", widget=forms.TextInput(attrs={"placeholder": "https:// or you@example.com"}))
 
     class Meta:
         model = HCardUrl
         fields = ["value", "kind"]
-        widgets = {
-            "value": forms.TextInput(attrs={"placeholder": "https:// or name@example.com"}),
-        }
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        for field in self.fields.values():
-            field.widget.attrs.setdefault(
-                "class",
-                "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)",
-            )
 
     def clean(self):
         cleaned_data = super().clean()
-        value = (cleaned_data.get("value") or "").strip()
-        kind = cleaned_data.get("kind") or HCardUrl.OTHER
-        if not value:
-            return cleaned_data
-        if kind == HCardUrl.EMAIL:
-            validator = EmailValidator()
-        else:
-            validator = URLValidator()
-        try:
-            validator(value)
-        except ValidationError as exc:
-            self.add_error("value", exc.messages)
-        else:
-            cleaned_data["value"] = value
+        value = cleaned_data.get("value")
+        if value:
+            validator = EmailValidator() if cleaned_data.get("kind") == HCardUrl.EMAIL else URLValidator()
+            try:
+                validator(value)
+            except ValidationError as exc:
+                self.add_error("value", exc.messages)
         return cleaned_data
 
 
@@ -635,17 +567,8 @@ class HCardEmailForm(forms.ModelForm):
     class Meta:
         model = HCardEmail
         fields = ["value"]
-        widgets = {
-            "value": forms.TextInput(attrs={"placeholder": "name@example.com"}),
-        }
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        for field in self.fields.values():
-            field.widget.attrs.setdefault(
-                "class",
-                "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)",
-            )
+        labels = {"value": "Email"}
+        widgets = {"value": forms.EmailInput(attrs={"placeholder": "you@example.com"})}
 
 
 class IndieAuthClientForm(forms.ModelForm):

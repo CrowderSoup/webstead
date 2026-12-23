@@ -73,7 +73,8 @@
     if (!old || !fresh) return location.reload();
     const { name } = old.contains(document.activeElement) ? document.activeElement : {};
     old.replaceWith(fresh);
-    (name && fresh.querySelector(`input[name="${name}"]:not([type=hidden])`))?.focus();
+    fresh.querySelectorAll("[data-sort]").forEach(sortable);
+    if (name) fresh.querySelector(`input[name="${name}"]:not([type=hidden])`)?.focus();
   };
   const broken = () => pushToast({ level: "error", text: "That didn't go through. Check your connection and try again." });
   document.addEventListener("submit", async (event) => {
@@ -134,21 +135,24 @@
   // Long forms: a bar to save with once something changed, and a warning before losing it
   document.querySelectorAll("form[data-dirty]").forEach((form) => {
     const bar = form.querySelector("[data-dirty-bar]");
-    let dirty = Boolean(form.querySelector(".wb-problems"));
+    let dirty = Boolean(document.querySelector(".wb-problems"));
     const show = () => bar && (bar.hidden = !dirty);
-    const touch = () => {
+    // Fields can also sit outside the form and name it
+    const touch = (event) => {
+      if (event.target.form !== form) return;
       dirty = true;
       show();
     };
-    form.addEventListener("input", touch);
-    form.addEventListener("change", touch);
+    document.addEventListener("input", touch);
+    document.addEventListener("change", touch);
+    form.querySelector("[data-discard]")?.addEventListener("click", () => (dirty = false));
     form.addEventListener("submit", () => (dirty = false));
     window.addEventListener("beforeunload", (event) => dirty && event.preventDefault());
     show();
   });
 
   // A list put in order by dragging its handles, or with the arrow keys on one
-  document.querySelectorAll("[data-sort]").forEach((list) => {
+  const sortable = (list) => {
     let held = null;
     let before = "";
     const rows = () => [...list.querySelectorAll("[data-sort-id]")];
@@ -202,6 +206,15 @@
       event.target.focus();
       save();
     });
+  };
+  document.querySelectorAll("[data-sort]").forEach(sortable);
+
+  // Picking an address from the list fills in what to call it
+  document.addEventListener("change", (event) => {
+    const { names } = event.target.dataset;
+    const other = names && event.target.form.elements[names];
+    const option = other && !other.value && [...event.target.list.options].find((entry) => entry.value === event.target.value);
+    if (option) other.value = option.textContent;
   });
 
   // Chips that show only some of a list

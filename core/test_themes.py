@@ -21,7 +21,7 @@ from django.utils import timezone
 
 from . import theme_bundle, theme_runtime, theme_storage, theme_store
 from .management.commands.bootstrap_storage import _bucket_policy
-from .models import Menu, SiteConfiguration, Theme, ThemeInstall, ThemeRevision
+from .models import SiteConfiguration, Theme, ThemeInstall, ThemeRevision
 from .template_loaders import ThemeAwareCachedLoader
 from .test_utils import build_test_theme, install_test_theme, theme_files
 from .theme_preview import make_token, preview_path
@@ -935,12 +935,12 @@ class ThemeImportTests(ThemeStorageMixin, TestCase):
             get_user_model().objects.create_user(username="staff", password="x", is_staff=True)
         )
 
-        form = self.client.get("/admin/settings/").context["form"]
-        menu = Menu.objects.create(title="Main").pk
-        data = {name: value for name, value in form.initial.items() if value is not None}
-        data |= {"title": "Renamed", "main_menu": menu, "footer_menu": menu}
-        response = self.client.post("/admin/settings/", data)
+        response = self.client.get("/admin/site/")
+        data = {name: value for name, value in response.context["site"].initial.items() if value is not None}
+        for prefix in ("urls", "emails"):
+            data |= {f"{prefix}-TOTAL_FORMS": 0, f"{prefix}-INITIAL_FORMS": 0}
+        response = self.client.post("/admin/site/", data | {"title": "Renamed"})
 
-        self.assertEqual(response.status_code, 302, response.context and response.context["form"].errors)
+        self.assertEqual(response.status_code, 302, response.context and response.context["site"].errors)
         config = SiteConfiguration.objects.get()
         self.assertEqual((config.title, config.active_theme), ("Renamed", "ink"))

@@ -255,6 +255,8 @@ input:is([type="checkbox"], [type="radio"]):not(:checked) { background-color: va
 }
 .wb-savebar { position: fixed; bottom: 24px; left: 50%; z-index: 30; display: flex; align-items: center; gap: 10px; width: min(520px, calc(100vw - 32px)); transform: translateX(-50%); border-radius: 99px; background: var(--admin-ink); padding: 8px 8px 8px 20px; color: var(--admin-bg); font-size: 14px; }
 .wb-savebar .wb-btn { border-color: #8886; }
+.wb-savebar .wb-ghost { color: inherit; }
+body:has(.wb-savebar:not([hidden])) .wb-toasts { bottom: 84px; }
 .wb-drop-slim { margin-bottom: 16px; padding: 18px; }
 .wb-shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; }
 .wb-shot { min-width: 0; border: 1px solid var(--admin-border); border-radius: 14px; background: var(--admin-surface); overflow: hidden; }
@@ -368,6 +370,7 @@ input:is([type="checkbox"], [type="radio"]):not(:checked) { background-color: va
 .wb-item .wb-check { grid-column: 1 / -1; font-size: 13.5px; }
 .wb-detail-body { margin: 16px 0 0; }
 summary { cursor: pointer; }
+summary.wb-link { white-space: normal; }
 .wb-switch { appearance: none; position: relative; width: 36px; height: 21px; flex-shrink: 0; border: 0 !important; border-radius: 99px !important; background: var(--admin-border) !important; cursor: pointer; vertical-align: middle; }
 .wb-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 15px; height: 15px; border-radius: 50%; background: var(--admin-surface); transition: left 0.15s; }
 .wb-switch:checked { background: #1f9d55 !important; }
@@ -395,6 +398,43 @@ summary { cursor: pointer; }
 .wb-end { align-self: end; }
 .wb-dates { align-items: flex-end; }
 
+/* Site and numbers */
+.wb-set { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 28px; max-width: 980px; }
+.wb-setnav { position: sticky; top: 28px; display: grid; gap: 2px; align-self: start; }
+.wb-setnav a { border-radius: 8px; padding: 5px 10px; color: var(--admin-muted); font-size: 14px; text-decoration: none; white-space: nowrap; }
+.wb-setnav a:hover { background: var(--admin-sunk); color: var(--admin-ink); }
+.wb-set section { scroll-margin-top: 20px; }
+.wb-set section > details { margin-top: 14px; }
+.wb-set section > p + div { margin-top: 14px; }
+.wb-block { display: block; }
+.wb-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.wb-portrait { display: grid; gap: 4px; margin-right: 10px; font-size: 13px; }
+.wb-portrait img { width: 84px; height: 84px; border-radius: 12px; object-fit: cover; }
+.wb-menu-row { align-items: baseline; padding: 6px 0; }
+.wb-menu-row summary { list-style: none; overflow-wrap: anywhere; }
+.wb-menu-row summary b { margin-right: 6px; font: 600 15px var(--wb-display); }
+.wb-menu-row summary:hover b { text-decoration: underline; }
+#menus form.wb-stack { gap: 8px; margin-top: 8px; }
+#menus form input:not([type="hidden"]) { width: 100%; border-radius: 10px; padding: 7px 12px; font-size: 14px; }
+.wb-radios :is(th, td):not(:first-child) { width: 19%; text-align: center; }
+.wb-radios td { position: relative; }
+.wb-radios label { display: block; cursor: pointer; }
+.wb-cutoff { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.wb-log select { flex: 0 1 180px; border-radius: 10px; padding: 6px 32px 6px 12px; font-size: 14px; }
+.wb-log .wb-check { align-items: center; font-size: 13.5px; }
+.wb-log .wb-check input { flex: none; border-radius: 5px; padding: 0; }
+.wb-log .errorlist { flex-basis: 100%; }
+textarea.wb-code { width: 100%; margin: 0; }
+.wb-bars { display: flex; align-items: flex-end; gap: 4px; height: 150px; }
+.wb-bars i { flex: 1; min-width: 2px; min-height: 2px; border-radius: 4px 4px 0 0; background: color-mix(in srgb, var(--admin-muted) 40%, transparent); }
+.wb-bars i:hover { background: var(--admin-ink); }
+.wb-bars .wb-top-bar { background: var(--wb-hot); }
+.wb-thirds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.wb-hbar { display: flex; justify-content: space-between; gap: 10px; margin-top: 8px; border-radius: 7px; background: linear-gradient(var(--admin-sunk), var(--admin-sunk)) no-repeat 0 / var(--w) 100%; padding: 5px 8px; color: inherit; font-size: 14px; text-decoration: none; }
+.wb-hbar span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+a.wb-hbar:hover span:first-child { text-decoration: underline; }
+.wb-agent { font: 12.5px/1.5 var(--wb-mono); overflow-wrap: anywhere; }
+
 .wb-note { margin-top: 16px; color: var(--admin-muted); font-size: 14px; }
 .wb-sections { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 14px; }
 .wb-section-title { display: flex; align-items: center; gap: 10px; }
@@ -410,7 +450,10 @@ summary { cursor: pointer; }
   .wb-row:has(.wb-actions) .wb-grow { flex-basis: calc(100% - 60px); }
   .wb-actions { margin-left: 44px; }
   .wb-keys, .wb-wide-only { display: none; }
-  .wb-halves, .wb-choices { grid-template-columns: minmax(0, 1fr); }
+  .wb-halves, .wb-choices, .wb-set, .wb-thirds { grid-template-columns: minmax(0, 1fr); }
+  .wb-setnav { position: static; display: flex; }
+  .wb-setnav a { border: 1px solid var(--admin-border); border-radius: 99px; }
+  .wb-bars { gap: 2px; height: 110px; }
   .wb-item { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .wb-swipe { flex-wrap: nowrap; overflow-x: auto; margin-right: -14px; padding-right: 14px; scrollbar-width: none; }
   .wb-savebar { bottom: 84px; }
@@ -432,6 +475,7 @@ summary { cursor: pointer; }
   .wb-head h1 { font-size: 28px; }
   .wb-main .sticky.bottom-4 { bottom: 84px; }
   .wb-toasts { bottom: 88px; }
+  body:has(.wb-savebar:not([hidden])) .wb-toasts { bottom: 146px; }
   .wb-palette { margin-top: 5vh; }
   .wb-palette ul { max-height: 60vh; }
   .wb-tabbar { position: fixed; inset: auto 0 0; z-index: 50; display: grid; grid-template-columns: repeat(5, 1fr); border-top: 1px solid var(--admin-border); background: var(--admin-surface); padding: 6px 6px calc(8px + env(safe-area-inset-bottom)); }

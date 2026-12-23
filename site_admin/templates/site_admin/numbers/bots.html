@@ -1,0 +1,25 @@
+{% extends "site_admin/base.html" %}
+{% load humanize %}
+{% block title %}Bots{% endblock %}
+{% block content %}
+<header class="wb-head wb-head-row"><div><h1>Bots</h1><p>This only changes your numbers. It never keeps anyone off your site.</p></div><form method="get" class="wb-search" role="search"><input type="hidden" name="show" value="{{ show }}"><input type="search" name="q" value="{{ query }}" placeholder="Search" aria-label="Search user agents"></form></header>
+<nav class="wb-chips wb-filter wb-swipe" aria-label="Which visitors">{% for key, label in choices %}<a class="wb-chip" href="?show={{ key }}"{% if key == show %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>
+<div class="wb-two">
+  <div>
+    <form method="post" id="bulk" action="{% url 'site_admin:bot_action' %}" data-bulk>{% csrf_token %}<div class="wb-savebar" data-bulk-bar><span data-bulk-count>With the ones you tick:</span><span class="wb-space"></span>
+      {% if show == "ignored" %}<button class="wb-btn wb-ghost wb-sm" name="action" value="unignore">Record again</button>{% elif show == "trusted" %}<button class="wb-btn wb-ghost wb-sm" name="action" value="untrust">Let the rule decide</button>{% else %}{% if show == "flagged" %}<button class="wb-btn wb-ghost wb-sm" name="action" value="trust">Count them</button>{% endif %}<button class="wb-btn wb-ghost wb-sm" name="action" value="ignore" onclick="return confirm('Stop recording these? Their visits so far are deleted, and that can\'t be undone.')">Never record</button>{% endif %}</div></form>
+    <section class="wb-card wb-scroll"><table class="wb-table"><thead><tr><th><input type="checkbox" data-bulk-all aria-label="Select all"></th><th>What it calls itself</th>{% if show == "flagged" or show == "counted" %}<th>30 days</th>{% endif %}</tr></thead><tbody>
+      {% for row in page %}<tr><td><input type="checkbox" name="user_agent" value="{{ row.user_agent }}" form="bulk" aria-label="Select {{ row.user_agent|truncatechars:60 }}"></td><td class="wb-agent">{{ row.user_agent|truncatechars:220 }}</td>{% if show == "flagged" or show == "counted" %}<td class="wb-mono">{{ row.count|intcomma }}</td>{% endif %}</tr>{% empty %}<tr><td></td><td class="wb-muted">None.</td></tr>{% endfor %}
+    </tbody></table></section>
+    {% include "site_admin/content/_pages.html" %}
+    {% if show == "ignored" and page.object_list %}<p class="wb-note"><a class="wb-link" href="{% url 'site_admin:ignored_export' %}">Download the whole list</a></p>{% endif %}
+  </div>
+  <form method="post" class="wb-card wb-stack">{% csrf_token %}<h2>The rule</h2>
+    <label class="wb-check">{{ form.enabled }} <span>Filter out what matches</span></label>
+    {% include "site_admin/_field.html" with field=form.pattern label="Regular expression" %}
+    <div><button class="wb-btn">Save</button></div>
+    <div class="wb-field"><label class="wb-label" for="try">Try it on</label><input id="try" name="try" value="{{ tried }}" placeholder="Paste a user agent"></div>
+    <div class="wb-bar"><button class="wb-btn wb-ghost wb-sm" name="action" value="try">Try</button>{% if tried and result is not None %}<span class="wb-pill{% if result %} wb-warn{% else %} wb-go{% endif %}">{% if result %}a bot{% else %}not a bot{% endif %}</span>{% endif %}</div>
+  </form>
+</div>
+{% endblock %}
