@@ -18,7 +18,7 @@
 </style>
 <div class="site-admin-bar" data-site-admin-bar role="region" aria-label="Site admin">
   <a href="{% url 'site_admin:dashboard' %}">Today</a>
-  <a href="{% url 'site_admin:interactions' %}">Inbox{% if interactions_pending_count %} <span class="site-admin-bar__badge">{{ interactions_pending_count }}</span>{% endif %}</a>
+  <a href="{% url 'site_admin:inbox' %}">Inbox{% if interactions_pending_count %} <span class="site-admin-bar__badge">{{ interactions_pending_count }}</span>{% endif %}</a>
   <a href="{% url 'site_admin:post_create' %}" class="site-admin-bar__write">Write</a>
   <details class="site-admin-bar__menu">
     <summary aria-label="Account menu">

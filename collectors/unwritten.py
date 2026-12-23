@@ -4,7 +4,8 @@ A week is busy when a public project got at least ``BUSY_COMMITS`` commits that
 say something to a reader (the digests' rule). It is written about once an
 article or note linked to the project is published, or scheduled, for any time
 since that week began: a later post usually covers it, and writing one is what
-makes the reminder go away. Weeks older than ``LOOK_BACK_WEEKS`` are let go.
+makes the reminder go away. The owner can also skip a week, which skips the ones
+before it too. Weeks older than ``LOOK_BACK_WEEKS`` are let go.
 """
 from collections import Counter
 from dataclasses import dataclass
@@ -21,6 +22,7 @@ from projects.models import ForgeCommit, Project
 
 from .forge.digests import NOISE
 from .markdown import escape_markdown
+from .models import SkippedWriteUp
 
 BUSY_COMMITS = 8
 LOOK_BACK_WEEKS = 8
@@ -41,7 +43,7 @@ class Unwritten:
 
 def unwritten_weeks(projects) -> list[Unwritten]:
     """The newest unwritten busy week of each public project that has one, busiest
-    first. Two queries. Never show it to visitors."""
+    first. Three queries. Never show it to visitors."""
     projects = {project.pk: project for project in projects if project.is_public}
     if not projects:
         return []
@@ -64,8 +66,11 @@ def unwritten_weeks(projects) -> list[Unwritten]:
         .values_list("project_id")
         .annotate(Max("published_on"))
     )
+    skipped = dict(SkippedWriteUp.objects.filter(project__in=projects).values_list("project_id", "through"))
     newest = {}
     for (pk, week), count in sorted(counts.items(), key=lambda item: item[0][1]):
+        if pk in skipped and week <= skipped[pk]:
+            continue
         if count >= BUSY_COMMITS and not (pk in written and written[pk] >= stats.midnight(week)):
             newest[pk] = Unwritten(projects[pk], week, count)
     return sorted(newest.values(), key=lambda item: -item.commit_count)

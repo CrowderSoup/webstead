@@ -30,53 +30,50 @@ class InboxTests(SocialTestCase):
             post=self.post, social_post=self.link, network="mastodon", remote_id=kind, kind=kind, author=author, **fields
         )
 
-    def test_replies_are_in_the_inbox_and_likes_only_on_request(self):
-        response = self.client.get(reverse("site_admin:interactions"))
+    def moderate(self, response, **data):
+        url = reverse("site_admin:inbox_moderate", args=["social", response.pk])
+        answer = self.client.post(url, data, headers={"Accept": "application/json"})
+        response.refresh_from_db()
+        return answer.json()
+
+    def test_replies_are_in_the_inbox_and_likes_are_added_up(self):
+        response = self.client.get(reverse("site_admin:inbox"))
         self.assertContains(response, "&lt;b&gt;First&lt;/b&gt;")
-        self.assertEqual(response.context["status_counts"]["pending"], 1)
+        self.assertEqual(response.context["counts"]["pending"], 1)
         self.assertEqual(response.context["interactions_pending_count"], 1)
 
-        everything = self.client.get(reverse("site_admin:interactions"), {"status": "all"})
-        self.assertNotContains(everything, "like person")
-        likes = self.client.get(reverse("site_admin:interactions"), {"status": "approved", "type": "reaction"})
-        self.assertContains(likes, "like person")
-        self.assertNotContains(likes, "reply person")
+        approved = self.client.get(reverse("site_admin:inbox"), {"status": "approved"})
+        self.assertNotContains(approved, "like person")
+        self.assertContains(approved, "1 like on")
 
-    def test_type_and_search_filters(self):
-        url = reverse("site_admin:interactions")
-        self.assertNotContains(self.client.get(url, {"type": "comment"}), "reply person")
-        self.assertContains(self.client.get(url, {"type": "social", "q": "first"}), "reply person")
+    def test_search(self):
+        url = reverse("site_admin:inbox")
+        self.assertContains(self.client.get(url, {"q": "first"}), "reply person")
         self.assertNotContains(self.client.get(url, {"q": "zebra"}), "reply person")
 
     @override_settings(AKISMET_API_KEY="key")
-    def test_bulk_actions_tell_akismet_about_replies_only(self):
+    def test_says_when_akismet_could_not_be_told(self):
         with patch("collectors.social.moderation.submit_spam", side_effect=AkismetError) as submit:
-            response = self.client.post(
-                reverse("site_admin:interaction_bulk_action"),
-                {"interaction_ids": [f"social:{self.reply.pk}", f"social:{self.like.pk}"], "action": "spam"},
-                follow=True,
-            )
+            answer = self.moderate(self.reply, action="spam")
         submit.assert_called_once()
-        self.assertContains(response, "Akismet could not be notified about 1 response(s)")
-        self.assertEqual(set(SocialResponse.objects.values_list("status", flat=True)), {"spam"})
+        self.assertEqual(answer["level"], "warning")
+        self.assertEqual(self.reply.status, "spam")
 
-    def test_detail_page_and_removal_for_good(self):
-        detail = reverse("site_admin:social_response_detail", kwargs={"response_id": self.reply.pk})
-        moderate = reverse("site_admin:social_response_moderate", kwargs={"response_id": self.reply.pk})
-        self.assertContains(self.client.get(detail), 'value="approve"')
-        self.client.post(moderate, {"action": "approve"})
-        self.reply.refresh_from_db()
-        self.assertEqual(self.reply.status, "approved")
-        self.client.post(moderate, {"action": "delete"})
-        self.client.post(moderate, {"action": "approve"})
-        self.reply.refresh_from_db()
+    def test_a_deleted_reply_can_be_undone_but_not_approved(self):
+        self.moderate(self.reply, action="spam")
+        undo = self.moderate(self.reply, action="delete")["undo"]
+        self.assertEqual(self.moderate(self.reply, action="approve")["level"], "error")
         self.assertEqual(self.reply.status, "deleted")
-        self.assertNotContains(self.client.get(detail), 'name="action"')
+        self.moderate(self.reply, **undo["fields"])
+        self.assertEqual(self.reply.status, "spam")
+
+    def test_replies_are_not_sent_to_the_network(self):
+        answer = self.moderate(self.reply, action="approve", reply="Thanks!")
+        self.assertEqual(self.reply.status, "approved")
+        self.assertIn("Your reply wasn't sent", answer["text"])
 
     def test_needs_staff(self):
         self.client.logout()
-        moderate = reverse("site_admin:social_response_moderate", kwargs={"response_id": self.reply.pk})
-        self.client.post(moderate, {"action": "approve"})
-        self.client.get(reverse("site_admin:social_response_detail", kwargs={"response_id": self.reply.pk}))
+        self.client.post(reverse("site_admin:inbox_moderate", args=["social", self.reply.pk]), {"action": "approve"})
         self.reply.refresh_from_db()
         self.assertEqual(self.reply.status, "pending")

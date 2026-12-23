@@ -1,0 +1,56 @@
+{% extends "site_admin/base.html" %}
+{% load static %}
+{% block title %}Inbox{% endblock %}
+{% block content %}
+<header class="wb-head wb-head-row"><div><h1>Inbox</h1><p>People talking to you. Nobody shows up on your site until you, or the spam check, say so.</p></div>{% if status == "pending" %}<p class="wb-mono wb-keys"><kbd>J</kbd> <kbd>K</kbd> move · <kbd>A</kbd> approve · <kbd>S</kbd> spam</p>{% endif %}</header>
+<div class="wb-chips wb-filter">
+  <a class="wb-chip" href="?status=pending"{% if status == "pending" %} aria-current="page"{% endif %}>To review <span data-waiting>{{ counts.pending }}</span></a>
+  <a class="wb-chip" href="?status=approved"{% if status == "approved" %} aria-current="page"{% endif %}>On the site {{ counts.approved }}</a>
+  <a class="wb-chip" href="?status=rejected"{% if status == "rejected" %} aria-current="page"{% endif %}>Kept off {{ counts.rejected }}</a>
+  <a class="wb-chip" href="?status=spam"{% if status == "spam" %} aria-current="page"{% endif %}>Spam {{ counts.spam }}</a>
+  <span class="wb-space"></span>
+  <form method="get"><input type="hidden" name="status" value="{{ status }}"><input type="search" name="q" value="{{ query }}" placeholder="Search" aria-label="Search the inbox"></form>
+</div>
+
+{% if reactions %}
+  <section class="wb-card wb-below"><div class="wb-top"><h2>Reactions</h2><span class="wb-mono">shown automatically</span></div>
+    {% for entry in reactions %}<div class="wb-row"><span class="wb-ico" aria-hidden="true">♥</span><div class="wb-grow"><h3>{% if entry.likes %}{{ entry.likes }} like{{ entry.likes|pluralize }}{% endif %}{% if entry.likes and entry.reposts %} and {% endif %}{% if entry.reposts %}{{ entry.reposts }} repost{{ entry.reposts|pluralize }}{% endif %} on “{{ entry.post|admin_post_title }}”</h3><p class="wb-mono">{{ entry.networks }} · {{ entry.when|ago }}</p></div><a class="wb-link" href="{{ entry.post.get_absolute_url }}">View</a></div>{% endfor %}
+  </section>
+{% endif %}
+
+{% if page.object_list %}
+  <div class="wb-inbox" data-inbox>
+    <section class="wb-card wb-list" aria-label="Messages">
+      {% for message in page %}
+        <button type="button" class="wb-msg" data-message="{{ message.key }}" aria-controls="{{ message.key }}">{% include "site_admin/inbox/_face.html" %}<span class="wb-grow"><b>{{ message.who }}</b> <span class="wb-pill">{{ message.label }}</span><span class="wb-clip">{{ message.text }}</span><span class="wb-mono wb-clip">{{ message.when|ago }}{% if message.post %} · {{ message.post|admin_post_title }}{% endif %}</span></span></button>
+      {% endfor %}
+    </section>
+    <div class="wb-details">
+      {% for message in page %}
+        <section class="wb-card" id="{{ message.key }}" data-detail tabindex="-1" aria-label="From {{ message.who }}">
+          <div class="wb-from">{% include "site_admin/inbox/_face.html" %}<div class="wb-grow"><h2>{% if message.url %}<a href="{{ message.url }}" rel="noopener nofollow" target="_blank">{{ message.who }}</a>{% else %}{{ message.who }}{% endif %}</h2><p class="wb-mono">{{ message.label }}{% if message.post %} on <a href="{{ message.post.get_absolute_url }}">{{ message.post|admin_post_title }}</a>{% endif %} · {{ message.when|date:"M j, Y, g:i A" }}{% if message.email %} · {{ message.email }}{% endif %}</p></div></div>
+          <div class="wb-quote">{{ message.text|linebreaks }}</div>
+          {% if message.note %}<p class="wb-note">{{ message.note }}</p>{% endif %}
+          <form method="post" action="{% url 'site_admin:inbox_moderate' kind=message.kind pk=message.pk %}" data-quick>
+            {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+            {% if message.reply_hint and message.status == "pending" %}<textarea name="reply" rows="3" aria-label="Reply" placeholder="Reply if you like. It goes out when you approve."></textarea><p class="wb-mono">{{ message.reply_hint }}</p>{% endif %}
+            <div class="wb-bar">
+              {% if message.status != "approved" %}<button class="wb-btn" name="action" value="approve">{% if message.status == "spam" %}Not spam, show it{% else %}Approve{% endif %}</button>{% endif %}
+              {% if message.status == "pending" or message.status == "approved" %}<button class="wb-btn wb-ghost" name="action" value="reject">{% if message.status == "approved" %}Take it off the site{% else %}Not this one{% endif %}</button>{% endif %}
+              {% if message.source %}<a class="wb-link" href="{{ message.source }}" rel="noopener nofollow" target="_blank">{{ message.source_label }} ↗</a>{% endif %}
+              <span class="wb-space"></span>
+              {% if message.can_spam and message.status != "spam" %}<button class="wb-btn wb-ghost wb-hot-text" name="action" value="spam">Spam</button>{% endif %}
+              {% if message.can_spam and message.status != "pending" and message.status != "approved" %}<button class="wb-btn wb-ghost wb-hot-text" name="action" value="delete">Delete</button>{% endif %}
+            </div>
+          </form>
+        </section>
+      {% endfor %}
+    </div>
+  </div>
+  {% if page.has_other_pages %}<nav class="wb-pages" aria-label="Pages"><span class="wb-mono">Page {{ page.number }} of {{ page.paginator.num_pages }}</span><span class="wb-space"></span>{% if page.has_previous %}<a class="wb-btn wb-ghost wb-sm" href="?status={{ status }}&q={{ query|urlencode }}&page={{ page.previous_page_number }}">← Newer</a>{% endif %}{% if page.has_next %}<a class="wb-btn wb-ghost wb-sm" href="?status={{ status }}&q={{ query|urlencode }}&page={{ page.next_page_number }}">Older →</a>{% endif %}</nav>{% endif %}
+{% endif %}
+<section class="wb-card wb-nothing" data-inbox-empty{% if page.object_list %} hidden{% endif %}>
+  {% if query %}<h2>Nothing matches “{{ query }}”.</h2>{% elif status == "pending" %}<h2>All caught up.</h2><p class="wb-muted">Go write something.</p>{% else %}<h2>Nothing here.</h2>{% endif %}
+</section>
+{% endblock %}
+{% block body_end %}<script src="{% admin_static 'site_admin/js/inbox.js' %}"></script>{% endblock %}

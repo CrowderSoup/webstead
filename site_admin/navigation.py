@@ -51,34 +51,7 @@ class Place:
 
 PLACES = (
     Place("today", "Today", (Tab("Today", "dashboard"),)),
-    Place(
-        "inbox",
-        "Inbox",
-        (
-            Tab(
-                "To review",
-                "interactions",
-                ("interaction_bulk_action", "social_response_detail", "social_response_moderate"),
-            ),
-            Tab(
-                "Comments",
-                "comment_list",
-                ("comment_detail", "comment_approve", "comment_mark_spam", "comment_delete"),
-            ),
-            Tab(
-                "Webmentions",
-                "webmention_list",
-                (
-                    "webmention_create",
-                    "webmention_detail",
-                    "webmention_resend",
-                    "webmention_approve",
-                    "webmention_reject",
-                    "webmention_delete",
-                ),
-            ),
-        ),
-    ),
+    Place("inbox", "Inbox", (Tab("Inbox", "inbox"),)),
     Place(
         "content",
         "Content",
@@ -110,6 +83,18 @@ PLACES = (
         "Connections",
         (
             Tab("Collectors", "collector_list"),
+            Tab(
+                "Webmentions",
+                "webmention_list",
+                (
+                    "webmention_create",
+                    "webmention_detail",
+                    "webmention_resend",
+                    "webmention_approve",
+                    "webmention_reject",
+                    "webmention_delete",
+                ),
+            ),
             Tab("Mastodon", "mastodon_settings"),
             Tab("Strava", "strava_settings", ("strava_import",)),
             Tab(

@@ -57,6 +57,16 @@ class HiddenRepo(models.Model):
         return f"{self.project} (repo is private)"
 
 
+class SkippedWriteUp(models.Model):
+    """Busy weeks the owner chose not to write about. See ``collectors.unwritten``."""
+
+    project = models.OneToOneField("projects.Project", on_delete=models.CASCADE, related_name="skipped_write_up")
+    through = models.DateField(help_text="The Monday of the last week that was skipped.")
+
+    def __str__(self):
+        return f"{self.project} through {self.through}"
+
+
 class CollectedPost(models.Model):
     """That a collector made a post, kept even after the post is gone.
 
