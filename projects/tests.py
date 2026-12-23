@@ -300,7 +300,7 @@ class ProjectAdminTests(TestCase):
         self.client.post(url, {"kind": "release", "title": "v1", "content": "x", "project": project.pk})
         post = Post.objects.get(title="v1")
         self.assertEqual((post.kind, post.project), ("release", project))
-        self.assertContains(self.client.get(reverse("site_admin:post_list")), "Skunkworks (private)")
+        self.assertContains(self.client.get(reverse("site_admin:post_list")), 'Skunkworks <span class="wb-pill">private</span>')
 
     def test_the_post_editor_shows_the_source_but_does_not_change_it(self):
         post = Post.objects.create(
