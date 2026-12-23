@@ -1,0 +1,22 @@
+{% extends "site_admin/base.html" %}
+{% block title %}Apps and agents{% endblock %}
+{% block content %}
+<header class="wb-head"><h1>Apps and agents</h1><p>Anything that signs in with your site, and what it can do.</p></header>
+<div class="wb-two">
+  <div class="wb-stack">
+    {% if new_token %}<section class="wb-card" data-new-token><h2>Copy this now. It won't be shown again.</h2><div class="wb-log wb-note"><input type="text" readonly value="{{ new_token }}" aria-label="The token" onclick="this.select()"><button type="button" class="wb-btn wb-sm" data-copy-text="{{ new_token }}">Copy</button></div><p class="wb-label">For Claude Code, run this:</p><pre class="wb-code">claude mcp add --transport http webstead {{ mcp_url }} --header "Authorization: Bearer {{ new_token }}"</pre></section>{% endif %}
+    <section class="wb-card" data-list><h2>Can get in</h2>{% for app in apps %}{% include "site_admin/connections/_app.html" %}{% empty %}<p class="wb-muted wb-note">Nothing can, except you.</p>{% endfor %}</section>
+    {% if past %}<details class="wb-card"><summary><b>{{ past|length }} that signed in before</b> <span class="wb-mono">They'd have to ask again</span></summary>{% for client in past %}<div class="wb-row" data-row><div class="wb-grow"><h3><a href="{% url 'site_admin:app_edit' client_pk=client.pk %}">{{ client }}</a></h3>{% if client.name %}<p class="wb-mono">{{ client.client_id }}</p>{% endif %}</div><form method="post" action="{% url 'site_admin:app_remove' client_pk=client.pk %}" data-quick>{% csrf_token %}<button class="wb-link">Forget</button></form></div>{% endfor %}</details>{% endif %}
+  </div>
+  <div class="wb-stack">
+    <section class="wb-card"><h2>Connect an agent</h2>{% if mcp_enabled %}<p class="wb-muted wb-small wb-note">In Claude and most other agents, add this address as a connector. It asks you what it may do.</p><div class="wb-log wb-note"><input type="text" readonly value="{{ mcp_url }}" aria-label="Address" onclick="this.select()"><button type="button" class="wb-btn wb-ghost wb-sm" data-copy="{{ mcp_url }}">Copy</button></div>{% else %}<p class="wb-muted wb-small wb-note">Off on this site. Set MCP_ENABLED=True on the server to let agents connect.</p>{% endif %}</section>
+    <form class="wb-card wb-stack" method="post">{% csrf_token %}<div><h2>Make a token</h2><p class="wb-muted wb-small">For scripts, and agents that can't ask you.</p></div>
+      {% include "site_admin/_field.html" with field=form.name %}
+      <fieldset class="wb-checks wb-tight"><legend>{{ form.scopes.label }}</legend>{% for option in form.scopes %}<label class="wb-check">{{ option.tag }} <span>{{ option.choice_label }}</span></label>{% endfor %}{{ form.scopes.errors }}</fieldset>
+      {% include "site_admin/_field.html" with field=form.expires_in_days %}
+      <div><button class="wb-btn">Make it</button></div>
+    </form>
+    <p><a class="wb-link" href="{% url 'site_admin:app_create' %}">Register an app by hand</a></p>
+  </div>
+</div>
+{% endblock %}

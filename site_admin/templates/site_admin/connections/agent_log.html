@@ -1,0 +1,8 @@
+{% extends "site_admin/base.html" %}
+{% block title %}What agents did{% endblock %}
+{% block content %}
+<header class="wb-head"><h1>What agents did</h1><p>Everything they asked your site to do, kept for {{ retention_days }} days. Posts can be put back from their history.</p></header>
+<nav class="wb-chips wb-filter wb-swipe" aria-label="Which calls"><a class="wb-chip" href="?"{% if not status and not tool %} aria-current="page"{% endif %}>everything</a><a class="wb-chip" href="?status=tool_error"{% if status == "tool_error" %} aria-current="page"{% endif %}>didn't work</a>{% if tool %}<a class="wb-chip" href="?" aria-current="page">{{ tool }} ×</a>{% endif %}</nav>
+<section class="wb-card">{% for row in rows %}{% with log=row.log %}<details class="wb-row wb-entry"><summary><h3>{{ log.message|truncatechars:140|default:log.tool }}</h3><p class="wb-mono">{{ log.client_name|default:"an agent" }} · {{ log.tool }} · {{ log.created_at|date:"M j, g:i A" }}{% if log.status != "ok" %} · <span class="wb-hot-text">didn't work</span>{% endif %}</p></summary>{% if log.message|length > 140 %}<p>{{ log.message }}</p>{% endif %}{% if row.arguments %}<pre class="wb-code">{{ row.arguments }}</pre>{% endif %}<p><a class="wb-link" href="?tool={{ log.tool }}">Only {{ log.tool }}</a></p></details>{% endwith %}{% empty %}<p class="wb-muted">Nothing here.</p>{% endfor %}</section>
+{% include "site_admin/content/_pages.html" %}
+{% endblock %}

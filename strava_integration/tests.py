@@ -488,7 +488,7 @@ class AdminPageRenderTests(TestCase):
         response = self.client.get(reverse("site_admin:strava_settings"))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Disconnect")
-        self.assertContains(response, "Auto-post new activities")
+        self.assertContains(response, "Post new activities by themselves")
 
     def test_import_page_redirects_when_disconnected(self):
         response = self.client.get(reverse("site_admin:strava_import"))
@@ -511,7 +511,7 @@ class AdminPageRenderTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Morning Run")
-        self.assertContains(response, "Not imported")
+        self.assertContains(response, "Select Morning Run")
 
     @patch("strava_integration.tasks.import_activity_task.delay")
     def test_import_page_queues_selected_activities(self, mock_delay):

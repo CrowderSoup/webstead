@@ -382,6 +382,19 @@ summary { cursor: pointer; }
 .wb-preview p { margin: 10px 0; font-size: 14px; overflow-wrap: anywhere; }
 .wb-half { width: 34%; }
 
+/* Connections */
+.wb-card > h2 + .wb-row { border-top: 0; }
+.wb-small { font-size: 13.5px; }
+.wb-calm { padding: 16px 0; }
+.wb-calm > p:first-child { font-size: 30px; }
+.wb-code { max-width: 100%; max-height: 340px; margin: 6px 0 12px; border-radius: 10px; background: var(--admin-sunk); padding: 12px 14px; overflow: auto; font: 12.5px/1.6 var(--wb-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.wb-entry { display: block; }
+.wb-entry summary { list-style: none; }
+.wb-entry summary:hover h3 { text-decoration: underline; }
+.wb-entry[open] summary { margin-bottom: 10px; }
+.wb-end { align-self: end; }
+.wb-dates { align-items: flex-end; }
+
 .wb-note { margin-top: 16px; color: var(--admin-muted); font-size: 14px; }
 .wb-sections { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 14px; }
 .wb-section-title { display: flex; align-items: center; gap: 10px; }

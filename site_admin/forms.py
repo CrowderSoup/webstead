@@ -303,140 +303,27 @@ def _activity_type_from_mf2(mf2_data):
     return ""
 
 
-class WebmentionFilterForm(forms.Form):
-    q = forms.CharField(required=False, label="Search")
-    status = forms.ChoiceField(
-        required=False,
-        choices=[("", "Any status"), *Webmention.STATUS_CHOICES],
-        label="Status",
-    )
-    direction = forms.ChoiceField(
-        required=False,
-        choices=[
-            ("", "Any direction"),
-            ("incoming", "Incoming"),
-            ("outgoing", "Outgoing"),
-        ],
-        label="Direction",
-    )
-    mention_type = forms.ChoiceField(
-        required=False,
-        choices=[("", "Any type"), *Webmention.MENTION_CHOICES],
-        label="Type",
-    )
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        for field in self.fields.values():
-            field.widget.attrs.setdefault(
-                "class",
-                "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)",
-            )
-
-
-class ErrorLogFilterForm(forms.Form):
-    q = forms.CharField(required=False, label="Search")
-    source = forms.ChoiceField(
-        required=False,
-        choices=[
-            ("", "Any type"),
-            ("micropub", "Micropub"),
-            ("indieauth", "IndieAuth"),
-        ],
-        label="Type",
-    )
-    status_code = forms.ChoiceField(
-        required=False,
-        choices=[
-            ("", "Any status"),
-            ("400", "400"),
-            ("401", "401"),
-            ("403", "403"),
-            ("404", "404"),
-            ("405", "405"),
-            ("415", "415"),
-        ],
-        label="Status",
-    )
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        for field in self.fields.values():
-            field.widget.attrs.setdefault(
-                "class",
-                "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)",
-            )
-
-
-class IndieAuthFilterForm(forms.Form):
-    q = forms.CharField(required=False, label="Search")
-    client_id = forms.CharField(required=False, label="Client")
-    me = forms.CharField(required=False, label="Me")
-    user = forms.CharField(required=False, label="User")
-    scope = forms.CharField(required=False, label="Scope")
-    status = forms.ChoiceField(
-        required=False,
-        choices=[
-            ("", "Any status"),
-            ("active", "Active"),
-            ("revoked", "Revoked"),
-        ],
-        label="Status",
-    )
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        for field in self.fields.values():
-            field.widget.attrs.setdefault(
-                "class",
-                "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)",
-            )
-
-
 class PersonalTokenForm(forms.Form):
     """Mint a personal access token (for MCP clients and scripts)."""
 
     EXPIRY_CHOICES = [("", "Never"), ("30", "30 days"), ("90", "90 days"), ("365", "1 year")]
 
     name = forms.CharField(
-        max_length=255,
-        label="Name",
-        help_text="What uses it, e.g. \"Claude Code on my laptop\" or \"IRC bridge\".",
+        max_length=255, label="What will use it", widget=forms.TextInput(attrs={"placeholder": "Claude Code on my laptop"})
     )
     scopes = forms.MultipleChoiceField(
         choices=PERSONAL_TOKEN_SCOPES,
         widget=forms.CheckboxSelectMultiple,
         initial=["read", "draft", "media"],
-        label="Scopes",
+        label="What it can do",
     )
-    expires_in_days = forms.ChoiceField(choices=EXPIRY_CHOICES, required=False, label="Expires")
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        for name in ("name", "expires_in_days"):
-            self.fields[name].widget.attrs.setdefault(
-                "class",
-                "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)",
-            )
+    expires_in_days = forms.ChoiceField(choices=EXPIRY_CHOICES, required=False, label="Stops working after")
 
 
 class WebmentionCreateForm(forms.Form):
-    source = forms.URLField(label="Source URL")
-    target = forms.URLField(label="Target URL")
-    mention_type = forms.ChoiceField(
-        choices=Webmention.MENTION_CHOICES,
-        label="Type",
-    )
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        for field in self.fields.values():
-            field.widget.attrs.setdefault(
-                "class",
-                "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)",
-            )
-        self.fields["source"].widget.attrs.setdefault("placeholder", "https://")
-        self.fields["target"].widget.attrs.setdefault("placeholder", "https://")
+    source = forms.URLField(label="Your page", widget=forms.URLInput(attrs={"placeholder": "https://"}))
+    target = forms.URLField(label="The page it links to", widget=forms.URLInput(attrs={"placeholder": "https://"}))
+    mention_type = forms.ChoiceField(choices=Webmention.MENTION_CHOICES, label="Kind")
 
 
 class PageForm(forms.ModelForm):
@@ -764,8 +651,8 @@ class HCardEmailForm(forms.ModelForm):
 class IndieAuthClientForm(forms.ModelForm):
     redirect_uris_text = forms.CharField(
         required=False,
-        label="Redirect URIs",
-        help_text="One URI per line. Each must be http or https with no fragment.",
+        label="Where it sends you back to",
+        help_text="One address per line.",
         widget=forms.Textarea(attrs={"rows": 4, "placeholder": "https://example.com/callback"}),
     )
 
@@ -782,11 +669,6 @@ class IndieAuthClientForm(forms.ModelForm):
         if self.instance.pk and self.instance.redirect_uris:
             self.fields["redirect_uris_text"].initial = "\n".join(
                 self.instance.redirect_uris
-            )
-        for field in self.fields.values():
-            field.widget.attrs.setdefault(
-                "class",
-                "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)",
             )
 
     def clean_redirect_uris_text(self):

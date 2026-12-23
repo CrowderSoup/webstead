@@ -1,0 +1,11 @@
+{% extends "site_admin/base.html" %}
+{% block title %}Failed requests{% endblock %}
+{% block content %}
+<header class="wb-head wb-head-row"><div><h1>Failed requests</h1><p>Apps and bots that asked your site to post or sign in, and were turned away.</p></div><form method="get" class="wb-search" role="search">{% if source %}<input type="hidden" name="source" value="{{ source }}">{% endif %}<input type="search" name="q" value="{{ query }}" placeholder="Search" aria-label="Search failed requests"></form></header>
+<nav class="wb-chips wb-filter" aria-label="Which requests"><a class="wb-chip" href="?"{% if not source %} aria-current="page"{% endif %}>everything</a>{% for key, label in sources %}<a class="wb-chip" href="?source={{ key }}"{% if source == key %} aria-current="page"{% endif %}>{% if key == "micropub" %}posting{% else %}signing in{% endif %}</a>{% endfor %}</nav>
+<section class="wb-card">{% for row in rows %}{% with log=row.log %}<details class="wb-row wb-entry"><summary><h3>{{ log.error|default:"No reason recorded"|truncatechars:140 }}</h3><p class="wb-mono">{{ log.status_code }} · {{ log.method }} {{ log.path }} · {{ log.created_at|date:"M j, g:i A" }}</p></summary>
+  <p class="wb-mono">{{ log.user_agent|default:"No user agent" }}{% if log.remote_addr %} · {{ log.remote_addr }}{% endif %}</p>
+  {% if row.sent %}<p class="wb-label">In the address</p><pre class="wb-code">{{ row.sent }}</pre>{% endif %}{% if log.request_body %}<p class="wb-label">Sent</p><pre class="wb-code">{{ log.request_body }}</pre>{% endif %}{% if log.response_body %}<p class="wb-label">Answered</p><pre class="wb-code">{{ log.response_body }}</pre>{% endif %}{% if row.headers %}<p class="wb-label">Headers</p><pre class="wb-code">{{ row.headers }}</pre>{% endif %}
+</details>{% endwith %}{% empty %}<p class="wb-muted">None.</p>{% endfor %}</section>
+{% include "site_admin/content/_pages.html" %}
+{% endblock %}

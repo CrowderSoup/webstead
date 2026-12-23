@@ -1,0 +1,17 @@
+{% extends "site_admin/base.html" %}
+{% block title %}Strava{% endblock %}
+{% block content %}
+<header class="wb-head wb-head-row"><div><h1>Strava</h1><p>Your activities as posts, with maps and photos.</p></div>{% if account %}<a class="wb-btn" href="{% url 'site_admin:strava_import' %}">Bring in older ones</a>{% endif %}</header>
+<div class="wb-stack wb-narrow">
+<section class="wb-card">
+{% if account %}<div class="wb-from">{% if account.profile_photo_url %}<img class="wb-face" src="{{ account.profile_photo_url }}" alt="">{% endif %}<div class="wb-grow"><b>{{ account.display_name }}</b>{% if account.username %}<p class="wb-mono">@{{ account.username }}</p>{% endif %}</div><form method="post" action="{% url 'site_admin:strava_disconnect' %}" onsubmit="return confirm('Disconnect Strava? What was copied stays.')">{% csrf_token %}<button class="wb-btn wb-ghost wb-sm">Disconnect</button></form></div>
+{% else %}<p class="wb-muted">Not connected yet.</p><form class="wb-note" method="post" action="{% url 'strava_oauth_start' %}">{% csrf_token %}<button class="wb-btn wb-hot">Connect Strava</button></form>{% endif %}
+</section>
+{% if account %}
+<section class="wb-card">
+  <form class="wb-row" method="post" data-quick data-keep>{% csrf_token %}<input type="hidden" name="action" value="save_settings"><div class="wb-grow"><h3 id="auto">Post new activities by themselves</h3><p class="wb-muted wb-small">Private ones never do. Bring those in by hand.</p></div><input type="checkbox" class="wb-switch" role="switch" name="auto_post_enabled" aria-labelledby="auto" data-switch{% if account.auto_post_enabled %} checked{% endif %}><noscript><button class="wb-link">Save</button></noscript></form>
+  <form class="wb-row" method="post">{% csrf_token %}<div class="wb-grow"><h3>{% if account.webhook_subscription_id %}Strava tells your site right away{% else %}Your site checks once an hour{% endif %}</h3><p class="wb-muted wb-small">{% if account.webhook_subscription_id %}New, changed and deleted activities show up in seconds.{% else %}Strava can tell it right away instead, if your site is public and on https.{% endif %}</p></div><button class="wb-btn wb-ghost wb-sm" name="action" value="{% if account.webhook_subscription_id %}disable_webhook{% else %}enable_webhook{% endif %}">Turn {% if account.webhook_subscription_id %}off{% else %}on{% endif %}</button></form>
+</section>
+{% endif %}
+</div>
+{% endblock %}

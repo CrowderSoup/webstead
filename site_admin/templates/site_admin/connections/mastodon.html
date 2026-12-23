@@ -1,0 +1,9 @@
+{% extends "site_admin/base.html" %}
+{% block title %}Mastodon{% endblock %}
+{% block content %}
+<header class="wb-head"><h1>Mastodon</h1><p>Your new posts are copied here, with their likes and replies. It only asks to read, and never posts.</p></header>
+<section class="wb-card wb-narrow">
+{% if account %}<div class="wb-from">{% if account.avatar_url %}<img class="wb-face" src="{{ account.avatar_url }}" alt="">{% endif %}<div class="wb-grow"><b>{{ account.display_name|default:account.username }}</b><p class="wb-mono">@{{ account.username }}</p></div><form method="post" action="{% url 'site_admin:mastodon_disconnect' %}" onsubmit="return confirm('Disconnect Mastodon? What was copied stays.')">{% csrf_token %}<button class="wb-btn wb-ghost wb-sm">Disconnect</button></form></div>
+{% else %}<form method="post" action="{% url 'mastodon_oauth_start' %}" class="wb-stack">{% csrf_token %}<label class="wb-field"><span>Your server</span><input type="url" name="instance_url" placeholder="https://mastodon.social" required></label><div><button class="wb-btn wb-hot">Connect</button></div></form>{% endif %}
+</section>
+{% endblock %}

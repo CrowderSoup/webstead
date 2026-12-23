@@ -51,6 +51,14 @@ class IndieAuthAccessTokenQuerySet(models.QuerySet):
     def revoked(self):
         return self.filter(revoked_at__isnull=False)
 
+    def live(self):
+        """Connections that can still get in: with their token, or by refreshing it."""
+        now = timezone.now()
+        refreshable = IndieAuthRefreshToken.objects.filter(used_at=None, expires_at__gt=now).values("access_token")
+        return self.unrevoked().filter(
+            models.Q(expires_at=None) | models.Q(expires_at__gt=now) | models.Q(pk__in=refreshable)
+        )
+
     def revoke(self) -> int:
         return self.unrevoked().update(revoked_at=timezone.now())
 

@@ -12,6 +12,7 @@ from django.utils.text import Truncator
 from django.utils.timesince import timesince
 
 from site_admin.navigation import destinations, navigation
+from strava_integration import stats
 
 register = template.Library()
 
@@ -58,6 +59,18 @@ def ago(moment):
     if (timezone.now() - moment).total_seconds() < 60:
         return "just now"
     return f"{timesince(moment, depth=1)} ago"
+
+
+@register.filter
+def urldisplay(url):
+    """An address the way people say it: no scheme, no slash at the end."""
+    return url.split("://", 1)[-1].removeprefix("www.").rstrip("/")
+
+
+@register.filter
+def distance(meters):
+    """Meters in the units the site shows, like "5.2 mi"."""
+    return stats.distance_display(meters, stats.activity_units())
 
 
 @functools.cache

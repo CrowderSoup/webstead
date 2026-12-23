@@ -21,7 +21,7 @@
     <section class="wb-card" data-list>
       <div class="wb-top"><h2>Needs you</h2><a class="wb-link" href="{% url 'site_admin:inbox' %}">Inbox{% if more_waiting %} ({{ more_waiting }} more){% endif %} →</a></div>
       {% for state in broken %}
-        <div class="wb-row"><span class="wb-ico" aria-hidden="true">!</span><div class="wb-grow"><h3>{{ state.name|capfirst }} isn't working</h3><p class="wb-mono">{{ state.last_error|truncatechars:110 }}</p></div><a class="wb-btn wb-sm" href="{% url 'site_admin:collector_list' %}">Look</a></div>
+        <div class="wb-row"><span class="wb-ico" aria-hidden="true">!</span><div class="wb-grow"><h3>{{ state.label }} isn't working</h3><p class="wb-mono">{{ state.last_error|truncatechars:110 }}</p></div><a class="wb-btn wb-sm" href="{% url 'site_admin:connections' %}">Look</a></div>
       {% endfor %}
       {% for hidden in hidden_repos %}
         <div class="wb-row">{% include "site_admin/_project_icon.html" with project=hidden.project %}<div class="wb-grow"><h3>{{ hidden.project.name }}'s repo went private</h3><p class="wb-mono">The project is still public here</p></div><a class="wb-btn wb-sm" href="{% url 'site_admin:project_edit' slug=hidden.project.slug %}">Decide</a></div>
@@ -88,7 +88,7 @@
     {% endif %}
 
     {% if sources %}
-      <a class="wb-card wb-status" href="{% url 'site_admin:collector_list' %}"><span class="wb-dot{% if broken %} wb-bad{% endif %}"></span><span class="wb-grow"><b>{% if broken %}{{ broken|length }} of {{ sources }} sources need a look{% else %}Everything is connected{% endif %}</b><span class="wb-mono">{{ sources }} source{{ sources|pluralize }}{% if last_check %} · last check {{ last_check|ago }}{% endif %}</span></span><span class="wb-link">→</span></a>
+      <a class="wb-card wb-status" href="{% url 'site_admin:connections' %}"><span class="wb-dot{% if broken %} wb-bad{% endif %}"></span><span class="wb-grow"><b>{% if broken %}{{ broken|length }} of {{ sources }} sources need a look{% else %}Everything is connected{% endif %}</b><span class="wb-mono">{{ sources }} source{{ sources|pluralize }}{% if last_check %} · last check {{ last_check|ago }}{% endif %}</span></span><span class="wb-link">→</span></a>
     {% endif %}
   </div>
 </div>

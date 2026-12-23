@@ -100,6 +100,24 @@ def send_single_webmention(self, post_id: int, source_url: str, target_url: str,
         close_old_connections()
 
 
+@shared_task(ignore_result=True)
+def resend_webmention_task(webmention_id: int) -> None:
+    """Try an outgoing webmention that timed out once more."""
+    from django.db import close_old_connections
+    from micropub.models import Webmention
+    from micropub.webmention import resend_webmention
+
+    close_old_connections()
+    try:
+        mention = Webmention.objects.filter(
+            pk=webmention_id, is_incoming=False, status=Webmention.TIMED_OUT
+        ).first()
+        if mention:
+            resend_webmention(mention)
+    finally:
+        close_old_connections()
+
+
 @shared_task
 def dispatch_webmentions(post_id: int, source_url: str) -> None:
     import urllib.parse
