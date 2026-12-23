@@ -2072,13 +2072,6 @@ class McpProjectToolTests(McpTestCase):
                 self.assertEqual(type(self.shown).objects.public().filter(slug=arguments["slug"]).count(), 1)
         self.assertIn("Updated", self.ok("upsert_project", {"slug": "shown", "featured": True})["message"])
 
-    def test_bench_swap(self):
-        self.ok("upsert_project", {"slug": "skunkworks", "is_on_bench": True})
-        swapped = self.ok("upsert_project", {"slug": "shown", "is_on_bench": True, "bench_blurb": "Sync"})
-        self.assertIn("It replaced Skunkworks", swapped["message"])
-        self.assertTrue(swapped["project"]["is_on_bench"])
-        self.assertFalse(self.ok("upsert_project", {"slug": "shown", "is_on_bench": False})["project"]["is_on_bench"])
-
     def test_posts_take_show_and_filter_by_a_project(self):
         created = self.ok("create_post", {"kind": "release", "name": "v1", "content": "x", "project": "skunkworks"})
         self.assertEqual(created["project"]["visibility"], "private")

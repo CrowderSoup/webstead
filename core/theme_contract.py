@@ -68,18 +68,13 @@ EVERY_PAGE = {
     "theme": "slug, label, metadata (all of theme.json), settings (the defaults in theme.json).",
 }
 CARD = (
-    "project (name, slug, html, description, family, status, stack, color, featured, is_on_bench, repo_url, live_url, "
+    "project (name, slug, html, description, family, status, stack, color, featured, repo_url, live_url, "
     "runs_on, started_on), url, version (tag, version, released_at, prerelease, url) or None, commits_since that "
     "version, sparkline (14 weeks of start, count, percent), last_push, commit_count, recent_commits (26 weeks), "
     "write_ups (how many articles)"
 )
 TOTALS = (
     "projects, commits (since the date in since), pushed_this_month and write_ups, over all public projects."
-)
-BENCH = (
-    "What is on the bench, or None: project (bench_blurb, bench_target and all else) and snapshot (tasks as title and "
-    "state todo, doing or done; done in the last two weeks, total, percent, synced_at, is_stale). Either can be None, "
-    "so test each. The tasks are what the owner is working on, not the project's: don't show them as its own."
 )
 GOALS = (
     "Active goals: goal (title, note, start, end, mode), summary like 10.6 / 13.1 mi, current_display, "
@@ -95,7 +90,6 @@ PAGES = {
         "context": {
             "recent_posts": "The 5 latest articles.",
             "home_page": "The page chosen as homepage content, or None.",
-            "bench": BENCH,
             "project_cards": f"Public projects: {CARD}.",
             "project_totals": TOTALS,
             "release_radar": "The 5 latest release posts. Each has public_project and forge_release (tag, prerelease).",
@@ -189,7 +183,7 @@ PAGES = {
         "only_with_this_template": "/projects/<slug>/",
         "shown": "One public project.",
         "context": {
-            "project": "The project. See card. When is_on_bench, show bench_blurb and bench_target.",
+            "project": "The project. See card.",
             "card": f"Its numbers: {CARD}.",
             "last_commit": "Its newest commit (subject, url, sha, authored_at), or None.",
             "heatmap": "Commits per day: weeks (26 of 7 days from Monday, each day with date, count, level 0 to 4 and "
@@ -251,7 +245,6 @@ PAGES = {
         "shown": "The page with the slug now. /page/now/ then redirects here.",
         "context": {
             "page": "The page, or None if there isn't one: title, html, updated (a date).",
-            "bench": BENCH,
             "goals": GOALS,
             **OPEN_GRAPH,
         },

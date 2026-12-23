@@ -134,6 +134,17 @@ class PostModelTests(TestCase):
             post.content = "## Two"
             self.assertEqual([entry["title"] for entry in post.toc], ["Two"])
 
+    def test_a_release_summary_is_only_the_changes(self):
+        content = (
+            "## What's Changed\n* A theme! by @me in <https://github.com/me/app/pull/1>\n"
+            "* Fix **it** by @me in https://github.com/me/app/pull/2\n\n## New Contributors\n"
+            "* @me made their first contribution in https://github.com/me/app/pull/1\n\n"
+            "**Full Changelog**: <https://github.com/me/app/compare/v1...v2>"
+        )
+        self.assertEqual(Post(kind=Post.RELEASE, content=content).summary().split("\n"), ["A theme!", "Fix it."])
+        self.assertEqual(Post(kind=Post.RELEASE, content="By hand").summary(), "By hand")
+        self.assertIn("by @me", Post(kind=Post.NOTE, content=content).summary())
+
     def test_summary_truncates_and_strips_markdown(self):
         content = "**markdown** " + ("body " * 200)
         post = Post.objects.create(

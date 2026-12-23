@@ -10,7 +10,6 @@ from django.utils import timezone
 
 from blog import placement
 from blog.models import Post
-from collectors.bench import current_bench
 from goals.models import Goal
 from goals.progress import progress_for
 from projects.cards import public_cards, totals
@@ -18,10 +17,6 @@ from strava_integration.display import on_foot
 
 RELEASES = 5
 LATELY = 6
-
-
-def bench():
-    return cache(current_bench)
 
 
 def goals():
@@ -64,7 +59,6 @@ def home_context(settings) -> dict:
         return Post.objects.live().filter(kind=Post.ARTICLE, published_on__year=year).count()
 
     return {
-        "bench": bench(),
         "project_cards": project_cards,
         "project_totals": cache(lambda: totals(project_cards())),
         "release_radar": release_radar,

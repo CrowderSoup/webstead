@@ -22,14 +22,6 @@
   </section>
 
   <div class="row">
-    {% if project.is_on_bench %}{% if project.bench_blurb or project.bench_target %}
-    <section class="card bench w5" aria-labelledby="bench-title">
-      <div class="label"><h2 id="bench-title">On the bench</h2></div>
-      {% if project.bench_target %}<p class="bench-name">{{ project.bench_target }}</p>{% endif %}
-      {% if project.bench_blurb %}<p>{{ project.bench_blurb }}</p>{% endif %}
-    </section>
-    {% endif %}{% endif %}
-
     <section class="card w7" aria-labelledby="activity-title">
       <div class="label"><h2 id="activity-title">Activity · last {{ heatmap.weeks|length }} weeks</h2><span>{{ heatmap.total }} commit{{ heatmap.total|pluralize }}</span></div>
       {% if heatmap.total %}

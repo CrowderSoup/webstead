@@ -24,8 +24,6 @@ _TEXT_FIELDS = (
     "repo_url",
     "default_branch",
     "repo_name",
-    "bench_blurb",
-    "bench_target",
 )
 _FIELDS = (*_TEXT_FIELDS, "family", "status", "is_public", "featured", "sort_order", "started_on", "stack", "forge")
 
@@ -51,7 +49,6 @@ def _visibility(project) -> str:
 def _details(project) -> dict:
     data = {"id": project.pk, **project_ref(project)}
     data.update({field: getattr(project, field) for field in _FIELDS if field != "is_public"})
-    data["is_on_bench"] = project.is_on_bench
     data["related"] = [project_ref(related) for related in project.related_projects.all()]
     return data
 
@@ -88,7 +85,6 @@ def list_projects(ctx, arguments):
             "family": project.family,
             "forge": project.forge,
             "repo_name": project.repo_name,
-            "is_on_bench": project.is_on_bench,
             "posts": project.post_count,
         }
         for project in projects
@@ -122,8 +118,7 @@ def get_project(ctx, arguments):
         "as they are; name is required when creating. The slug identifies the project and does "
         "not change. Making a project public takes two calls: the first returns a plan and a "
         "confirm_token and saves nothing; show the user, then call again with the same arguments "
-        "plus confirm_token. Anything else applies on the first call. Only one project is on the "
-        "bench, so is_on_bench=true takes the current one off."
+        "plus confirm_token. Anything else applies on the first call."
     ),
     input_schema={
         "type": "object",
@@ -142,7 +137,6 @@ def get_project(ctx, arguments):
             "forge": {"type": "string", "enum": ["", *Project.Forge.values]},
             "repo_name": {"type": "string", "description": "owner/name on the forge. Set together with forge."},
             "related": {"type": "array", "items": {"type": "string"}, "description": "Slugs. Replaces the list."},
-            "is_on_bench": {"type": "boolean"},
             "confirm_token": {"type": "string"},
         },
         "required": ["slug"],
@@ -185,7 +179,7 @@ def upsert_project(ctx, arguments):
         return {
             "message": (
                 f"Nothing changed yet. This would make {project.name} PUBLIC: anyone could see its name, "
-                "description, links, bench notes, and commit messages, and that its posts belong to it. "
+                "description, links, and commit messages, and that its posts belong to it. "
                 "To go ahead, call upsert_project again with confirm_token."
             ),
             "plan": {"action": "create" if is_new else "update", "slug": slug, "changes": changes},
@@ -197,10 +191,4 @@ def upsert_project(ctx, arguments):
         project.save()
         if related is not None:
             project.related_projects.set(related)
-        if arguments.get("is_on_bench") and not project.is_on_bench:
-            previous = project.put_on_bench()
-            message += " It is on the bench." + (f" It replaced {previous.name}." if previous else "")
-        elif arguments.get("is_on_bench") is False and project.is_on_bench:
-            project.take_off_bench()
-            message += " It is off the bench."
     return {"message": message, "project": _details(project)}

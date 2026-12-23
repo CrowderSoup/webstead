@@ -397,7 +397,6 @@ Always available:
 
 - `recent_posts` — queryset of last 5 published articles
 - `home_page` — a `Page` object if a custom home page is set in settings, or `None`
-- `bench` — what is on the bench, or `None`. `bench.project` and `bench.snapshot` can each be `None`, so test both
 - `project_cards`, `project_totals` — public projects and totals over all of them
 - `release_radar`, `lately` — the latest releases, and the latest notes and photos
 - `goals`, `on_foot`, `articles_this_year` — active goals, this month's activities, and a count

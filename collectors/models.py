@@ -1,7 +1,6 @@
 """Shared bookkeeping for collectors: the tasks that turn activity on other
 services into posts, commits and responses here."""
 from contextlib import contextmanager
-from datetime import timedelta
 
 from django.db import models
 from django.utils import timezone
@@ -126,32 +125,6 @@ class ForgeRelease(models.Model):
     def version(self):
         """The tag without a leading v: "1.2.0" for v1.2.0."""
         return self.tag[1:] if self.tag[:1] in "vV" and self.tag[1:2].isdigit() else self.tag
-
-
-class BenchSnapshot(models.Model):
-    """The vTodo tasks tagged ``bench`` as of the last good sync. There is one row.
-
-    Read it through ``collectors.bench.current_bench``.
-    """
-
-    STALE_AFTER = timedelta(hours=1)
-
-    done = models.PositiveIntegerField(help_text="Finished in the last two weeks.")
-    total = models.PositiveIntegerField(help_text="Those and the open ones.")
-    tasks = models.JSONField(default=list, help_text='{"title", "state"} dicts; state is todo, doing or done.')
-    synced_at = models.DateTimeField()
-
-    def __str__(self):
-        return f"{self.done}/{self.total}"
-
-    @property
-    def percent(self):
-        return self.done * 100 // self.total if self.total else 0
-
-    @property
-    def is_stale(self):
-        """Several syncs in a row have failed."""
-        return timezone.now() - self.synced_at > self.STALE_AFTER
 
 
 from .social.models import SocialAuthor, SocialPost, SocialResponse  # noqa: E402,F401  (registers the models)

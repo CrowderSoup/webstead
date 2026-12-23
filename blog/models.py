@@ -1,3 +1,4 @@
+import re
 import markdown
 from datetime import datetime
 from html import unescape
@@ -14,6 +15,15 @@ from django.urls import reverse
 from django.contrib.contenttypes.fields import GenericRelation
 
 from files.models import Attachment
+
+
+def without_release_boilerplate(content):
+    """Release notes without what GitHub generates around the changes: its
+    headings, new contributors, the changelog link, and each line's author and URL."""
+    content = re.sub(r"(?m)^\*\*Full Changelog\*\*:.*$", "", content)
+    content = re.sub(r"(?m)^\* @\S+ made their first contribution in .*$", "", content)
+    content = re.sub(r"(?mi)^#+ *(What['’]s Changed|New Contributors)\s*$", "", content)
+    return re.sub(r"(?m)([.!?]?) by @\S+ in <?https?://\S+$", lambda match: match[1] or ".", content)
 
 
 class InvalidTransition(ValueError):
@@ -186,7 +196,10 @@ class Post(models.Model):
 
     def summary(self):
         """The start of the post as plain text, which a template has to escape."""
-        return Truncator(unescape(strip_tags(self.html()))).chars(500, truncate="...")
+        html = self.html()
+        if self.kind == self.RELEASE:
+            html = markdown.markdown(without_release_boilerplate(self.content), extensions=["fenced_code"])
+        return Truncator(unescape(strip_tags(html)).strip()).chars(500, truncate="...")
     
     def is_published(self):
         return self.published_on is not None

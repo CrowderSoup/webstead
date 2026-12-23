@@ -18,7 +18,7 @@ from django.utils import timezone
 
 from blog.models import Comment, Post, Tag
 from collectors.forge.digests import write_digests
-from collectors.models import BenchSnapshot, ForgeRelease
+from collectors.models import ForgeRelease
 from files.models import Attachment, File
 from goals.models import Goal, GoalItem
 from indieauth.models import IndieAuthClient
@@ -104,12 +104,11 @@ class WorkbenchThemeTests(ThemeStorageMixin, TestCase):
 
         self.shed = Project.objects.create(
             name="Shed", is_public=True, family="games", description="A shed.", color="#112233", stack=["wood"],
-            bench_blurb="New roof", bench_target="v2", repo_url="https://git.example/shed", featured=True,
+            repo_url="https://git.example/shed", featured=True,
         )
         self.todo = Project.objects.create(name="Todo", is_public=True, status="retired")
-        self.secret = Project.objects.create(name="Zephyr", description="Zephyr", bench_blurb="Zephyr")
+        self.secret = Project.objects.create(name="Zephyr", description="Zephyr")
         self.shed.related_projects.add(self.todo, self.secret)
-        self.shed.put_on_bench()
         last_week = week_start(timezone.localdate()) - timedelta(weeks=1)
         for n in range(12):
             ForgeCommit.objects.create(
@@ -158,10 +157,6 @@ class WorkbenchThemeTests(ThemeStorageMixin, TestCase):
         Goal.objects.create(title="Posts", mode="post_kinds", kinds=["article"], target=Decimal("100"), year=year)
         Goal.objects.create(title="Hikes", mode="linked_posts", tag=tag, target=Decimal("2.5"), year=year)
         Goal.objects.create(title="Far", mode="strava_best", metric="distance", target=Decimal(21000), year=year)
-        self.snapshot = BenchSnapshot.objects.create(
-            pk=1, tasks=[{"title": "Paint", "state": state} for state in ("done", "doing", "todo")], done=1, total=3,
-            synced_at=self.now,
-        )
         return article
 
     def test_every_page_of_an_empty_site(self):
@@ -170,7 +165,7 @@ class WorkbenchThemeTests(ThemeStorageMixin, TestCase):
                 body = self.get(url)
                 self.assertEqual(body.count("<h1"), 1)
         self.assertIn("Fresh sawdust", self.get("/"))
-        for name in ("On the bench", "The shop", "Release radar", "On foot", "goals"):
+        for name in ("The shop", "Release radar", "On foot", "goals"):
             self.assertNotIn(name, self.get("/"))
         project = Project.objects.create(name="Bare", is_public=True)
         self.assertNotIn("Versions", self.get(project.get_absolute_url()))
@@ -185,9 +180,9 @@ class WorkbenchThemeTests(ThemeStorageMixin, TestCase):
     def test_every_page_of_a_full_site(self):
         self.fill()
         expected = {
-            "/": ("On the bench", "Shed", "New roof", "Paint", "The shop", "Release radar", "v1.0", "On foot", "Books", "6/12"),
+            "/": ("Shed", "The shop", "Release radar", "v1.0", "On foot", "Books", "6/12"),
             "/projects/": ("Mostly cozy.", "+ 1 more", 'data-family="other"', "A shed."),
-            "/projects/shed/": ("New roof", "v2", 'class="heat"', "Versions", "Related projects", "12 commits"),
+            "/projects/shed/": ('class="heat"', "Versions", "Related projects", "12 commits"),
             "/projects/shed/?show=releases": ("v1.0",),
             "/projects/shed/?show=digests": ("week of",),
             "/stream/": ("Fish &amp; chips", "This week", 'class="u-photo"'),
@@ -198,7 +193,7 @@ class WorkbenchThemeTests(ThemeStorageMixin, TestCase):
             "/writing/": ("Start here", "Older", str(self.now.year), "By project"),
             "/writing/?q=nothing-like-it": ("Nothing matches.",),
             "/writing/?project=shed": ("about Shed",),
-            "/now/": ("Living well.", "Books", "Book 5", "+ 2 more", "New roof"),
+            "/now/": ("Living well.", "Books", "Book 5", "+ 2 more"),
             "/about/": ("Aaron", "Likes <em>soup</em>", "I build", "Start here", "Shed", 'rel="me"'),
             "/page/uses/": ("A desk.", "Aaron"),
         }
@@ -297,7 +292,6 @@ class WorkbenchThemeTests(ThemeStorageMixin, TestCase):
 
     def test_a_private_project_is_never_named(self):
         self.fill()
-        self.secret.put_on_bench()
         for url in (*PAGES, "/projects/shed/", "/blog/post/hidden-link/", "/blog/post/article/", self.digest.get_absolute_url()):
             with self.subTest(url):
                 self.assertNotIn("zephyr", self.get(url).lower())
@@ -322,20 +316,6 @@ class WorkbenchThemeTests(ThemeStorageMixin, TestCase):
             self.assertNotIn(HOSTILE, body)
             self.assertNotIn('="javascript:', body)
         self.assertIn("&lt;script&gt;", bodies[0])
-
-    def test_the_bench_has_four_cases(self):
-        def shown():
-            body = self.get("/")
-            return "On the bench" in body, "New roof" in body, "Paint" in body
-
-        self.fill()
-        self.assertEqual(shown(), (True, True, True))
-        self.shed.take_off_bench()
-        self.assertEqual(shown()[1:], (False, True))
-        BenchSnapshot.objects.all().delete()
-        self.assertNotIn('class="card bench', self.get("/"))
-        self.shed.put_on_bench()
-        self.assertEqual(shown(), (True, True, False))
 
     def test_queries_do_not_grow_with_the_site(self):
         self.fill()

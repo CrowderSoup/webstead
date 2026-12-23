@@ -36,7 +36,7 @@
       {% include "projects/_icon.html" %}
       <div>
         <a class="stretch" href="{{ project.get_absolute_url }}">Part of {{ project.name }}</a>
-        <span>{% with summary=project.summary %}{% if summary %}{{ summary|truncatechars:80 }} · {% endif %}{% endwith %}{% if project.is_on_bench %}on the bench{% else %}{{ project.get_status_display|lower }}{% endif %}{% if project_write_up_count %} · {{ project_write_up_count }} write-up{{ project_write_up_count|pluralize }}{% endif %}</span>
+        <span>{% with summary=project.summary %}{% if summary %}{{ summary|truncatechars:80 }} · {% endif %}{% endwith %}{{ project.get_status_display|lower }}{% if project_write_up_count %} · {{ project_write_up_count }} write-up{{ project_write_up_count|pluralize }}{% endif %}</span>
       </div>
       <span class="go" aria-hidden="true">project page →</span>
     </div>

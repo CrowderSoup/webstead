@@ -46,7 +46,7 @@
     </section>
 
     <section class="rounded-3xl border border-(--admin-border) bg-(--admin-surface) p-6 shadow-xs">
-      <h2 class="font-semibold">Commits, releases and the bench</h2>
+      <h2 class="font-semibold">Commits and releases</h2>
       <p class="mt-1 text-sm text-(--admin-muted)">All optional, and set with environment variables. Webhooks go to <code>{{ request.scheme }}://{{ request.get_host }}{% url 'forge_webhook' %}</code>.</p>
       <ul class="mt-4 divide-y divide-(--admin-border)">
         {% for label, is_set, variables in setup %}
@@ -56,9 +56,6 @@
           </li>
         {% endfor %}
       </ul>
-      {% if bench %}
-        <p class="mt-4 text-sm text-(--admin-muted)">On the bench: {% if bench.project %}{{ bench.project.name }}{% else %}no project{% endif %}{% if bench.snapshot %}, {{ bench.snapshot.done }} of {{ bench.snapshot.total }} tasks done as of {{ bench.snapshot.synced_at|date:"M j, Y H:i" }}{% if bench.snapshot.is_stale %} (out of date){% endif %}{% else %}, no tasks tagged bench{% endif %}.</p>
-      {% endif %}
     </section>
   </div>
 {% endblock %}

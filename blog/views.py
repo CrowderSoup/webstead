@@ -103,7 +103,7 @@ def _local_slug(target_url, request):
 
 def _local_posts(slugs):
     """Posts that a response here may be to, by slug."""
-    posts = Post.objects.live().filter(slug__in=[slug for slug in slugs if slug]).only("slug", "title", "content")
+    posts = Post.objects.live().filter(slug__in=[slug for slug in slugs if slug]).only("slug", "title", "content", "kind")
     return {post.slug: post for post in posts}
 
 

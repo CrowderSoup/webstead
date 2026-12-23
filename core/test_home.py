@@ -1,15 +1,12 @@
 """The homepage's sections."""
 from datetime import timedelta
 from decimal import Decimal
-from unittest import mock
 
-from django.template import Context, Template
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from blog.models import Post
-from collectors.bench import Bench
-from collectors.models import BenchSnapshot, ForgeRelease
+from collectors.models import ForgeRelease
 from goals.models import Goal
 from projects.models import ForgeCommit, Project
 from strava_integration.models import StravaActivity
@@ -34,7 +31,6 @@ class HomeTests(TestCase):
         )
 
     def test_an_empty_site_has_empty_sections(self):
-        self.assertIsNone(self.section("bench"))
         self.assertIsNone(self.section("on_foot"))
         for name in ("project_cards", "release_radar", "lately", "goals"):
             self.assertEqual(self.section(name), [], name)
@@ -93,26 +89,6 @@ class HomeTests(TestCase):
         self.assertEqual(self.section("release_radar"), [])
         self.assertEqual([post.title for post in self.section("lately")], ["n0", "n2", "n4", "n6"])
         self.assertEqual(self.section("articles_this_year"), 0)
-
-    def test_the_bench_needs_a_public_project_or_tasks(self):
-        Project.objects.create(name="Shed", is_on_bench=True, bench_blurb="Walls")
-        self.assertIsNone(self.section("bench"))
-        Project.objects.update(is_public=True)
-        bench = self.section("bench")
-        self.assertEqual((bench.project.bench_blurb, bench.snapshot), ("Walls", None))
-
-    def test_the_bench_shows_whichever_part_there_is(self):
-        template = (
-            "{% if bench.project %}on {{ bench.project.name }}{% endif %}"
-            "{% if bench.snapshot %}{{ bench.snapshot.done }}/{{ bench.snapshot.total }}{% endif %}"
-        )
-        project, tasks = Project(name="Shed"), BenchSnapshot(done=1, total=4)
-        for bench, shown in (
-            (None, ""), (Bench(project, None), "on Shed"), (Bench(None, tasks), "1/4"), (Bench(project, tasks), "on Shed1/4"),
-        ):
-            with mock.patch("core.home.current_bench", return_value=bench):
-                context = home_context(SiteConfiguration.get_solo())
-            self.assertEqual(Template(template).render(Context(context)), shown)
 
     def test_goals_are_the_active_ones(self):
         Goal.objects.create(title="Posts", mode="post_kinds", kinds=["note"], target=Decimal(2), year=timezone.now().year)

@@ -7,7 +7,7 @@ from django.urls import reverse
 from django.views.decorators.csrf import csrf_exempt
 
 from . import theme_pages
-from .home import bench, goals, home_context
+from .home import goals, home_context
 from .models import Page, SiteConfiguration
 from .og import absolute_url, first_attachment_image_url, summarize_markdown
 from blog import placement
@@ -83,7 +83,7 @@ def page(request, slug):
 @theme_pages.theme_page("now")
 def now(request):
     context = _page_context(request, _page("now"), title="Now", url=reverse("now"))
-    context |= {"bench": bench(), "goals": goals()}
+    context["goals"] = goals()
     return render(request, theme_pages.TEMPLATES["now"], context)
 
 
