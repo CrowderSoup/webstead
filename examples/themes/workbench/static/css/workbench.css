@@ -63,6 +63,15 @@ main:focus { outline: none; }
 .site-header { display: flex; align-items: center; gap: 16px; padding: 6px 4px 22px; flex-wrap: wrap; }
 .logo { font: 700 22px var(--display); letter-spacing: -.02em; text-decoration: none; display: flex; align-items: center; gap: 10px; }
 .logo i { width: 30px; height: 30px; border-radius: 9px; background: var(--hot); display: grid; place-items: center; color: #fff; font: 700 15px var(--display); }
+.logo-mark { width: 40px; height: 40px; object-fit: contain; flex-shrink: 0; display: block; transition: transform .15s ease; }
+.logo:hover .logo-mark { transform: rotate(-6deg) scale(1.06); }
+.logo-dark { display: none; }
+:root[data-theme="dark"] .logo-light { display: none; }
+:root[data-theme="dark"] .logo-dark { display: block; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .logo-light { display: none; }
+  :root:not([data-theme="light"]) .logo-dark { display: block; }
+}
 .live { font: 12px var(--mono); display: flex; align-items: center; gap: 8px; padding: 7px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); text-decoration: none; }
 .live:hover { border-color: var(--ink); }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--go); box-shadow: 0 0 0 4px var(--go-soft); animation: pulse 2s infinite; flex-shrink: 0; }

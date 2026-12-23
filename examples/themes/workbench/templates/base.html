@@ -13,7 +13,9 @@
         if (saved === "light" || saved === "dark") document.documentElement.dataset.theme = saved;
       } catch { /* storage is off: follow the system */ }
     </script>
-    <link rel="icon" href="{% if settings.favicon_id %}{{ settings.favicon.file.url }}{% else %}{% static 'favicon.svg' %}{% endif %}">
+    <link rel="icon" href="{% theme_static 'img/favicon.svg' %}" type="image/svg+xml">
+    <link rel="icon" href="{% theme_static 'img/favicon.ico' %}" sizes="48x48">
+    <link rel="apple-touch-icon" href="{% theme_static 'img/apple-touch-icon.png' %}">
     <link rel="preload" href="{% theme_static 'fonts/space-grotesk-latin.woff2' %}" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="{% theme_static 'fonts/inter-latin.woff2' %}" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="{% theme_static 'css/fonts.css' %}">
@@ -54,7 +56,7 @@
     <a class="skip-link" href="#content">Skip to content</a>
     <div class="wrap">
       <header class="site-header">
-        <a class="logo" href="/" rel="home"><i aria-hidden="true">{{ theme.settings.logo_initials }}</i>{{ settings.title|default:"Home" }}</a>
+        <a class="logo" href="/" rel="home"><img class="logo-mark logo-light" src="{% theme_static 'img/crowdersoup-logo.png' %}" alt="" width="40" height="40"><img class="logo-mark logo-dark" src="{% theme_static 'img/crowdersoup-logo-dark.png' %}" alt="" width="40" height="40">{{ settings.title|default:"Home" }}</a>
         {% with commit=live_commit %}{% if commit %}
         <a class="live" href="{{ commit.project.get_absolute_url }}"><span class="dot" aria-hidden="true"></span>{{ commit.project.slug }} · pushed {% include "core/_day.html" with day=commit.authored_at %}</a>
         {% endif %}{% endwith %}
