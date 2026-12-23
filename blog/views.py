@@ -26,7 +26,7 @@ from core import theme_pages
 from .responses import responses_for, social_responses_for
 from core.models import SiteConfiguration
 from core.theme_pages import get_posts_index_url, should_redirect_posts_index
-from core.og import absolute_url, first_attachment_image_url
+from core.og import absolute_url, first_attachment_image_url, first_html_image_url
 from micropub.models import Webmention
 from strava_integration.display import stored_metrics
 
@@ -324,6 +324,8 @@ def _post_context(request, post, *, comment_form=None):
         og_image_alt = first_photo.asset.alt_text or ""
     else:
         og_image, og_image_alt = first_attachment_image_url(post.attachments.all())
+    if not og_image:
+        og_image, og_image_alt = first_html_image_url(post.html())
 
     mf2 = post.mf2 if isinstance(post.mf2, dict) else {}
     event_data = mf2.get("event") if post.kind == Post.EVENT else None

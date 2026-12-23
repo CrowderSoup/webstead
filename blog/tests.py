@@ -122,6 +122,13 @@ class PostModelTests(TestCase):
     def test_no_headings_means_an_empty_toc(self):
         self.assertEqual(Post.objects.create(title="T", content="Just text").toc, [])
 
+    def test_markdown_tables_render_as_html_tables(self):
+        content = "| Name | Value |\n| --- | ---: |\n| Wren | 0.2ms |\n"
+        html = Post.objects.create(title="T", content=content).html()
+        self.assertIn("<table>", html)
+        self.assertIn("<th>Name</th>", html)
+        self.assertIn('<td style="text-align: right;">0.2ms</td>', html)
+
     def test_a_post_page_renders_the_markdown_once(self):
         post = Post.objects.create(title="T", content="## One", published_on=timezone.now())
 
@@ -1993,3 +2000,43 @@ class FeedPlacementTests(TestCase):
             placement.merge({"like": "hidden"}, {"note": "main_feed", "photo": "hidden"}),
             {"like": "hidden", "photo": "hidden"},
         )
+
+
+class PostOpenGraphImageTests(TestCase):
+    def test_article_uses_first_inline_markdown_image_for_og_preview(self):
+        post = Post.objects.create(
+            title="Wren in Blood",
+            slug="wren-og-test",
+            kind=Post.ARTICLE,
+            content="Intro\n\n![wren logo](https://cdn.example/wren.png)\n",
+            published_on=timezone.now(),
+        )
+        response = self.client.get(reverse("post", kwargs={"slug": post.slug}))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["og_image"], "https://cdn.example/wren.png")
+        self.assertEqual(response.context["og_image_alt"], "wren logo")
+        self.assertContains(response, '<meta property="og:image" content="https://cdn.example/wren.png">')
+        self.assertContains(response, '<meta name="twitter:image" content="https://cdn.example/wren.png">')
+
+    def test_attachment_image_takes_precedence_over_inline_markdown_image(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from files.models import Attachment, File
+
+        post = Post.objects.create(
+            title="Photo with inline",
+            slug="photo-inline-og-test",
+            kind=Post.PHOTO,
+            content="![inline](https://cdn.example/inline.png)",
+            published_on=timezone.now(),
+        )
+        asset = File.objects.create(
+            kind=File.IMAGE,
+            file=SimpleUploadedFile("attached.png", b"png-bytes", content_type="image/png"),
+            alt_text="Attached photo",
+        )
+        Attachment.objects.create(content_object=post, asset=asset, role="photo")
+
+        response = self.client.get(reverse("post", kwargs={"slug": post.slug}))
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.context["og_image"].endswith(asset.file.url))
+        self.assertEqual(response.context["og_image_alt"], "Attached photo")

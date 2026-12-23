@@ -44,7 +44,7 @@ class Page(models.Model):
         return self.updated_at or self.published_on
 
     def html(self):
-        md = markdown.Markdown(extensions=["fenced_code"])
+        md = markdown.Markdown(extensions=["fenced_code", "tables"])
         return mark_safe(md.convert(self.content))
 
 
