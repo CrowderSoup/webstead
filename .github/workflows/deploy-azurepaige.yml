@@ -1,18 +1,28 @@
 name: Deploy azurepaige-art
 
-# Manual until azurepaige.art has been cut over to this codebase. After that, add
-# `push: branches: [dev]` so both sites deploy from the same branch.
+# Runs after crowdersoup.com has deployed from dev, with the same commit. A deploy
+# that fails there never gets here, and the shared host does one at a time.
 on:
+  workflow_run:
+    workflows: [Deploy]
+    types: [completed]
+    branches: [dev]
   workflow_dispatch:
+
+concurrency:
+  group: deploy-azurepaige
 
 env:
   SSH_PRIVATE_KEY: ${{ secrets.CROWDER_CLOUD_SSH_KEY }}
 
 jobs:
   deploy:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - uses: ruby/setup-ruby@v1
         with:
