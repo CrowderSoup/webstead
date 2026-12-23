@@ -5,6 +5,7 @@ from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models
 from django.db.models import Q
+from django.utils import timezone
 from django.utils.text import slugify
 
 from blog.models import Post, Tag
@@ -14,6 +15,16 @@ from strava_integration.models import SPORT_TYPES
 class GoalQuerySet(models.QuerySet):
     def active(self):
         return self.filter(is_active=True)
+
+    def current(self):
+        """What the site shows: goals that have begun, and only the newest year's.
+
+        Next year's goals can be set up early, and take over on January 1.
+        """
+        today = timezone.localdate()
+        begun = self.active().filter(Q(year__lte=today.year) | Q(starts_on__lte=today))
+        newest = Goal.objects.active().filter(year__lte=today.year).order_by("-year").values("year")[:1]
+        return begun.filter(Q(year=None) | Q(year=newest))
 
 
 class Goal(models.Model):
@@ -27,10 +38,10 @@ class Goal(models.Model):
     ITEMS = "items"
     STRAVA_BEST = "strava_best"
     MODE_CHOICES = [
-        (LINKED_POSTS, "Linked posts (by tag, or picked one by one)"),
-        (POST_KINDS, "All posts of some kinds"),
-        (ITEMS, "Items added by hand"),
-        (STRAVA_BEST, "Best single Strava activity"),
+        (LINKED_POSTS, "Posts you pick"),
+        (POST_KINDS, "Every post of a kind"),
+        (ITEMS, "Things you log"),
+        (STRAVA_BEST, "Your best on Strava"),
     ]
 
     DISTANCE = "distance"
@@ -63,6 +74,8 @@ class Goal(models.Model):
     # Linked posts
     tag = models.ForeignKey(Tag, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     posts = models.ManyToManyField(Post, blank=True, related_name="goals")
+    # Posts the owner said don't count, so the admin stops asking.
+    declined = models.ManyToManyField(Post, blank=True, related_name="+")
     # All posts of some kinds
     kinds = models.JSONField(default=list, blank=True)
     # Best Strava activity

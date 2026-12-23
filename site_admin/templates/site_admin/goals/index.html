@@ -1,55 +1,24 @@
 {% extends "site_admin/base.html" %}
-
 {% block title %}Goals{% endblock %}
-
 {% block content %}
-  <div class="flex flex-col gap-6">
-    <section class="flex flex-wrap items-center justify-between gap-4">
-      <div>
-        <div class="text-sm uppercase tracking-[0.2em] text-(--admin-muted)">Content</div>
-        <h1 class="text-2xl font-semibold">Goals</h1>
-        <p class="mt-1 text-sm text-(--admin-muted)">Things to reach this year, counted from posts, Strava, or a list you keep.</p>
-      </div>
-      <a
-        href="{% url 'site_admin:goal_create' %}"
-        class="rounded-full bg-(--admin-accent) px-4 py-2 text-sm font-semibold text-white transition hover:bg-(--admin-accent-strong)"
-      >
-        New goal
-      </a>
-    </section>
-
-    <section class="rounded-3xl border border-(--admin-border) bg-(--admin-surface) p-6 shadow-xs">
-      <div class="grid gap-4 md:grid-cols-2">
-        {% for progress in goals %}
-          <div class="flex flex-col gap-4 rounded-2xl border border-(--admin-border) bg-white p-4">
-            <div>
-              <div class="text-sm text-(--admin-muted)">
-                {% if progress.goal.year %}{{ progress.goal.year|stringformat:"d" }}{% else %}{{ progress.goal.starts_on|date:"M j, Y" }} – {{ progress.goal.ends_on|date:"M j, Y" }}{% endif %}
-              </div>
-              <div class="text-lg font-semibold">{{ progress.goal.title }}</div>
-            </div>
-            <div>
-              <progress class="w-full" max="100" value="{{ progress.percent }}" aria-label="{{ progress.goal.title }}"></progress>
-              <div class="text-sm text-(--admin-muted)">{{ progress.summary }} ({{ progress.percent }}%)</div>
-            </div>
-            <div class="flex flex-wrap items-center justify-between gap-3">
-              <span class="rounded-full bg-(--admin-bg) px-3 py-1 text-xs font-semibold uppercase tracking-wide text-(--admin-muted)">
-                {% if progress.goal.is_active %}Active{% else %}Inactive{% endif %}
-              </span>
-              <a
-                href="{% url 'site_admin:goal_edit' goal_id=progress.goal.pk %}"
-                class="rounded-full border border-(--admin-border) px-3 py-1 text-xs font-semibold text-(--admin-ink) transition hover:bg-(--admin-bg)"
-              >
-                Edit
-              </a>
-            </div>
-          </div>
-        {% empty %}
-          <div class="rounded-2xl border border-dashed border-(--admin-border) bg-(--admin-bg) p-6 text-center text-sm text-(--admin-muted)">
-            No goals yet.
-          </div>
-        {% endfor %}
-      </div>
-    </section>
-  </div>
+<header class="wb-head wb-head-row"><div><h1>{% if cards %}{{ year|stringformat:"d" }} goals{% else %}Goals{% endif %}</h1><p>{% if upcoming %}They show on your site from January 1.{% else %}They show on your homepage and Now page.{% endif %}</p></div>
+  <div class="wb-bar">{% if years|length > 1 %}<nav class="wb-chips" aria-label="Year">{% for option in years %}<a class="wb-chip" href="?year={{ option|stringformat:'d' }}"{% if option == year %} aria-current="page"{% endif %}>{{ option|stringformat:"d" }}</a>{% endfor %}</nav>{% endif %}
+  {% if start_year %}<form method="post" action="{% url 'site_admin:goal_start_year' %}">{% csrf_token %}<button class="wb-btn wb-ghost" title="Copies your last goals, with nothing counted yet">Start {{ start_year|stringformat:"d" }}</button></form>{% endif %}
+  <a class="wb-btn" href="{% url 'site_admin:goal_create' %}">New goal</a></div>
+</header>
+{% if cards %}
+<div class="wb-halves">
+{% for card in cards %}{% with goal=card.goal progress=card.progress %}
+  <section class="wb-card" id="goal-{{ goal.pk }}">
+    <div class="wb-top wb-tight"><h2><a href="{% url 'site_admin:goal_edit' goal_id=goal.pk %}">{{ goal.title }}</a></h2><span class="wb-big">{{ progress.current_display }}<small class="wb-mono"> /{{ progress.target_display }}{% if goal.mode == "strava_best" %} {{ progress.unit }}{% endif %}</small></span></div>
+    <span class="wb-track" role="progressbar" aria-label="{{ goal.title }}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ progress.percent }}"><i style="width:{{ progress.percent }}%"></i></span>
+    <p class="wb-mono wb-goal-how">{{ card.how }}{% if card.togo %} · {{ card.togo }}{% endif %}{% if not goal.is_active %} · <span class="wb-pill wb-warn">not on your site</span>{% endif %}{% if not goal.year %} · {{ goal.starts_on|date:"M j, Y" }} to {{ goal.ends_on|date:"M j, Y" }}{% endif %}</p>
+    {% if goal.mode == "items" %}<form class="wb-log" method="post" action="{% url 'site_admin:goal_log' goal_id=goal.pk %}" data-quick data-refresh="#goal-{{ goal.pk }}">{% csrf_token %}<input name="title" placeholder="Title" aria-label="Title" maxlength="512" required><input name="creator" placeholder="Who made it" aria-label="Who made it" maxlength="255"><button class="wb-btn wb-sm">Add</button></form>{% endif %}
+    {% for post in card.might_count %}<div class="wb-row" data-row><span class="wb-ico" aria-hidden="true">?</span><div class="wb-grow"><h3><a href="{{ post.get_absolute_url }}">{{ post|admin_post_title }}</a></h3><p class="wb-mono">{{ post.published_on|date:"M j" }} · Does it count?</p></div><form class="wb-actions wb-bar" method="post" action="{% url 'site_admin:goal_count' goal_id=goal.pk %}" data-quick data-refresh="#goal-{{ goal.pk }}">{% csrf_token %}<input type="hidden" name="post" value="{{ post.pk }}"><button class="wb-btn wb-sm" name="answer" value="yes">Count it</button><button class="wb-btn wb-ghost wb-sm" name="answer" value="no">No</button></form></div>{% endfor %}
+    {% for item in progress.items|slice:":3" %}<div class="wb-row"><span class="wb-ico wb-plain" aria-hidden="true">✓</span><div class="wb-grow"><h3>{% if item.url %}<a href="{{ item.url }}">{{ item.title|default:"Untitled" }}</a>{% else %}{{ item.title }}{% endif %}</h3><p class="wb-mono">{{ item.creator }}{% if item.creator and item.date %} · {% endif %}{{ item.date|date:"M j" }}{% if item.detail %} · {{ item.detail }}{% endif %}</p></div></div>{% endfor %}
+    {% if progress.items|length > 3 %}<p class="wb-goal-more"><a class="wb-link" href="{% url 'site_admin:goal_edit' goal_id=goal.pk %}">{{ progress.items|length|add:"-3" }} more →</a></p>{% endif %}
+  </section>
+{% endwith %}{% endfor %}
+</div>
+{% else %}<section class="wb-card wb-nothing"><h2>No goals yet.</h2><p class="wb-muted">Read 12 books, publish 40 posts, run a half marathon. Some count themselves.</p><p><a class="wb-btn" href="{% url 'site_admin:goal_create' %}">Set one</a></p></section>{% endif %}
 {% endblock %}

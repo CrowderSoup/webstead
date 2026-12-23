@@ -1,0 +1,9 @@
+{% extends "site_admin/base.html" %}
+{% block title %}Add from a repo{% endblock %}
+{% block content %}
+<header class="wb-head"><p><a class="wb-link" href="{% url 'site_admin:project_list' %}">← Projects</a></p><h1>Add from a repo</h1><p>The name, description and logo fill in. You can change them after.</p></header>
+<form method="post" class="wb-card wb-stack wb-narrow">{% csrf_token %}
+  {% include "site_admin/_field.html" with field=form.repo %}
+  <div class="wb-bar"><button class="wb-btn wb-hot">Add it</button><a class="wb-btn wb-ghost" href="{% url 'site_admin:project_create' %}">It has no repo</a></div>
+</form>
+{% endblock %}

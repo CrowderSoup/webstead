@@ -13,19 +13,6 @@ from strava_integration.models import SPORT_TYPES
 from .models import Goal, GoalItem
 from .progress import target_from_si, target_to_si
 
-_INPUT_CLASS = (
-    "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs "
-    "focus:border-(--admin-accent) focus:ring-(--admin-accent)"
-)
-_CHECKBOX_CLASS = "h-4 w-4 rounded border-(--admin-border) text-(--admin-accent) focus:ring-(--admin-accent)"
-
-
-def _style(fields):
-    for field in fields.values():
-        checkbox = isinstance(field.widget, (forms.CheckboxInput, forms.CheckboxSelectMultiple))
-        field.widget.attrs.setdefault("class", _CHECKBOX_CLASS if checkbox else _INPUT_CLASS)
-
-
 def _date_input():
     return forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")
 
@@ -59,7 +46,8 @@ class GoalForm(forms.ModelForm):
             "kinds", "metric", "activity_types", "order", "is_active",
         ]
         widgets = {
-            "note": forms.Textarea(attrs={"rows": 3}),
+            "note": forms.Textarea(attrs={"rows": 2}),
+            "mode": forms.RadioSelect,
             "starts_on": _date_input(),
             "ends_on": _date_input(),
         }
@@ -69,8 +57,9 @@ class GoalForm(forms.ModelForm):
         goal = self.instance
         self.units = stats.activity_units()
         self.fields["activity_types"].widget.attrs["list"] = "sport-type-options"
-        self.fields["target"].help_text = (
-            f"For a Strava goal: {'km' if self.units == 'metric' else 'miles'} for distance, minutes for moving time, "
+        self.fields["target"].help_text = ""
+        self.fields["metric"].help_text = (
+            f"The number is in {'km' if self.units == 'metric' else 'miles'} for distance, minutes for moving time, "
             f"{'meters' if self.units == 'metric' else 'feet'} for elevation."
         )
         self.initial["activity_types"] = ", ".join(goal.activity_types)
@@ -80,9 +69,10 @@ class GoalForm(forms.ModelForm):
             self.initial["posts_text"] = "\n".join(goal.posts.values_list("slug", flat=True))
             if goal.mode == Goal.STRAVA_BEST:
                 self.initial["target"] = target_from_si(goal.target, goal.metric, self.units)[0]
+            else:
+                self.initial["target"] = f"{goal.target.normalize():f}"
         else:
             self.initial.setdefault("year", timezone.localdate().year)
-        _style(self.fields)
 
     def clean_activity_types(self):
         known = {name.lower(): name for name in SPORT_TYPES}
@@ -140,9 +130,5 @@ class GoalItemForm(forms.ModelForm):
         fields = ["title", "creator", "date", "url"]
         widgets = {"date": _date_input(), "url": forms.URLInput(attrs={"placeholder": "https://"})}
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        _style(self.fields)
 
-
-GoalItemFormSet = inlineformset_factory(Goal, GoalItem, form=GoalItemForm, extra=3, can_delete=True)
+GoalItemFormSet = inlineformset_factory(Goal, GoalItem, form=GoalItemForm, extra=1, can_delete=True)

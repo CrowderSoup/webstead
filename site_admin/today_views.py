@@ -90,7 +90,7 @@ def today(request):
             .annotate(edited=Max("revisions__created_at"))
             .order_by("-edited", "-pk")[:5],
             "scheduled_posts": posts.filter(published_on__gt=now).order_by("published_on")[:5],
-            "goals": progress_for(Goal.objects.active().filter(year=now.year)),
+            "goals": progress_for(Goal.objects.current()),
             "last_check": max((state.last_success_at for state in collectors if state.last_success_at), default=None),
             "sources": len(collectors),
             "projects": Project.objects.order_by("name"),
