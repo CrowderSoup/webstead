@@ -135,10 +135,6 @@ Only posts made after you connect are collected. `manage.py backfill_social --dr
 
 Themes can include `blog/social_responses.html`, or use `post_responses` (webmentions, comments and these together) in their own markup; see `blog/responses.py`.
 
-### The bench
-
-With `VTODO_API_URL` and `VTODO_API_TOKEN` set, every vTodo task tagged `bench` is copied here every ten minutes, from any workspace the token can see. **Tagging a task makes its title public.** Taking the tag off removes it at the next sync. Only the title and state are stored, and a finished task counts for two weeks. vTodo tokens have no scopes. This site only reads with it, but the safest token is one from an account that is just a viewer in the workspaces.
-
 ## Admin UX roadmap
 
 The first admin UX foundation is complete on the `admin-ux-foundation` branch. It covers the publishing workflow and post composer, posts workspace, moderation inbox, pages, media library, site settings, navigation editor, and profile editor. This work should be reviewed and merged into `dev` before starting the next layer. The `main` branch deploys Azure's blog, while `dev` deploys the more experimental installation, so do not target `main` directly with bleeding-edge admin work.

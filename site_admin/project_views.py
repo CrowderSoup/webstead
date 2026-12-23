@@ -50,21 +50,3 @@ def project_delete(request, slug):
     project.delete()
     messages.success(request, f"Deleted {project.name}. Its posts are still here, without a project.")
     return redirect("site_admin:project_list")
-
-
-@require_POST
-def project_bench(request, slug):
-    """Put a project on the bench, or take it off with ``action=remove``."""
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    project = get_object_or_404(Project, slug=slug)
-    if request.POST.get("action") == "remove":
-        project.take_off_bench()
-        messages.success(request, f"{project.name} is off the bench.")
-    else:
-        previous = project.put_on_bench()
-        replaced = f" It replaced {previous.name}." if previous else ""
-        messages.success(request, f"{project.name} is on the bench.{replaced}")
-    return redirect("site_admin:project_list")

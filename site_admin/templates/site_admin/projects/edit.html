@@ -33,7 +33,7 @@
         {% if form.needs_public_confirmation %}
           <div class="mt-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700">
             <p class="font-semibold">Make this project public?</p>
-            <p class="mt-1">Anyone will be able to see its name, description, links, bench notes, and commit messages, and that its posts belong to it.</p>
+            <p class="mt-1">Anyone will be able to see its name, description, links, and commit messages, and that its posts belong to it.</p>
             <label for="{{ form.confirm_public.id_for_label }}" class="mt-3 flex items-center gap-2 font-semibold">{{ form.confirm_public }}<span>{{ form.confirm_public.label }}</span></label>
           </div>
         {% else %}{{ form.is_public.errors }}{% endif %}

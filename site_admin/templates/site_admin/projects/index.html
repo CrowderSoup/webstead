@@ -22,16 +22,10 @@
                 <div class="flex flex-wrap items-center gap-2">
                   <a href="{% url 'site_admin:project_edit' slug=project.slug %}" class="font-semibold text-(--admin-ink)">{{ project.name }}</a>
                   {% include "site_admin/projects/_visibility.html" %}
-                  {% if project.is_on_bench %}<span class="rounded-full bg-(--admin-accent) px-3 py-1 text-xs font-semibold text-white">On the bench</span>{% endif %}
                 </div>
                 <div class="mt-2 text-xs text-(--admin-muted)">{{ project.get_status_display }}{% if project.family %} · {{ project.get_family_display }}{% endif %}{% if project.repo_name %} · {{ project.repo_name }}{% endif %} · {{ project.post_count }} post{{ project.post_count|pluralize }}</div>
               </div>
               <div class="flex flex-wrap items-center gap-2">
-                <form method="post" action="{% url 'site_admin:project_bench' slug=project.slug %}">
-                  {% csrf_token %}
-                  {% if project.is_on_bench %}<input type="hidden" name="action" value="remove">{% endif %}
-                  <button type="submit" class="rounded-full border border-(--admin-border) px-3 py-1 text-xs font-semibold text-(--admin-ink) transition hover:bg-(--admin-bg)">{% if project.is_on_bench %}Take off the bench{% else %}Put on the bench{% endif %}</button>
-                </form>
                 <a href="{% url 'site_admin:project_edit' slug=project.slug %}" class="rounded-full border border-(--admin-border) px-3 py-1 text-xs font-semibold text-(--admin-ink) transition hover:bg-(--admin-bg)">Edit</a>
               </div>
             </article>

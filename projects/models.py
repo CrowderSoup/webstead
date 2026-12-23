@@ -10,7 +10,7 @@ import markdown
 
 from django.core.exceptions import ValidationError
 from django.core.validators import RegexValidator
-from django.db import models, transaction
+from django.db import models
 from django.db.models import Q
 from django.db.models.functions import Lower
 from django.urls import reverse
@@ -33,10 +33,6 @@ class ProjectQuerySet(models.QuerySet):
     def public(self):
         """The only projects a public reader may name or link to."""
         return self.filter(is_public=True)
-
-    def on_bench(self):
-        """The project on the bench, or None. Chain after ``public()`` for public pages."""
-        return self.filter(is_on_bench=True).first()
 
     def match_repo(self, forge, repo_name, repo_id=""):
         """The project a webhook's repo belongs to, or None.
@@ -125,10 +121,6 @@ class Project(models.Model):
         help_text="The forge's own id for the repo, learned from its first webhook. It survives renames.",
     )
 
-    is_on_bench = models.BooleanField(default=False, editable=False)
-    bench_blurb = models.CharField(max_length=500, blank=True, help_text="What you're doing on it right now.")
-    bench_target = models.CharField(max_length=255, blank=True, help_text="What done looks like, e.g. v1.0.")
-
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -137,11 +129,6 @@ class Project(models.Model):
     class Meta:
         ordering = ["sort_order", "name"]
         constraints = [
-            models.UniqueConstraint(
-                fields=["is_on_bench"],
-                condition=Q(is_on_bench=True),
-                name="projects_one_on_bench",
-            ),
             # Forges treat owner/name as case-insensitive.
             models.UniqueConstraint(
                 "forge",
@@ -192,21 +179,6 @@ class Project(models.Model):
     def public_related(self):
         """Related projects a public page may show."""
         return self.related_projects.public()
-
-    def put_on_bench(self):
-        """Put this project on the bench. Returns the one it replaced, or None."""
-        with transaction.atomic():
-            # Lock every project so two swaps at once take turns.
-            projects = list(Project.objects.select_for_update().order_by("pk"))
-            previous = next((p for p in projects if p.is_on_bench and p.pk != self.pk), None)
-            Project.objects.filter(is_on_bench=True).exclude(pk=self.pk).update(is_on_bench=False)
-            self.is_on_bench = True
-            self.save(update_fields=["is_on_bench", "updated_at"])
-        return previous
-
-    def take_off_bench(self):
-        self.is_on_bench = False
-        self.save(update_fields=["is_on_bench", "updated_at"])
 
 
 class ForgeCommitQuerySet(models.QuerySet):

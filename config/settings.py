@@ -65,10 +65,6 @@ FORGEJO_WEBHOOK_SECRET = env("FORGEJO_WEBHOOK_SECRET", default="")
 FORGEJO_URL = env("FORGEJO_URL", default="").rstrip("/")
 FORGEJO_TOKEN = env("FORGEJO_TOKEN", default="")
 
-# vTodo, for the tasks tagged "bench" (collectors/bench.py).
-VTODO_API_URL = env("VTODO_API_URL", default="").rstrip("/")
-VTODO_API_TOKEN = env("VTODO_API_TOKEN", default="")
-
 # Bluesky account whose public posts are collected (collectors/social). A handle
 # or a DID; empty turns it off.
 BLUESKY_HANDLE = "" if RUNNING_TESTS else env("BLUESKY_HANDLE", default="")
@@ -366,10 +362,6 @@ CELERY_BEAT_SCHEDULE = {
     "write-weekly-digests": {
         "task": "collectors.tasks.write_weekly_digests",
         "schedule": crontab(hour=7, minute=0),  # daily, so late commits get in; see collectors/forge/digests.py
-    },
-    "sync-vtodo-bench": {
-        "task": "collectors.tasks.sync_vtodo_bench",
-        "schedule": 600,  # does nothing unless vTodo is set up
     },
     "collect-social": {
         "task": "collectors.social.tasks.collect_social",

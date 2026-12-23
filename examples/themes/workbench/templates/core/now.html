@@ -15,8 +15,7 @@
     <div class="md now-prose">{{ page.html }}</div>
   </section>
   {% endif %}
-  {% if bench %}{% include "core/_bench.html" with brief=True %}{% endif %}
   {% if goals %}<div class="cols-2">{% for progress in goals %}{% include "core/_goal.html" %}{% endfor %}</div>{% endif %}
-  {% if not page and not bench and not goals %}<section class="card"><p class="empty">Too busy to say. Check back soon.</p></section>{% endif %}
+  {% if not page and not goals %}<section class="card"><p class="empty">Too busy to say. Check back soon.</p></section>{% endif %}
 </div>
 {% endblock %}

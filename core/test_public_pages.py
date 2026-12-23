@@ -30,8 +30,6 @@ CARD = """{{ card.url }} {{ card.project.name }} {{ card.project.summary }} {{ c
 {{ card.project.stack|join:" " }} {{ card.version.tag }} {{ card.commits_since }} {{ card.last_push }} {{ card.write_ups }}
 {% for bar in card.sparkline %}{{ bar.percent }}{% endfor %}"""
 CARDS = '{% for card in project_cards %}{% include "card.html" %}{% endfor %}'
-BENCH = """{% if bench %}{{ bench.project.name }} {{ bench.project.bench_blurb }} {{ bench.project.bench_target }}
-{% for task in bench.snapshot.tasks %}{{ task.title }}{% endfor %}{% endif %}"""
 GOALS = """{% for progress in goals %}{{ progress.goal.title }} {{ progress.summary }}
 {% for item in progress.items %}{{ item.title }} {{ item.url }}{% endfor %}{% endfor %}"""
 TITLES = "{{ post.title }} {{ post.get_absolute_url }} {{ post.published_on }}"
@@ -54,7 +52,7 @@ TEMPLATES = {
     "card.html": CARD,
     "entry.html": POST,
     "core/index.html": page(
-        BENCH + CARDS + GOALS + "{{ project_totals.commits }} {{ articles_this_year }} {{ on_foot.distance }}"
+        CARDS + GOALS + "{{ project_totals.commits }} {{ articles_this_year }} {{ on_foot.distance }}"
         "{{ on_foot.longest.title }}{% for post in recent_posts %}{{ post.title }}{% endfor %}"
         "{% for post in release_radar %}" + TITLES + PROJECT + "{{ post.forge_release.tag }}{% endfor %}"
         "{% for post in lately %}" + TITLES + PROJECT + "{{ post.summary }}{{ post.photos.0.asset.file.url }}{% endfor %}"
@@ -64,7 +62,7 @@ TEMPLATES = {
         "{% endfor %}{% endfor %}{{ private_count }}{{ project_totals.write_ups }}"
     ),
     "projects/detail.html": page(
-        '{% include "card.html" %}{{ project.html }}{{ last_commit.subject }}{{ heatmap.total }}{{ project.bench_blurb }}' +
+        '{% include "card.html" %}{{ project.html }}{{ last_commit.subject }}{{ heatmap.total }}' +
         "{% for entry in timeline %}{{ entry.post.title }}{{ entry.post.summary }}{{ entry.post.forge_release.tag }}"
         "{% for commit in entry.commits %}{{ commit.subject }}{{ commit.url }}{% endfor %}{% endfor %}"
         "{% for entry in changelog %}{{ entry.release.tag }}{{ entry.release.url }}{{ entry.post.get_absolute_url }}"
@@ -83,7 +81,7 @@ TEMPLATES = {
         "{% for tag in tags %}{{ tag.tag }}{% endfor %}{% for item in projects %}{{ item.project.name }}{% endfor %}"
         "{% for post in start_here %}{{ post.title }}{% endfor %}"
     ),
-    "core/now.html": page("{{ page.html }}{{ page.updated }}" + BENCH + GOALS),
+    "core/now.html": page("{{ page.html }}{{ page.updated }}" + GOALS),
     "core/about.html": page("{{ page.html }}{% for post in start_here %}{{ post.title }}{% endfor %}" + CARDS),
     "blog/post.html": page(
         "{% include 'entry.html' %}{{ project.name }}{{ release.tag }}{{ release.url }}{{ previous_post.title }}"
@@ -94,7 +92,7 @@ TEMPLATES = {
     ),
 }
 PAGES = ("/", "/projects/", "/projects/shed/", "/stream/?all=1", "/writing/", "/now/", "/about/", "/blog/post/article-0/")
-# Without the bench, which is one or two more on / and /now/. 12 of these are what
+# 12 of these are what
 # every page takes: settings, menus, theme, h-card, live commit, session.
 BUDGET = {
     "/": 32,
@@ -129,7 +127,6 @@ class PublicPagesTests(ThemeStorageMixin, TestCase):
             for n in range(projects)
         ]
         made[0].related_projects.set(made[1:3])
-        made[0].put_on_bench()
         ForgeCommit.objects.bulk_create(
             ForgeCommit(
                 project=made[n % projects], sha=f"{n:040d}", subject=f"c{n}", authored_at=self.now - timedelta(hours=n)
@@ -174,7 +171,6 @@ class PublicPagesTests(ThemeStorageMixin, TestCase):
         ):
             Goal.objects.create(title=fields["mode"], target=Decimal(5), year=self.now.year, **fields)
 
-    @mock.patch("core.home.current_bench", mock.Mock(return_value=None))
     def test_pages_take_the_same_queries_however_much_there_is(self):
         self.fill(projects=3, posts=80, commits=60)
         small = self.count_queries()
@@ -197,7 +193,7 @@ class PublicPagesTests(ThemeStorageMixin, TestCase):
 
     def test_a_private_project_is_never_named(self):
         self.fill(projects=2, posts=30, commits=20)
-        secret = Project.objects.create(name="Zephyr", description="Zephyr", family="games", is_public=True, bench_blurb="Zephyr")
+        secret = Project.objects.create(name="Zephyr", description="Zephyr", family="games", is_public=True)
         shed = Project.objects.get(slug="shed")
         shed.related_projects.add(secret)
         last_week = self.now - timedelta(weeks=1)
@@ -224,7 +220,6 @@ class PublicPagesTests(ThemeStorageMixin, TestCase):
         secret.refresh_from_db()
         secret.is_public = False
         secret.save()
-        secret.put_on_bench()
 
         urls = [
             *PAGES, "/stream/", "/stream/?kind=release,digest", "/stream/?tag=t1", "/writing/?q=zephyr", "/blog/feed/",
@@ -242,5 +237,4 @@ class PublicPagesTests(ThemeStorageMixin, TestCase):
             self.assertEqual([response.status_code for response in responses], [404, 404])
             self.assertEqual(*(response.content.replace(b"zephyr", b"nothing") for response in responses))
         self.assertEqual(self.client.get(release.get_absolute_url()).status_code, 404)
-        self.assertIsNone(self.client.get("/").context["bench"]())
 

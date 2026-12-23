@@ -29,21 +29,6 @@ class ProjectModelTests(TestCase):
         self.assertEqual((first.slug, second.slug), ("vtodo", "vtodo-2"))
         self.assertEqual(list(Project.objects.public()), [])
 
-    def test_the_database_allows_one_project_on_the_bench(self):
-        Project.objects.create(name="A", is_on_bench=True)
-        with self.assertRaises(IntegrityError), transaction.atomic():
-            Project.objects.create(name="B", is_on_bench=True)
-
-    def test_put_on_bench_swaps(self):
-        old = Project.objects.create(name="A", is_on_bench=True)
-        new = Project.objects.create(name="B")
-        self.assertEqual(new.put_on_bench(), old)
-        self.assertIsNone(new.put_on_bench())
-        self.assertEqual(Project.objects.on_bench(), new)
-        self.assertIsNone(Project.objects.public().on_bench())
-        new.take_off_bench()
-        self.assertIsNone(Project.objects.on_bench())
-
     def test_public_related_leaves_out_private_projects(self):
         project = Project.objects.create(name="A", is_public=True)
         shown = Project.objects.create(name="B", is_public=True)
@@ -234,12 +219,11 @@ class ProjectAdminTests(TestCase):
             (self.client.get, reverse("site_admin:project_create")),
             (self.client.get, reverse("site_admin:project_edit", kwargs=kwargs)),
             (self.client.post, reverse("site_admin:project_delete", kwargs=kwargs)),
-            (self.client.post, reverse("site_admin:project_bench", kwargs=kwargs)),
         ):
             with self.subTest(url=url):
                 response = method(url)
                 self.assertEqual(response.status_code, 403)
-        self.assertTrue(Project.objects.filter(is_on_bench=False).exists())
+        self.assertTrue(Project.objects.exists())
 
     def test_create_and_edit(self):
         related = Project.objects.create(name="vNotes")
@@ -270,19 +254,6 @@ class ProjectAdminTests(TestCase):
         self.assertTrue(project.is_public)
 
         self.assertContains(self.save(project, slug="vtodo", is_public="on"), "It is public.")
-
-    def test_bench_swap_and_list(self):
-        old = Project.objects.create(name="Old", is_on_bench=True, is_public=True)
-        new = Project.objects.create(name="New")
-        url = reverse("site_admin:project_bench", kwargs={"slug": new.slug})
-        self.assertContains(self.client.post(url, follow=True), "New is on the bench. It replaced Old.")
-        old.refresh_from_db()
-        self.assertFalse(old.is_on_bench)
-        response = self.client.post(url, {"action": "remove"}, follow=True)
-        self.assertContains(response, "New is off the bench.")
-        self.assertContains(response, ">Public<")
-        self.assertContains(response, ">Private<")
-        self.assertIsNone(Project.objects.on_bench())
 
     def test_delete_keeps_the_posts(self):
         project = Project.objects.create(name="Old")

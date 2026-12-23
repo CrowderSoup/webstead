@@ -28,13 +28,11 @@ class NowAboutTests(ThemeStorageMixin, TestCase):
     def test_now(self):
         published = timezone.now() - timedelta(days=90)
         page = Page.objects.create(title="Now", slug="now", content="*Running*", published_on=published)
-        Project.objects.create(name="Shed", is_public=True, is_on_bench=True)
         Goal.objects.create(title="Books", target=Decimal(12), year=2026)
 
         context = self.client.get("/now/").context
         self.assertEqual((context["page"], context["og_url"]), (page, "http://testserver/now/"))
         self.assertEqual(context["page"].updated, page.updated_at)
-        self.assertEqual(context["bench"]().project.name, "Shed")
         self.assertEqual([progress.goal.title for progress in context["goals"]()], ["Books"])
         Page.objects.update(updated_at=None)
         self.assertEqual(self.client.get("/now/").context["page"].updated, published)

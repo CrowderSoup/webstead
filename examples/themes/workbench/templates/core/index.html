@@ -7,97 +7,93 @@
 {% with card=site_author_hcard %}
 <div class="stack-v">
   <div class="row">
-    <section class="card hero h-card w7">
-      <div>
-        <p class="label dots"><span class="p-name">{% firstof site_author_display_name settings.title %}</span>{% if card.locality %}<span><span class="p-locality">{{ card.locality }}</span>{% if card.region %}, <span class="p-region">{{ card.region }}</span>{% endif %}</span>{% endif %}</p>
-        <h1>I build my own tools.<br><em>Sometimes robots help.</em></h1>
-        <p class="hero-text">Self-taught engineer, dad of two, runner. This site is my workbench: what I'm building, what shipped, and what broke along the way.</p>
-      </div>
-      <div class="me">
-        {% if card %}{% with photo=card.primary_photo_url %}{% if photo %}<img class="u-photo" src="{{ photo }}" alt="{{ site_author_display_name }}" width="44" height="44">{% endif %}{% endwith %}{% endif %}
-        <p class="dots">{% if card.job_title %}<span><span class="p-job-title">{{ card.job_title }}</span>{% if card.org_name %} at <span class="p-org">{{ card.org_name }}</span>{% endif %}</span>{% endif %}{% if project_totals.projects %}<span>{{ project_totals.projects }} public project{{ project_totals.projects|pluralize }}</span>{% endif %}{% if articles_this_year %}<span>{{ articles_this_year }} post{{ articles_this_year|pluralize }} this year</span>{% endif %}</p>
-        <a class="u-url u-uid" href="/" rel="me" hidden>{{ settings.title }}</a>
-      </div>
-    </section>
-    {% if bench %}{% include "core/_bench.html" with width="w5" %}{% endif %}
+    <div class="col w8">
+      <section class="card hero h-card">
+        <div>
+          <p class="label dots"><span class="p-name">{% firstof site_author_display_name settings.title %}</span>{% if card.locality %}<span><span class="p-locality">{{ card.locality }}</span>{% if card.region %}, <span class="p-region">{{ card.region }}</span>{% endif %}</span>{% endif %}</p>
+          <h1>I build my own tools.<br><em>Sometimes robots help.</em></h1>
+          <p class="hero-text">Self-taught engineer, dad of two, runner. This site is my workbench: what I'm building, what shipped, and what broke along the way.</p>
+        </div>
+        <div class="me">
+          {% if card %}{% with photo=card.primary_photo_url %}{% if photo %}<img class="u-photo" src="{{ photo }}" alt="{{ site_author_display_name }}" width="44" height="44">{% endif %}{% endwith %}{% endif %}
+          <p class="dots">{% if card.job_title %}<span><span class="p-job-title">{{ card.job_title }}</span>{% if card.org_name %} at <span class="p-org">{{ card.org_name }}</span>{% endif %}</span>{% endif %}{% if project_totals.projects %}<span>{{ project_totals.projects }} public project{{ project_totals.projects|pluralize }}</span>{% endif %}{% if articles_this_year %}<span>{{ articles_this_year }} post{{ articles_this_year|pluralize }} this year</span>{% endif %}</p>
+          <a class="u-url u-uid" href="/" rel="me" hidden>{{ settings.title }}</a>
+        </div>
+      </section>
+      {% if home_page %}
+      <section class="card" aria-labelledby="home-page-title">
+        <div class="label"><h2 id="home-page-title">{{ home_page.title }}</h2></div>
+        <div class="md">{{ home_page.html }}</div>
+      </section>
+      {% endif %}
+      {% if project_cards %}
+      <section class="card shop" aria-labelledby="shop-title">
+        <div class="label"><h2 id="shop-title">The shop · {{ project_totals.projects }} public project{{ project_totals.projects|pluralize }}{% if project_totals.commits %} · {{ project_totals.commits }} commits since {{ project_totals.since|date:"F" }}{% endif %}</h2><a href="{% url 'projects' %}">all projects →</a></div>
+        {% regroup project_cards|dictsort:"project.featured" by project.featured as by_featured %}
+        {% regroup project_cards|dictsortreversed:"project.family" by project.family as families %}
+        {% with last=by_featured|last %}
+        {% if project_cards|length > 1 %}
+        <div class="fams js-only" role="group" aria-label="Which projects" data-family-filter="shop-list">
+          <button type="button" class="chip" aria-pressed="true" data-show="lead">{% if last.grouper %}featured{% else %}a few{% endif %}</button>
+          {% for family in families %}<button type="button" class="chip" aria-pressed="false" data-show="{{ family.grouper|default:'other' }}">{% firstof family.list.0.project.get_family_display "Other" %} · {{ family.list|length }}</button>
+          {% endfor %}
+        </div>
+        {% endif %}
+        <div class="plist" id="shop-list">
+          {% for card in project_cards %}
+            {% if last.grouper and card.project.featured or not last.grouper and forloop.counter <= 6 %}{% include "projects/_card.html" with lead=True %}{% else %}{% include "projects/_card.html" with hide=True %}{% endif %}
+          {% endfor %}
+        </div>
+        {% endwith %}
+      </section>
+      {% endif %}
+    </div>
+    {% if release_radar or on_foot or goals %}
+    <div class="col w4">
+      {% if release_radar %}
+      <section class="card" aria-labelledby="radar-title">
+        <div class="label"><h2 id="radar-title">Release radar</h2><a href="{% url 'stream' %}?kind=release">all →</a></div>
+        {% for post in release_radar|slice:":3" %}
+        <article class="rel">
+          <span class="tag">{% firstof post.forge_release.tag "new" %}</span>
+          <h3><a class="stretch" href="{{ post.get_absolute_url }}">{% firstof post.public_project.name post.title %}</a></h3>
+          <time datetime="{{ post.published_on|date:'c' }}">{% include "core/_day.html" with day=post.published_on %}</time>
+          {% with summary=post.summary %}{% if summary %}<p>{{ summary|truncatechars:110 }}</p>{% endif %}{% endwith %}
+        </article>
+        {% endfor %}
+      </section>
+      {% endif %}
+      {% with month=on_foot %}{% if month %}
+      <section class="card" aria-labelledby="foot-title">
+        <div class="label"><h2 id="foot-title">On foot · {{ month.start|date:"F" }}</h2></div>
+        <p class="big">{{ month.distance }}<small> {{ month.unit }}</small></p>
+        {% now "Y-m-d" as today %}
+        <div class="weeks" role="img" aria-label="Distance a week: {% for bar in month.bars %}{{ bar.start|date:'M j' }} to {{ bar.end|date:'j' }}, {{ bar.distance }}{% if not forloop.last %}; {% endif %}{% endfor %}">{% for bar in month.bars %}<i{% if bar.start|date:"Y-m-d" <= today and bar.end|date:"Y-m-d" >= today %} class="now"{% endif %} style="height:{{ bar.percent }}%" title="{{ bar.start|date:'M j' }}–{{ bar.end|date:'j' }}: {{ bar.distance }}"></i>{% endfor %}</div>
+        <p class="tiny">{% for type in month.types %}{{ type.count }} {{ type.label }}{% if not forloop.last %} · {% endif %}{% endfor %}{% if month.longest %}<br>longest: <a href="{{ month.longest.url }}">{{ month.longest.distance }}</a>{% endif %} · <a href="{% url 'stream' %}?kind=activity">weekly cards →</a></p>
+      </section>
+      {% endif %}{% endwith %}
+      {% if goals %}
+      <section class="card" aria-labelledby="goals-title">
+        <div class="label"><h2 id="goals-title">{% with year=goals.0.goal.year %}{% if year %}{{ year }} goals{% else %}Goals{% endif %}{% endwith %}</h2><a href="{% url 'now' %}">now →</a></div>
+        {% for progress in goals %}
+        <div class="goal">
+          <div class="goal-h"><h3>{{ progress.goal.title }}</h3><span>{{ progress.current_display }}/{{ progress.target_display }}</span></div>
+          <div class="track" aria-hidden="true"><span style="width:{{ progress.percent }}%"></span></div>
+        </div>
+        {% endfor %}
+      </section>
+      {% endif %}
+    </div>
+    {% endif %}
   </div>
 
-  {% if home_page %}
-  <section class="card" aria-labelledby="home-page-title">
-    <div class="label"><h2 id="home-page-title">{{ home_page.title }}</h2></div>
-    <div class="md">{{ home_page.html }}</div>
+  {% if recent_posts %}
+  <section class="card h-feed" aria-labelledby="writing-title">
+    <div class="label"><h2 class="p-name" id="writing-title">Writing</h2><a class="u-url" href="{% url 'writing' %}">archive →</a></div>
+    <a class="p-author h-card" href="/" hidden>{% author_hcard_name %}</a>
+    {% for post in recent_posts %}{% include "blog/_row.html" with show_tags=True %}{% endfor %}
   </section>
   {% endif %}
-
-  <div class="row">
-    {% if project_cards %}
-    <section class="card shop w8" aria-labelledby="shop-title">
-      <div class="label"><h2 id="shop-title">The shop · {{ project_totals.projects }} public project{{ project_totals.projects|pluralize }}{% if project_totals.commits %} · {{ project_totals.commits }} commits since {{ project_totals.since|date:"F" }}{% endif %}</h2><a href="{% url 'projects' %}">all projects →</a></div>
-      {% regroup project_cards|dictsort:"project.featured" by project.featured as by_featured %}
-      {% regroup project_cards|dictsortreversed:"project.family" by project.family as families %}
-      {% with last=by_featured|last %}
-      {% if project_cards|length > 1 %}
-      <div class="fams js-only" role="group" aria-label="Which projects" data-family-filter="shop-list">
-        <button type="button" class="chip" aria-pressed="true" data-show="lead">{% if last.grouper %}featured{% else %}a few{% endif %}</button>
-        {% for family in families %}<button type="button" class="chip" aria-pressed="false" data-show="{{ family.grouper|default:'other' }}">{% firstof family.list.0.project.get_family_display "Other" %} · {{ family.list|length }}</button>
-        {% endfor %}
-      </div>
-      {% endif %}
-      <div class="plist" id="shop-list">
-        {% for card in project_cards %}
-          {% if last.grouper and card.project.featured or not last.grouper and forloop.counter <= 6 %}{% include "projects/_card.html" with lead=True %}{% else %}{% include "projects/_card.html" with hide=True %}{% endif %}
-        {% endfor %}
-      </div>
-      {% endwith %}
-    </section>
-    {% endif %}
-
-    {% if release_radar %}
-    <section class="card w4" aria-labelledby="radar-title">
-      <div class="label"><h2 id="radar-title">Release radar</h2><a href="{% url 'stream' %}?kind=release">all →</a></div>
-      {% for post in release_radar %}
-      <article class="rel">
-        <span class="tag">{% firstof post.forge_release.tag "new" %}</span>
-        <h3><a class="stretch" href="{{ post.get_absolute_url }}">{% firstof post.public_project.name post.title %}</a></h3>
-        <time datetime="{{ post.published_on|date:'c' }}">{% include "core/_day.html" with day=post.published_on %}</time>
-        {% with summary=post.summary %}{% if summary %}<p>{{ summary|truncatechars:110 }}</p>{% endif %}{% endwith %}
-      </article>
-      {% endfor %}
-    </section>
-    {% endif %}
-  </div>
-
-  <div class="row">
-    {% if recent_posts %}
-    <section class="card h-feed w6" aria-labelledby="writing-title">
-      <div class="label"><h2 class="p-name" id="writing-title">Writing</h2><a class="u-url" href="{% url 'writing' %}">archive →</a></div>
-      <a class="p-author h-card" href="/" hidden>{% author_hcard_name %}</a>
-      {% for post in recent_posts %}{% include "blog/_row.html" with show_tags=True %}{% endfor %}
-    </section>
-    {% endif %}
-
-    {% with month=on_foot %}{% if month %}
-    <section class="card w3" aria-labelledby="foot-title">
-      <div class="label"><h2 id="foot-title">On foot · {{ month.start|date:"F" }}</h2></div>
-      <p class="big">{{ month.distance }}<small> {{ month.unit }}</small></p>
-      {% now "Y-m-d" as today %}
-      <div class="weeks" role="img" aria-label="Distance a week: {% for bar in month.bars %}{{ bar.start|date:'M j' }} to {{ bar.end|date:'j' }}, {{ bar.distance }}{% if not forloop.last %}; {% endif %}{% endfor %}">{% for bar in month.bars %}<i{% if bar.start|date:"Y-m-d" <= today and bar.end|date:"Y-m-d" >= today %} class="now"{% endif %} style="height:{{ bar.percent }}%" title="{{ bar.start|date:'M j' }}–{{ bar.end|date:'j' }}: {{ bar.distance }}"></i>{% endfor %}</div>
-      <p class="tiny">{% for type in month.types %}{{ type.count }} {{ type.label }}{% if not forloop.last %} · {% endif %}{% endfor %}{% if month.longest %}<br>longest: <a href="{{ month.longest.url }}">{{ month.longest.distance }}</a>{% endif %} · <a href="{% url 'stream' %}?kind=activity">weekly cards →</a></p>
-    </section>
-    {% endif %}{% endwith %}
-
-    {% if goals %}
-    <section class="card w3" aria-labelledby="goals-title">
-      <div class="label"><h2 id="goals-title">{% with year=goals.0.goal.year %}{% if year %}{{ year }} goals{% else %}Goals{% endif %}{% endwith %}</h2><a href="{% url 'now' %}">now →</a></div>
-      {% for progress in goals %}
-      <div class="goal">
-        <div class="goal-h"><h3>{{ progress.goal.title }}</h3><span>{{ progress.current_display }}/{{ progress.target_display }}</span></div>
-        <div class="track" aria-hidden="true"><span style="width:{{ progress.percent }}%"></span></div>
-      </div>
-      {% endfor %}
-    </section>
-    {% endif %}
-  </div>
 
   {% if lately %}
   <section class="card" aria-labelledby="lately-title">
@@ -125,7 +121,7 @@
   {% if not project_cards and not recent_posts and not lately and not release_radar %}
   <section class="card">
     <h2 class="label">Fresh sawdust</h2>
-    <p class="empty">The bench is set up and the first project is on its way. Until then, the <a class="more" href="{{ feed_url }}">feed</a> will know before anyone else.</p>
+    <p class="empty">The first project is on its way. Until then, the <a class="more" href="{{ feed_url }}">feed</a> will know before anyone else.</p>
   </section>
   {% endif %}
 </div>

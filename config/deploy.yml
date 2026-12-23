@@ -80,7 +80,6 @@ env:
     SITE_BASE_URL: https://crowdersoup.com
     TIME_ZONE: America/Denver
     FORGEJO_URL: https://git.crowdersoup.com
-    VTODO_API_URL: https://vtodo.crowdersoup.com
     CELERY_TASK_DEFAULT_QUEUE: crowdersoup
     BLUESKY_HANDLE: crowdersoup.com
     STRAVA_CLIENT_ID: "272008"  # not secret - visible in the OAuth authorize URL anyway
@@ -98,4 +97,3 @@ env:
     # Empty switches the collector off.
     - GITHUB_WEBHOOK_SECRET
     - FORGEJO_WEBHOOK_SECRET
-    - VTODO_API_TOKEN
