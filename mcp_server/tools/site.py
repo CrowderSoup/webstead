@@ -5,14 +5,13 @@ writes are dry-run then confirm. Redirects apply on the first call.
 """
 from __future__ import annotations
 
-from urllib.parse import urlparse
-
 from django.core.exceptions import ValidationError
 from django.core.validators import URLValidator, validate_slug
 from django.db import transaction
 from django.utils import timezone
 
 from blog import placement
+from core import redirects
 from core.models import Menu, MenuItem, Page, Redirect, SiteConfiguration
 from core.theme_pages import url_for_page
 from core.theme_runtime import configured_theme
@@ -37,9 +36,6 @@ _SETTING_FIELDS = (
 _STRING_LIMITS = {"title": 255, "tagline": 1024, "site_url": 2000}
 _MENU_FIELDS = {"main_menu": "main_menu", "footer_menu": "footer_menu"}
 
-# upsert_redirect applies immediately, so these stay put.
-_RESERVED_REDIRECTS = {"/healthz", "/favicon.ico", "/robots.txt", "/sitemap.xml"}
-_RESERVED_REDIRECT_PREFIXES = ("/mcp", "/.well-known", "/indieauth", "/admin")
 
 _validate_url = URLValidator()
 
@@ -491,45 +487,11 @@ def _redirect_row(redirect):
     }
 
 
-def _reserved_redirect(path):
-    if path in _RESERVED_REDIRECTS:
-        return True
-    return any(path == prefix or path.startswith(prefix + "/") for prefix in _RESERVED_REDIRECT_PREFIXES)
-
-
-def _clean_from_path(value):
-    path = value.strip()
-    if (
-        not path.startswith("/")
-        or path.startswith("//")
-        or any(char.isspace() for char in path)
-        or "?" in path
-        or "#" in path
-        or "\\" in path
-    ):
-        raise ToolError(
-            "from must be a site path starting with /, with no scheme, query, or fragment. "
-            "It matches the request path exactly, including any trailing slash."
-        )
-    if len(path) > 2000:
-        raise ToolError("from must be at most 2000 characters.")
-    if _reserved_redirect(path):
-        raise ToolError(f"{path} is reserved and can't be redirected.")
-    return path
-
-
-def _clean_to_path(value):
-    target = value.strip()
-    if not target or any(char.isspace() for char in target) or "\\" in target:
-        raise ToolError("to must be a site path starting with / or an http(s) URL.")
-    if len(target) > 2000:
-        raise ToolError("to must be at most 2000 characters.")
-    if target.startswith("/") and not target.startswith("//"):
-        return target
-    parsed = urlparse(target)
-    if parsed.scheme in {"http", "https"} and parsed.netloc:
-        return target
-    raise ToolError("to must be a site path starting with / or an http(s) URL.")
+def _clean_path(clean, value):
+    try:
+        return clean(value)
+    except ValidationError as exc:
+        raise ToolError(exc.message) from None
 
 
 @tool(
@@ -568,8 +530,8 @@ def list_redirects(ctx, arguments):
     annotations=DESTRUCTIVE,
 )
 def upsert_redirect(ctx, arguments):
-    from_path = _clean_from_path(arguments["from"])
-    to_path = _clean_to_path(arguments["to"])
+    from_path = _clean_path(redirects.clean_from, arguments["from"])
+    to_path = _clean_path(redirects.clean_to, arguments["to"])
     redirect_type = arguments.get("type", Redirect.TEMPORARY)
     if from_path == to_path:
         raise ToolError("from and to are the same path, so this redirect would loop.")

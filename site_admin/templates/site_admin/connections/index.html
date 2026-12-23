@@ -23,8 +23,9 @@
   <div class="wb-stack">
     <section class="wb-card"><h2>Problems</h2>
       {% for state in problems %}<div class="wb-row"><span class="wb-ico" aria-hidden="true">!</span><div class="wb-grow"><h3>{{ state.label }} isn't working</h3><p class="wb-mono">{{ state.last_error }}{% if state.last_error_at %} · {{ state.last_error_at|ago }}{% endif %}</p></div></div>{% endfor %}
+      {% for row in broken_pages %}<div class="wb-row"><span class="wb-ico" aria-hidden="true">!</span><div class="wb-grow"><h3><a href="{{ row.path }}">{{ row.path }}</a> crashed</h3><p class="wb-mono">{{ row.count }} time{{ row.count|pluralize }} in the last day</p></div></div>{% endfor %}
       {% for hidden in hidden_repos %}<div class="wb-row">{% include "site_admin/_project_icon.html" with project=hidden.project %}<div class="wb-grow"><h3><a href="{% url 'site_admin:project_edit' slug=hidden.project.slug %}">{{ hidden.project.name }}</a>'s repo went private</h3><p class="wb-mono">Nothing new is collected for it</p></div></div>{% endfor %}
-      {% if not problems and not hidden_repos %}<div class="wb-nothing wb-calm"><p aria-hidden="true">🍲</p><h3>Nothing is broken.</h3><p class="wb-muted wb-small">If a connection fails, it shows here and on Today.</p></div>{% endif %}
+      {% if not problems and not hidden_repos and not broken_pages %}<div class="wb-nothing wb-calm"><p aria-hidden="true">🍲</p><h3>Nothing is broken.</h3><p class="wb-muted wb-small">If a connection fails, it shows here and on Today.</p></div>{% endif %}
       <p class="wb-muted wb-small wb-note">{% if failed_requests %}{{ failed_requests }} request{{ failed_requests|pluralize }} to your site's own endpoints failed this week. Those are nearly always bots, so they aren't counted as problems. {% endif %}<a class="wb-link" href="{% url 'site_admin:request_log' %}">Failed requests →</a></p>
     </section>
     <section class="wb-card"><div class="wb-top"><h2>What agents did lately</h2><a class="wb-link" href="{% url 'site_admin:agent_log' %}">All →</a></div>

@@ -76,11 +76,8 @@ PLACES = (
         "numbers",
         "Numbers",
         (
-            Tab("Overview", "analytics_dashboard"),
-            Tab("User agents", "analytics_user_agents"),
-            Tab("Bot detection", "analytics_bot_detection"),
-            Tab("Ignored agents", "analytics_ignored_user_agents"),
-            Tab("Errors", "analytics_errors_by_user_agent"),
+            Tab("Numbers", "numbers"),
+            Tab("Bots", "bot_list", inner=True),
         ),
     ),
     Place(
@@ -101,12 +98,10 @@ PLACES = (
         "site",
         "Site",
         (
-            Tab("Settings", "site_settings"),
-            Tab("You", "profile_edit"),
-            Tab("Theme", "theme_settings"),
-            Tab("Menus", "menu_list", ("menu_create", "menu_edit")),
-            Tab("Redirects", "redirect_list", ("redirect_create", "redirect_edit")),
-            Tab("Sections", "section_list"),
+            Tab("Site", "site_settings"),
+            Tab("Themes", "theme_settings", inner=True),
+            Tab("Redirects", "redirect_list", ("redirect_edit",), inner=True),
+            Tab("Sections", "section_list", inner=True),
         ),
         below_line=True,
     ),
@@ -181,9 +176,17 @@ def destinations(nav):
         {"label": "New page", "url": reverse("site_admin:page_create"), "hint": "write"},
         {"label": "Upload a file", "url": reverse("site_admin:file_list"), "hint": "write"},
     ]
+    site = reverse("site_admin:site_settings")
     for place in nav["places"]:
         found.append({"label": place.label, "url": place.url, "hint": "go"})
         found += [{"label": tab.label, "url": tab.url, "hint": place.label} for tab in place.tabs[1:]]
+    found += [
+        {"label": label, "url": f"{site}#{part}", "hint": "Site"}
+        for label, part in (
+            ("Your profile", "you"), ("Menus", "menus"), ("What shows where", "feeds"),
+            ("Comment settings", "comments"), ("robots.txt", "advanced"),
+        )
+    ]
     found += [
         {"label": section.label, "url": reverse("site_admin:section_list"), "hint": "turn on"}
         for section in nav["hidden"]

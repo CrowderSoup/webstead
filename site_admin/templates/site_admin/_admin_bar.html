@@ -28,7 +28,7 @@
     <div class="site-admin-bar__panel">
       <a href="{% url 'site_admin:post_list' %}">Content</a>
       <a href="{% url 'site_admin:site_settings' %}">Site settings</a>
-      <a href="{% url 'site_admin:profile_edit' %}">Your profile</a>
+      <a href="{% url 'site_admin:site_settings' %}#you">Your profile</a>
       <form method="post" action="{% url 'site_admin:logout' %}">{% csrf_token %}<button type="submit">Log out</button></form>
     </div>
   </details>

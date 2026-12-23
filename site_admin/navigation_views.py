@@ -79,4 +79,4 @@ def section_list(request):
         messages.success(request, f"{section.label} is out of the menu. Nothing was deleted.")
         return redirect("site_admin:section_list")
 
-    return render(request, "site_admin/settings/sections.html", {"sections": sections()})
+    return render(request, "site_admin/site/sections.html", {"sections": sections()})

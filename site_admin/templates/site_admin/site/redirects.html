@@ -1,0 +1,17 @@
+{% extends "site_admin/base.html" %}
+{% block title %}Redirects{% endblock %}
+{% block content %}
+<header class="wb-head wb-head-row"><div><h1>Redirects</h1><p>Old addresses, and where they lead now.</p></div><form method="get" class="wb-search" role="search"><input type="search" name="q" value="{{ query }}" placeholder="Search" aria-label="Search redirects"></form></header>
+<div class="wb-two">
+  <section class="wb-card" data-list>
+    {% for item in page %}<div class="wb-row" data-row><div class="wb-grow"><h3><a href="{% url 'site_admin:redirect_edit' redirect_id=item.pk %}">{{ item.from_path }}</a></h3><p class="wb-mono">→ {{ item.to_path }}{% if item.redirect_type == "temporary" %} · for now{% endif %}</p></div><form method="post" action="{% url 'site_admin:redirect_delete' redirect_id=item.pk %}" data-quick>{% csrf_token %}<button class="wb-link">Remove</button></form></div>{% endfor %}
+    <p class="wb-muted" data-empty{% if page.object_list %} hidden{% endif %}>{% if query %}Nothing matches “{{ query }}”.{% else %}None yet.{% endif %}</p>
+    {% include "site_admin/content/_pages.html" %}
+  </section>
+  <div class="wb-stack">
+    <form method="post" class="wb-card wb-stack"><h2>{% if current %}Change it{% else %}Add one{% endif %}</h2>{% csrf_token %}{{ form.non_field_errors }}{% for field in form %}{% include "site_admin/_field.html" %}{% endfor %}<div class="wb-bar"><button class="wb-btn">Save</button>{% if current %}<a class="wb-link" href="{% url 'site_admin:redirect_list' %}">Cancel</a>{% endif %}</div></form>
+    {% if missing %}<section class="wb-card"><h2>Asked for, not found</h2>{% include "site_admin/site/_missing.html" %}</section>{% endif %}
+  </div>
+</div>
+{% include "site_admin/site/_destinations.html" %}
+{% endblock %}

@@ -1,0 +1,11 @@
+{% extends "site_admin/base.html" %}
+{% block title %}Themes{% endblock %}
+{% block content %}
+<header class="wb-head"><h1>Themes</h1><p>To change a theme, ask Claude or upload a zip. Visitors see nothing until you publish it.</p></header>
+<div class="wb-stack wb-narrow">
+  {% if missing_theme %}<p class="wb-problems">The site is set to use {{ missing_theme }}, which has nothing published, so visitors see the built-in theme.</p>{% endif %}
+  {% for row in themes %}<section class="wb-card" id="theme-{{ row.theme.slug }}">{% include "site_admin/site/_theme.html" %}</section>{% endfor %}
+  <section class="wb-card"><div class="wb-row"><span class="wb-ico wb-plain" aria-hidden="true">{{ builtin.label|slice:":1" }}</span><div class="wb-grow"><h3>{{ builtin.label }}{% if builtin_active %} <span class="wb-pill wb-go">on your site</span>{% endif %}</h3><p class="wb-mono">Built in. Copy it to make your own.</p></div><div class="wb-bar wb-actions"><a class="wb-link" href="{{ builtin_preview }}" target="_blank" rel="noopener">Preview</a><a class="wb-link" href="{% url 'site_admin:theme_download' slug=builtin.slug %}">Download</a>{% if not builtin_active %}{% include "site_admin/site/_theme_action.html" with action="activate" slug=builtin.slug label="Switch to this" question="Switch the live site to the built-in theme?" %}{% endif %}</div></div></section>
+  <form method="post" enctype="multipart/form-data" class="wb-card wb-stack">{% csrf_token %}<input type="hidden" name="action" value="upload"><div><h2>Upload a theme</h2><p class="wb-muted wb-small">A zip with theme.json, templates/ and static/. It becomes a draft, and replaces the draft of a theme with the same slug.</p></div>{% include "site_admin/_field.html" with field=upload_form.archive label="Zip file" %}<div><button class="wb-btn">Upload as draft</button></div></form>
+</div>
+{% endblock %}

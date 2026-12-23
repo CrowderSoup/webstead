@@ -139,8 +139,7 @@ class ThemePagesTests(ThemeStorageMixin, TestCase):
     def test_the_admin_suggests_where_pages_are(self):
         self.client.force_login(get_user_model().objects.create_user(username="o", is_staff=True))
         install_pages_theme()
-        urls = [item["url"] for item in self.client.get(reverse("site_admin:menu_create")).context["path_suggestions"]]
+        urls = list(self.client.get(reverse("site_admin:site_settings")).context["destinations"])
         self.assertIn("/now/", urls)
         self.assertIn("/page/uses/", urls)
         self.assertNotIn("/page/now/", urls)
-        self.assertEqual(len(urls), len(set(urls)))

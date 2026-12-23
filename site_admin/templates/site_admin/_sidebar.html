@@ -16,7 +16,7 @@
     {% if nav.hidden %}<a class="wb-nav wb-nav-more" href="{% url 'site_admin:section_list' %}">{% include "site_admin/icons/write.svg" %}Add a section</a>{% endif %}
   </nav>
   <div class="wb-foot">
-    <a href="{% url 'site_admin:profile_edit' %}" class="wb-me">{% if admin_profile_photo_url %}<img src="{{ admin_profile_photo_url }}" alt="">{% else %}<span aria-hidden="true">{{ admin_profile_initials|default:"U" }}</span>{% endif %}<b>{{ admin_profile_display_name|default:request.user.get_username }}</b></a>
+    <a href="{% url 'site_admin:site_settings' %}#you" class="wb-me">{% if admin_profile_photo_url %}<img src="{{ admin_profile_photo_url }}" alt="">{% else %}<span aria-hidden="true">{{ admin_profile_initials|default:"U" }}</span>{% endif %}<b>{{ admin_profile_display_name|default:request.user.get_username }}</b></a>
     <button type="button" class="wb-quiet" data-admin-theme-toggle>Dark mode</button>
     <form method="post" action="{% url 'site_admin:logout' %}">{% csrf_token %}<button type="submit" class="wb-quiet">Log out</button></form>
   </div>

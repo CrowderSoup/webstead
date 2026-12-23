@@ -15,6 +15,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
+from analytics.numbers import broken_pages
 from blog.models import PostRevision
 from collectors.models import CollectorState, HiddenRepo
 from collectors.social.tasks import collect_social
@@ -224,6 +225,7 @@ def connections(request):
             "apps": [app for app in apps if not app["unused"]],
             "unused_apps": [app for app in apps if app["unused"]],
             "problems": CollectorState.objects.exclude(last_error=""),
+            "broken_pages": broken_pages(),
             "hidden_repos": HiddenRepo.objects.filter(project__is_public=True).select_related("project"),
             "failed_requests": RequestErrorLog.objects.filter(
                 created_at__gte=timezone.now() - timedelta(days=7)

@@ -55,7 +55,7 @@ def theme_settings(request):
     shown = {DEFAULT_THEME_SLUG, *(row["theme"].slug for row in themes if row["published"])}
     return render(
         request,
-        "site_admin/settings/themes/index.html",
+        "site_admin/site/themes.html",
         {
             "themes": sorted(themes, key=lambda row: not row["active"]),
             "builtin": builtin,
@@ -110,6 +110,13 @@ def _row(theme: Theme, active: str) -> dict:
             for revision in theme.revisions.exclude(number=None).order_by("-number")[:SHOWN_REVISIONS]
         ],
     }
+
+
+def live_theme():
+    """The theme on the site, or None for the built-in one."""
+    active = theme_store.active_slug()
+    theme = Theme.objects.installed().filter(slug=active).first()
+    return _row(theme, active) if theme else None
 
 
 def _expected(data, name: str) -> int:

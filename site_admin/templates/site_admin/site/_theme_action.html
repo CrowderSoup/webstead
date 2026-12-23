@@ -5,5 +5,5 @@
   <input type="hidden" name="active" value="{{ active_slug }}">
   {% if revision %}<input type="hidden" name="revision" value="{{ revision|stringformat:'d' }}">{% endif %}
   {% if number %}<input type="hidden" name="number" value="{{ number|stringformat:'d' }}"><input type="hidden" name="published" value="{{ published|stringformat:'d' }}">{% endif %}
-  <button type="submit" class="rounded-xl px-4 py-2 text-sm font-semibold transition {% if primary %}bg-(--admin-accent) text-white hover:bg-(--admin-accent-strong){% else %}border border-(--admin-border) text-(--admin-ink) hover:bg-(--admin-bg){% endif %}">{{ label }}</button>
+  <button class="{% if primary %}wb-btn wb-sm wb-hot{% else %}wb-link{% endif %}">{{ label }}</button>
 </form>

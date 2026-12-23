@@ -16,6 +16,7 @@ from django.utils import timezone
 from blog.comments import AkismetError, check_comment
 from blog.models import Comment
 from core.canonical import build_canonical_url
+from core.models import SiteConfiguration
 
 from . import images
 from .models import SocialAuthor, SocialPost, SocialResponse
@@ -169,7 +170,8 @@ def _judge(link, reply):
         return Comment.PENDING, ""
     if result.is_spam:
         return Comment.SPAM, result.classification
-    return (Comment.APPROVED if result.classification == "ham" else Comment.PENDING), result.classification
+    sure = result.classification == "ham" and SiteConfiguration.get_solo().show_social_replies
+    return (Comment.APPROVED if sure else Comment.PENDING), result.classification
 
 
 def _store(link, existing, remote_id, kind, remote, verdict):
