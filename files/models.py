@@ -28,7 +28,7 @@ class File(models.Model):
         return os.path.basename(self.file.name)
 
     def is_in_use(self):
-        return self.attachments.exists() or self.hcard_photos.exists() or self.project_logos.exists()
+        return self.attachments.exists() or self.hcard_photos.exists() or self.project_logos.exists() or self.site_favicons.exists()
 
     def in_use_message(self):
         if self.attachments.exists():
@@ -37,6 +37,8 @@ class File(models.Model):
             return "File is still used in a profile photo."
         if self.project_logos.exists():
             return "File is still a project's logo."
+        if self.site_favicons.exists():
+            return "File is still the site's icon."
         return ""
 
 class Attachment(models.Model):

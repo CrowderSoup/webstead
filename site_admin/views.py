@@ -35,7 +35,7 @@ from analytics.models import (
 )
 from analytics.reports import InvalidDateRange, daily_counts, date_range
 
-from files.models import Attachment, File
+from files.models import File
 from mcp_server.models import McpRequestLog
 from mastodon_integration.models import MastodonAccount
 from strava_integration.models import StravaAccount, StravaActivity
@@ -71,11 +71,8 @@ from .forms import (
     HCardEmailForm,
     HCardForm,
     HCardUrlForm,
-    FileForm,
     MenuForm,
     MenuItemForm,
-    PageFilterForm,
-    PostFilterForm,
     RedirectForm,
     SiteConfigurationForm,
     UserAgentBotRuleForm,
@@ -194,41 +191,6 @@ def _file_in_use_response(asset):
     if message:
         return JsonResponse({"error": message}, status=409)
     return None
-
-
-def _file_usage_items(asset, *, request=None):
-    items = []
-    attachments = Attachment.objects.filter(asset=asset).select_related("content_type")
-    for attachment in attachments:
-        content_object = attachment.content_object
-        label = attachment.content_type.name or "Attachment"
-        detail = str(content_object) if content_object else "Unknown item"
-        url = None
-        if isinstance(content_object, Post):
-            label = "Post"
-            detail = content_object.title or content_object.slug
-            url = reverse("site_admin:post_edit", kwargs={"slug": content_object.slug})
-        elif isinstance(content_object, Page):
-            label = "Page"
-            detail = content_object.title or content_object.slug
-            url = reverse("site_admin:page_edit", kwargs={"slug": content_object.slug})
-        if attachment.role:
-            detail = f"{detail} (role: {attachment.role})"
-        items.append({"label": label, "detail": detail, "url": url})
-
-    for photo in asset.hcard_photos.select_related("hcard__user"):
-        hcard = photo.hcard
-        name = hcard.name or (hcard.user.username if hcard.user_id else "Profile")
-        url = None
-        if request and hcard.user_id == request.user.id:
-            url = reverse("site_admin:profile_edit")
-        items.append({"label": "Profile photo", "detail": name, "url": url})
-
-    for project in asset.project_logos.all():
-        url = reverse("site_admin:project_edit", kwargs={"slug": project.slug})
-        items.append({"label": "Project logo", "detail": project.name, "url": url})
-
-    return items
 
 
 def _sync_profile_photos(
@@ -1067,175 +1029,6 @@ def redirect_delete(request, redirect_id):
     return redirect("site_admin:redirect_list")
 
 
-def _filtered_pages(request):
-    form = PageFilterForm(request.GET)
-    pages = Page.objects.order_by("-published_on", "-id")
-    if form.is_valid():
-        query = form.cleaned_data.get("q")
-        if query:
-            pages = pages.filter(
-                Q(title__icontains=query)
-                | Q(slug__icontains=query)
-                | Q(content__icontains=query)
-            )
-    return form, pages
-
-
-@require_http_methods(["GET"])
-def page_list(request):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    filter_form, pages = _filtered_pages(request)
-    paginator = Paginator(pages, 20)
-    page_number = request.GET.get("page")
-    try:
-        page_obj = paginator.page(page_number)
-    except PageNotAnInteger:
-        page_obj = paginator.page(1)
-    except EmptyPage:
-        page_obj = paginator.page(paginator.num_pages)
-
-    context = {
-        "filter_form": filter_form,
-        "page_obj": page_obj,
-        "paginator": paginator,
-        "base_query": _strip_page_query(request),
-    }
-
-    if request.headers.get("HX-Request"):
-        return render(request, "site_admin/pages/_list.html", context)
-
-    return render(request, "site_admin/pages/index.html", context)
-
-
-@require_POST
-def page_delete(request, slug):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    page = get_object_or_404(Page, slug=slug)
-    page.delete()
-    return redirect("site_admin:page_list")
-
-
-def _filtered_posts(request):
-    form = PostFilterForm(request.GET)
-    posts = Post.objects.select_related("project").order_by("-published_on", "-id")
-    if form.is_valid():
-        query = form.cleaned_data.get("q")
-        kind = form.cleaned_data.get("kind")
-        status = form.cleaned_data.get("status")
-        if query:
-            posts = posts.filter(
-                Q(title__icontains=query)
-                | Q(slug__icontains=query)
-                | Q(content__icontains=query)
-            )
-        if kind:
-            posts = posts.filter(kind=kind)
-        if status == "draft":
-            posts = posts.filter(published_on__isnull=True, deleted=False)
-        elif status == "scheduled":
-            posts = posts.filter(published_on__gt=timezone.now(), deleted=False)
-        elif status == "published":
-            posts = posts.filter(published_on__lte=timezone.now(), deleted=False)
-        elif status == "deleted":
-            posts = posts.filter(deleted=True)
-        else:
-            posts = posts.filter(deleted=False)
-    return form, posts
-
-
-@require_http_methods(["GET"])
-def post_list(request):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    filter_form, posts = _filtered_posts(request)
-    paginator = Paginator(posts, 20)
-    page_number = request.GET.get("page")
-    try:
-        page_obj = paginator.page(page_number)
-    except PageNotAnInteger:
-        page_obj = paginator.page(1)
-    except EmptyPage:
-        page_obj = paginator.page(paginator.num_pages)
-
-    context = {
-        "filter_form": filter_form,
-        "page_obj": page_obj,
-        "paginator": paginator,
-        "base_query": _strip_page_query(request),
-        "current_status": request.GET.get("status", ""),
-        "status_counts": {
-            "all": Post.objects.filter(deleted=False).count(),
-            "draft": Post.objects.filter(deleted=False, published_on__isnull=True).count(),
-            "scheduled": Post.objects.filter(
-                deleted=False, published_on__gt=timezone.now()
-            ).count(),
-            "published": Post.objects.filter(
-                deleted=False, published_on__lte=timezone.now()
-            ).count(),
-            "deleted": Post.objects.filter(deleted=True).count(),
-        },
-    }
-
-    if request.headers.get("HX-Request"):
-        return render(request, "site_admin/posts/_list.html", context)
-
-    return render(request, "site_admin/posts/index.html", context)
-
-
-@require_POST
-def post_bulk_action(request):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    try:
-        post_ids = {int(value) for value in request.POST.getlist("post_ids")}
-    except (TypeError, ValueError):
-        post_ids = set()
-    action = request.POST.get("action", "")
-    posts = Post.objects.filter(id__in=post_ids)
-
-    if not post_ids:
-        messages.warning(request, "Select at least one post.")
-    elif action == "draft":
-        actor = _admin_actor(request)
-        targets = list(posts.filter(deleted=False))
-        for post in targets:
-            content_service.set_status(actor, post, content_service.DRAFT)
-        messages.success(request, f"Moved {len(targets)} post(s) to drafts.")
-    elif action == "remove":
-        actor = _admin_actor(request)
-        targets = list(posts.filter(deleted=False))
-        for post in targets:
-            content_service.delete_post(actor, post)
-        messages.success(request, f"Removed {len(targets)} post(s) from the site.")
-    elif action == "restore":
-        actor = _admin_actor(request)
-        targets = list(posts.filter(deleted=True))
-        for post in targets:
-            content_service.undelete_post(actor, post)
-        messages.success(request, f"Restored {len(targets)} post(s).")
-    else:
-        messages.error(request, "Choose a valid bulk action.")
-
-    return_url = request.POST.get("next", "")
-    if not url_has_allowed_host_and_scheme(
-        return_url,
-        allowed_hosts={request.get_host()},
-        require_https=request.is_secure(),
-    ) or not return_url.startswith(reverse("site_admin:post_list")):
-        return_url = reverse("site_admin:post_list")
-    return redirect(return_url)
-
-
 def _filtered_webmentions(request, data=None):
     form = WebmentionFilterForm(data or request.GET or None)
     webmentions = Webmention.objects.select_related("target_post").order_by("-created_at", "-id")
@@ -1951,192 +1744,12 @@ def webmention_reject(request, mention_id):
     return redirect("site_admin:webmention_detail", mention_id=mention.id)
 
 
-@require_http_methods(["GET"])
-def file_list(request):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    current_kind = request.GET.get("kind", "")
-    if current_kind not in {"", File.IMAGE, File.DOC, File.VIDEO}:
-        current_kind = ""
-    query = request.GET.get("q", "").strip()
-    files = File.objects.annotate(
-        attachment_count=Count("attachments", distinct=True),
-        profile_count=Count("hcard_photos", distinct=True),
-        logo_count=Count("project_logos", distinct=True),
-    ).order_by("-created_at", "-id")
-    if current_kind:
-        files = files.filter(kind=current_kind)
-    if query:
-        files = files.filter(
-            Q(file__icontains=query)
-            | Q(alt_text__icontains=query)
-            | Q(caption__icontains=query)
-            | Q(owner__username__icontains=query)
-        )
-    paginator = Paginator(files, 24)
-    page_number = request.GET.get("page")
-    try:
-        page_obj = paginator.page(page_number)
-    except PageNotAnInteger:
-        page_obj = paginator.page(1)
-    except EmptyPage:
-        page_obj = paginator.page(paginator.num_pages)
-
-    return render(
-        request,
-        "site_admin/files/index.html",
-        {
-            "page_obj": page_obj,
-            "paginator": paginator,
-            "base_query": _strip_page_query(request),
-            "current_kind": current_kind,
-            "query": query,
-            "kind_counts": {
-                "all": File.objects.count(),
-                "image": File.objects.filter(kind=File.IMAGE).count(),
-                "doc": File.objects.filter(kind=File.DOC).count(),
-                "video": File.objects.filter(kind=File.VIDEO).count(),
-            },
-        },
-    )
-
-
-def _safe_file_list_url(request):
-    return_url = request.POST.get("next") or request.GET.get("next", "")
-    if not url_has_allowed_host_and_scheme(
-        return_url,
-        allowed_hosts={request.get_host()},
-        require_https=request.is_secure(),
-    ) or not return_url.startswith(reverse("site_admin:file_list")):
-        return reverse("site_admin:file_list")
-    return return_url
-
-
-@require_http_methods(["GET", "POST"])
-def file_create(request):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    if request.method == "POST":
-        form = FileForm(request.POST, request.FILES)
-        if form.is_valid():
-            asset = form.save(commit=False)
-            if not asset.owner_id:
-                asset.owner = request.user
-            asset.save()
-            messages.success(request, "File uploaded.")
-            edit_url = reverse("site_admin:file_edit", kwargs={"file_id": asset.id})
-            return redirect(f"{edit_url}?{urlencode({'next': _safe_file_list_url(request)})}")
-    else:
-        form = FileForm(initial={"owner": request.user})
-
-    return render(
-        request,
-        "site_admin/files/new.html",
-        {
-            "form": form,
-            "file_list_url": _safe_file_list_url(request),
-        },
-    )
-
-
-@require_http_methods(["GET", "POST"])
-def file_edit(request, file_id):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    asset = get_object_or_404(File, pk=file_id)
-
-    if request.method == "POST":
-        form = FileForm(request.POST, request.FILES, instance=asset)
-        form.fields["kind"].disabled = True
-        form.fields["file"].disabled = True
-        if form.is_valid():
-            form.save()
-            messages.success(request, "File updated.")
-            edit_url = reverse("site_admin:file_edit", kwargs={"file_id": asset.id})
-            return redirect(f"{edit_url}?{urlencode({'next': _safe_file_list_url(request)})}")
-    else:
-        form = FileForm(instance=asset)
-        form.fields["kind"].disabled = True
-        form.fields["file"].disabled = True
-
-    file_list_url = _safe_file_list_url(request)
-
-    return render(
-        request,
-        "site_admin/files/edit.html",
-        {
-            "form": form,
-            "asset": asset,
-            "usage_items": _file_usage_items(asset, request=request),
-            "file_list_url": file_list_url,
-        },
-    )
-
-
-@require_http_methods(["GET", "POST"])
-def file_delete(request, file_id):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    asset = get_object_or_404(File, pk=file_id)
-    in_use_message = asset.in_use_message()
-    can_delete = not in_use_message
-    usage_items = _file_usage_items(asset, request=request)
-
-    if request.method == "POST":
-        if not can_delete:
-            return render(
-                request,
-                "site_admin/files/delete.html",
-                {
-                    "asset": asset,
-                    "can_delete": can_delete,
-                    "in_use_message": in_use_message,
-                    "usage_items": usage_items,
-                    "file_list_url": _safe_file_list_url(request),
-                },
-                status=409,
-            )
-        asset.delete()
-        return redirect(_safe_file_list_url(request))
-
-    return render(
-        request,
-        "site_admin/files/delete.html",
-        {
-            "asset": asset,
-            "can_delete": can_delete,
-            "in_use_message": in_use_message,
-            "usage_items": usage_items,
-            "file_list_url": _safe_file_list_url(request),
-        },
-    )
-
-
 def _admin_actor(request):
     return content_service.Actor(
         user=request.user,
         source="admin",
         base_url=request.build_absolute_uri("/").rstrip("/"),
     )
-
-
-@require_POST
-def post_permanent_delete(request, slug):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    post = get_object_or_404(Post, slug=slug)
-    post.delete()
-    return redirect("site_admin:post_list")
 
 
 @require_http_methods(["GET", "POST"])

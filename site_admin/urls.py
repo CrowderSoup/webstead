@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import collector_views, goal_views, inbox_views, navigation_views, project_views, theme_views, today_views, views, write_views
+from . import collector_views, content_views, goal_views, inbox_views, navigation_views, project_views, theme_views, today_views, views, write_views
 
 app_name = "site_admin"
 
@@ -125,9 +125,9 @@ urlpatterns = [
         views.indieauth_client_edit,
         name="indieauth_client_edit",
     ),
-    path("pages/", views.page_list, name="page_list"),
+    path("pages/", content_views.page_list, name="page_list"),
     path("pages/new/", write_views.page_edit, name="page_create"),
-    path("pages/<slug:slug>/delete/", views.page_delete, name="page_delete"),
+    path("pages/<slug:slug>/delete/", content_views.page_delete, name="page_delete"),
     path("pages/<slug:slug>/", write_views.page_edit, name="page_edit"),
     path("projects/", project_views.project_list, name="project_list"),
     path("projects/new/", project_views.project_edit, name="project_create"),
@@ -138,15 +138,16 @@ urlpatterns = [
     path("posts/upload-photo/", write_views.upload_post_photo, name="post_upload_photo"),
     path("posts/delete-photo/", write_views.delete_post_photo, name="post_delete_photo"),
     path("posts/nearby-places/", write_views.nearby_checkin_places, name="nearby_checkin_places"),
-    path("posts/", views.post_list, name="post_list"),
-    path("posts/bulk/", views.post_bulk_action, name="post_bulk_action"),
+    path("posts/", content_views.post_list, name="post_list"),
+    path("trash/", content_views.trash_list, name="trash_list"),
+    path("posts/bulk/", content_views.post_bulk_action, name="post_bulk_action"),
     path("posts/new/", write_views.post_edit, name="post_create"),
     path("posts/<slug:slug>/trash/", today_views.post_trash, name="post_trash"),
     path("posts/<slug:slug>/history/", write_views.post_history, name="post_history"),
     path("posts/<slug:slug>/history/<int:revision_id>/", write_views.post_go_back, name="post_go_back"),
     path(
         "posts/<slug:slug>/delete-permanent/",
-        views.post_permanent_delete,
+        content_views.post_permanent_delete,
         name="post_permanent_delete",
     ),
     path("posts/<slug:slug>/", write_views.post_edit, name="post_edit"),
@@ -185,10 +186,10 @@ urlpatterns = [
         views.webmention_delete,
         name="webmention_delete",
     ),
-    path("files/", views.file_list, name="file_list"),
-    path("files/new/", views.file_create, name="file_create"),
-    path("files/<int:file_id>/delete/", views.file_delete, name="file_delete"),
-    path("files/<int:file_id>/", views.file_edit, name="file_edit"),
+    path("files/", content_views.file_list, name="file_list"),
+    path("files/upload/", content_views.file_create, name="file_create"),
+    path("files/<int:file_id>/delete/", content_views.file_delete, name="file_delete"),
+    path("files/<int:file_id>/", content_views.file_edit, name="file_edit"),
     path("goals/", goal_views.goal_list, name="goal_list"),
     path("goals/new/", goal_views.goal_edit, name="goal_create"),
     path("goals/<int:goal_id>/", goal_views.goal_edit, name="goal_edit"),

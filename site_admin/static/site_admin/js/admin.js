@@ -132,6 +132,69 @@
     photos.form.addEventListener("reset", () => setTimeout(draw));
   });
 
+  // Picking several rows of a list: what to do with them shows once there are some
+  document.querySelectorAll("[data-bulk]").forEach((bulk) => {
+    const boxes = () => [...bulk.elements].filter((element) => element.type === "checkbox" && !element.closest("tr")?.hidden);
+    const all = document.querySelector("[data-bulk-all]");
+    const count = () => {
+      const picked = boxes().filter((box) => box.checked).length;
+      bulk.querySelector("[data-bulk-bar]").hidden = !picked;
+      bulk.querySelector("[data-bulk-count]").textContent = `${picked} picked`;
+      all.checked = picked > 0 && picked === boxes().length;
+      all.indeterminate = picked > 0 && !all.checked;
+    };
+    all.addEventListener("change", () => {
+      boxes().forEach((box) => (box.checked = all.checked));
+      count();
+    });
+    document.addEventListener("change", (event) => event.target.form === bulk && count());
+    count();
+  });
+
+  // Files dropped anywhere on the media page
+  document.querySelectorAll("form[data-upload]").forEach((form) => {
+    const files = form.querySelector("input[type=file]");
+    const upload = async (list) => {
+      if (!list.length || form.dataset.busy) return;
+      form.dataset.busy = "1";
+      form.querySelector("span").textContent = "Uploading…";
+      const data = new FormData();
+      [...list].forEach((file) => data.append("files", file));
+      try {
+        const answer = await send(form.getAttribute("action"), data);
+        if (!answer.ok) throw new Error(answer.text);
+        location.assign(location.pathname);
+      } catch {
+        broken();
+        delete form.dataset.busy;
+        form.querySelector("span").textContent = "Drop files here, or click to choose them";
+      }
+    };
+    files.addEventListener("change", () => upload(files.files));
+    const hasFiles = (event) => [...(event.dataTransfer?.types || [])].includes("Files");
+    document.addEventListener("dragover", (event) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      form.querySelector("label").classList.add("wb-over");
+    });
+    document.addEventListener("drop", (event) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      upload(event.dataTransfer.files);
+    });
+  });
+
+  document.addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-copy]");
+    if (!button) return;
+    try {
+      await navigator.clipboard.writeText(new URL(button.dataset.copy, location.origin).href);
+      pushToast({ level: "success", text: "Copied." });
+    } catch {
+      pushToast({ level: "error", text: "Your browser didn't allow copying." });
+    }
+  });
+
   // Find or do
   const palette = document.getElementById("admin-palette");
   const input = palette.querySelector("input");

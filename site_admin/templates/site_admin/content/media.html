@@ -1,0 +1,22 @@
+{% extends "site_admin/base.html" %}
+{% block title %}Media{% endblock %}
+{% block content %}
+<header class="wb-head wb-head-row"><div><h1>Media</h1><p>Every picture and file you've put on the site.</p></div><form method="get" class="wb-search" role="search">{% if show %}<input type="hidden" name="show" value="{{ show }}">{% endif %}{% if kind %}<input type="hidden" name="kind" value="{{ kind }}">{% endif %}<input type="search" name="q" value="{{ query }}" placeholder="Search" aria-label="Search files"></form></header>
+<form method="post" action="{% url 'site_admin:file_create' %}" enctype="multipart/form-data" data-upload>{% csrf_token %}<label class="wb-drop wb-drop-slim"><span>Drop files anywhere on this page, or <u>choose them</u></span><input type="file" name="files" multiple class="wb-hidden-input"></label><noscript><button class="wb-btn wb-sm">Upload</button></noscript></form>
+<nav class="wb-chips wb-filter wb-swipe" aria-label="Which files">
+  <a class="wb-chip" href="?"{% if not show and not kind %} aria-current="page"{% endif %}>all · {{ counts.all }}</a>
+  <a class="wb-chip" href="?show=undescribed"{% if show == "undescribed" %} aria-current="page"{% endif %}>no description · {{ counts.undescribed }}</a>
+  <a class="wb-chip" href="?show=unused"{% if show == "unused" %} aria-current="page"{% endif %}>unused · {{ counts.unused }}</a>
+  {% for key, label in kinds %}<a class="wb-chip" href="?kind={{ key }}"{% if kind == key %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+</nav>
+{% if page.object_list %}
+<div class="wb-shots">
+  {% for asset in page %}{% url 'site_admin:file_edit' file_id=asset.pk as edit_url %}<div class="wb-shot"{% if show == "undescribed" %} data-row{% endif %}>
+    <a href="{{ edit_url }}?next={{ request.get_full_path|urlencode }}" aria-label="{{ asset.alt_text|default:asset }}">{% if asset.kind == "image" %}<img src="{{ asset.file.url }}" alt="" loading="lazy">{% else %}<span class="wb-mono">{{ asset.get_kind_display }}</span>{% endif %}</a>
+    {% if show == "undescribed" %}<form method="post" action="{{ edit_url }}" data-quick>{% csrf_token %}<input type="text" name="alt_text" maxlength="255" required placeholder="Describe it, then Enter" aria-label="Description of {{ asset }}"></form>
+    {% else %}<p title="{{ asset.alt_text }}">{{ asset.caption|default:asset.alt_text|default:"No description" }}</p>{% if asset.pk in unused_ids %}<span class="wb-mono">unused</span>{% endif %}{% endif %}
+  </div>{% endfor %}
+</div>
+{% include "site_admin/content/_pages.html" %}
+{% else %}<section class="wb-card wb-nothing"><h2>{% if query %}Nothing matches “{{ query }}”.{% elif show == "undescribed" %}Every picture has a description.{% elif show == "unused" %}Everything here is used somewhere.{% else %}Nothing uploaded yet.{% endif %}</h2></section>{% endif %}
+{% endblock %}
