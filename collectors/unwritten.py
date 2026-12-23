@@ -21,7 +21,6 @@ from projects import stats
 from projects.models import ForgeCommit, Project
 
 from .forge.digests import NOISE
-from .markdown import escape_markdown
 from .models import SkippedWriteUp
 
 BUSY_COMMITS = 8
@@ -36,7 +35,7 @@ class Unwritten:
 
     @property
     def draft_url(self):
-        """The admin's form for a new post, filled in with the week's commits. Opening it saves nothing."""
+        """The writer, with the week's commits next to it. Opening it saves nothing."""
         query = urlencode({"project": self.project.slug, "week": self.week})
         return f"{reverse('site_admin:post_create')}?{query}"
 
@@ -74,9 +73,3 @@ def unwritten_weeks(projects) -> list[Unwritten]:
         if count >= BUSY_COMMITS and not (pk in written and written[pk] >= stats.midnight(week)):
             newest[pk] = Unwritten(projects[pk], week, count)
     return sorted(newest.values(), key=lambda item: -item.commit_count)
-
-
-def week_as_markdown(project, day: date) -> str:
-    """The commit subjects of the week containing ``day`` as a list, oldest first."""
-    commits = stats.commits_in_week(day, include_private=True).filter(project=project)
-    return "\n".join(f"- {escape_markdown(commit.subject)}" for commit in commits if not NOISE.match(commit.subject))

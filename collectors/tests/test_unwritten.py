@@ -80,7 +80,7 @@ class UnwrittenTests(ThemeStorageMixin, TestCase):
         self.assertContains(self.client.get(url), "Unwritten")
         self.assertContains(self.client.get("/admin/"), "Draft it")
 
-    def test_the_draft_is_filled_in_and_not_saved(self):
+    def test_the_draft_has_the_project_and_offers_the_weeks_commits(self):
         self.commits(self.shed, 8)
         self.commits(self.shed, 1, subject="Merge branch 'x'")
         self.commits(self.shed, 1, subject="Another week", when=NOW)
@@ -92,7 +92,10 @@ class UnwrittenTests(ThemeStorageMixin, TestCase):
         response = self.client.get(item.draft_url)
         form = response.context["form"]
         self.assertEqual((form["kind"].value(), form["project"].value()), ("article", self.shed.pk))
-        self.assertEqual(form["content"].value(), "\n".join(["- Add \\*a\\* wall"] * 8))
+        self.assertEqual(response.context["data"]["week"], "2026-12-14")
+        found = self.client.get("/admin/write/commits/", {"project": self.shed.pk, "week": "2026-12-14"}).json()
+        self.assertEqual(found["label"], "Week of Dec 14")
+        self.assertEqual(found["commits"], [{"subject": "Add *a* wall", "markdown": "- Add \\*a\\* wall"}] * 8)
         self.assertContains(response, f'<option value="{self.shed.pk}" selected>')
         self.assertFalse(Post.objects.exists())
 

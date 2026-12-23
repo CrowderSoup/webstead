@@ -1,0 +1,22 @@
+{% extends "site_admin/write/base.html" %}
+{% block title %}{% if page %}{{ page.title }}{% else %}New page{% endif %}{% endblock %}
+{% block bar %}
+  <b class="wb-what">{% if page %}Page{% else %}New page{% endif %}</b>
+  <span class="wb-space"></span>
+  <span class="wb-mono" role="status" data-saved></span>
+  {% if page %}<a class="wb-btn wb-ghost wb-sm" href="{% url 'page' slug=page.slug %}">View</a>{% endif %}
+  <button class="wb-btn wb-hot">{% if page %}Save changes{% else %}Publish{% endif %}</button>
+{% endblock %}
+{% block sheet %}
+  <div class="wb-title">{{ form.title }}</div>
+  {% include "site_admin/write/_tools.html" %}
+  <div class="wb-body">{{ form.content }}</div>
+  {% include "site_admin/write/_photos.html" %}
+{% endblock %}
+{% block tray %}
+  <label class="wb-field"><span>Address</span>{{ form.slug }}<small class="wb-mono">{% if page %}Changing it breaks links people already have.{% else %}Follows the title until you change it.{% endif %}</small></label>
+  <label class="wb-field"><span>Goes out</span>{{ form.published_on }}</label>
+  <label class="wb-check">{{ form.is_gallery }}<span>This is a gallery<small class="wb-mono">Its photos show as a slider.</small></span></label>
+  {% if page %}<details class="wb-more"><summary class="wb-link">More</summary><div class="wb-stack"><button class="wb-link" form="writer-destroy">Delete this page</button></div></details>{% endif %}
+{% endblock %}
+{% block after %}{% if page %}<form id="writer-destroy" method="post" action="{% url 'site_admin:page_delete' slug=page.slug %}" onsubmit="return confirm('Delete this page for good? It can\'t be brought back.')">{% csrf_token %}</form>{% endif %}{% endblock %}

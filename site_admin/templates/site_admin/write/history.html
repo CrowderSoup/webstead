@@ -1,0 +1,20 @@
+{% extends "site_admin/base.html" %}
+{% block title %}History{% endblock %}
+{% block content %}
+<header class="wb-head wb-head-row"><div><h1>History</h1><p>{{ post|admin_post_title }}</p></div><a class="wb-btn wb-ghost wb-sm" href="{% url 'site_admin:post_edit' slug=post.slug %}">Back to writing</a></header>
+{% if rows %}
+<div class="wb-two wb-history">
+  <section class="wb-card" aria-label="What changed">
+    {% if changes %}
+      <div class="wb-top"><h2>This change</h2><form method="post" action="{% url 'site_admin:post_go_back' slug=post.slug revision_id=picked.pk %}">{% csrf_token %}<button class="wb-btn wb-sm">Go back to before this</button></form></div>
+      {% for field in changes.fields %}<p class="wb-changed"><b>{{ field.label }}</b> <del>{{ field.old }}</del> <ins>{{ field.new }}</ins></p>{% endfor %}
+      {% if changes.text %}<div class="wb-diff">{% for tag, text in changes.text %}{% if tag == "gone" %}<del>{{ text }}</del>{% elif tag == "new" %}<ins>{{ text }}</ins>{% elif tag == "cut" %}<span class="wb-cut" title="Unchanged text left out">…</span>{% else %}{{ text }}{% endif %}{% endfor %}</div>{% endif %}
+      {% if not changes.text and not changes.fields %}<p class="wb-muted">Nothing you'd see on the page.</p>{% endif %}
+    {% else %}<h2>Where it started</h2><p class="wb-muted">There's nothing before this.</p>{% endif %}
+  </section>
+  <section class="wb-card wb-list-links" aria-label="Changes">
+    {% for row in rows %}<a href="?change={{ row.revision.pk }}"{% if row.revision == picked %} aria-current="true"{% endif %}><b>{{ row.who }}</b> {{ row.what }}<span class="wb-mono">{{ row.when|date:"M j, Y, g:i A" }}</span></a>{% endfor %}
+  </section>
+</div>
+{% else %}<section class="wb-card wb-nothing"><h2>No changes yet.</h2><p class="wb-muted">This was written before history was kept.</p></section>{% endif %}
+{% endblock %}

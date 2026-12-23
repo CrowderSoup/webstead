@@ -1,0 +1,107 @@
+{% extends "site_admin/write/base.html" %}
+{% block title %}{% if post %}{{ post|admin_post_title }}{% else %}Write{% endif %}{% endblock %}
+{% block head %}<script src="{% admin_static 'js/tag_input.js' %}" defer></script>{% endblock %}
+{% block bar %}
+  <div class="wb-chips wb-kinds" role="group" aria-label="Kind of post">
+    {% for kind, label in form.primary_kind_choices %}<button type="button" class="wb-chip" data-kind-value="{{ kind }}" aria-pressed="false">{{ label }}</button>{% endfor %}
+    <select class="wb-chip" name="kind" aria-label="Kind of post" data-kind>
+      {% for kind, label in form.primary_kind_choices %}<option value="{{ kind }}"{% if form.kind.value == kind %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      {% for group, choices in form.more_kind_groups %}<optgroup label="{{ group }}">{% for kind, label in choices %}<option value="{{ kind }}"{% if form.kind.value == kind %} selected{% endif %}>{{ label }}</option>{% endfor %}</optgroup>{% endfor %}
+    </select>
+  </div>
+  <span class="wb-space"></span>
+  <span class="wb-mono" role="status" data-saved>{% if status == "new" %}{% elif status == "scheduled" %}Goes out {{ post.published_on|date:"M j, g:i A" }}{% elif status == "published" %}Published{% elif status == "deleted" %}In the trash{% else %}Draft{% endif %}</span>
+  {% if status == "published" %}
+    <a class="wb-btn wb-ghost wb-sm" href="{{ post.get_absolute_url }}">View</a>
+    <button class="wb-btn wb-hot" name="publishing_action" value="save">Save changes</button>
+  {% elif status == "deleted" %}
+    <button class="wb-btn wb-hot" form="writer-restore">Put it back</button>
+  {% else %}
+    <button type="button" class="wb-btn wb-ghost wb-sm" data-preview hidden>Preview</button>
+    <noscript><button class="wb-btn wb-ghost wb-sm" name="publishing_action" value="{% if status == 'scheduled' %}save{% else %}draft{% endif %}">Save draft</button></noscript>
+    <button type="button" class="wb-btn wb-ghost wb-sm" data-open="schedule">{% if status == "scheduled" %}Change time{% else %}Schedule{% endif %}</button>
+    <button class="wb-btn wb-hot" name="publishing_action" value="publish">{% if status == "scheduled" %}Publish now{% else %}Publish{% endif %}</button>
+  {% endif %}
+{% endblock %}
+{% block sheet %}
+  <div data-for="like repost reply rsvp bookmark">
+    {% for field in form %}{% if field.name == "like_of" or field.name == "repost_of" or field.name == "in_reply_to" or field.name == "bookmark_of" %}
+      <label class="wb-field" data-for="{% if field.name == 'like_of' %}like{% elif field.name == 'repost_of' %}repost{% elif field.name == 'in_reply_to' %}reply rsvp{% else %}bookmark{% endif %}"><span>{% if field.name == "like_of" %}What do you like?{% elif field.name == "repost_of" %}What are you sharing?{% elif field.name == "in_reply_to" %}<span data-for="reply">What are you replying to?</span><span data-for="rsvp">Which event?</span>{% else %}What are you saving?{% endif %}</span>{{ field }}</label>
+    {% endif %}{% endfor %}
+    <p class="wb-linked" data-linked hidden></p>
+    <label class="wb-field" data-for="rsvp"><span>Are you going?</span>{{ form.rsvp_value }}</label>
+  </div>
+
+  {% include "site_admin/write/_photos.html" %}
+
+  <div class="wb-title" data-title>{{ form.title }}</div>
+
+  <div class="wb-fields" data-for="event">
+    <label class="wb-field"><span>Starts</span>{{ form.event_start }}</label>
+    <label class="wb-field"><span>Ends, if you know</span>{{ form.event_end }}</label>
+    <label class="wb-field"><span>Where</span>{{ form.event_location }}</label>
+    <label class="wb-field"><span>Its own page, if it has one</span>{{ form.event_url }}</label>
+  </div>
+
+  <div data-for="checkin">
+    <div class="wb-fields">
+      <label class="wb-field wb-wide"><span>Where are you?</span>{{ form.checkin_name }}</label>
+      <label class="wb-field"><span>Latitude</span>{{ form.checkin_latitude }}</label>
+      <label class="wb-field"><span>Longitude</span>{{ form.checkin_longitude }}</label>
+    </div>
+    <div class="wb-bar"><button type="button" class="wb-btn wb-ghost wb-sm" data-locate>Use my location</button><span class="wb-mono">or click the map</span></div>
+    <div class="wb-map" data-map></div>
+    <div class="wb-chips" data-places hidden></div>
+  </div>
+
+  <div data-for="activity">
+    <div class="wb-fields">
+      <label class="wb-field"><span>What did you do?</span>{{ form.activity_type }}</label>
+      <label class="wb-field"><span>GPX track, for the map</span><input type="file" name="gpx_file" accept=".gpx,application/gpx+xml"></label>
+    </div>
+    <datalist id="activity-type-list"><option value="Hike"></option><option value="Bike ride"></option><option value="Run"></option><option value="Walk"></option><option value="Trail run"></option></datalist>
+    {% if gpx %}<p class="wb-mono"><a href="{{ gpx.url }}">{{ gpx.name }}</a> · <label><input type="checkbox" name="gpx_remove" value="1"> take it off</label></p>{% endif %}
+    <fieldset class="wb-checks"><legend>Before the track is saved</legend>
+      <label><input type="checkbox" name="gpx_trim" value="1"{% if gpx_trim_enabled %} checked{% endif %}> Cut the first and last</label> <label><input type="number" name="gpx_trim_distance" min="0" step="10" value="{{ gpx_trim_distance }}" aria-label="Meters to cut"> meters, so it doesn't show where you live</label>
+      <label><input type="checkbox" name="gpx_blur" value="1"{% if gpx_blur_enabled %} checked{% endif %}> Blur the route by 5 to 20 meters</label>
+      <label><input type="checkbox" name="gpx_remove_timestamps" value="1"{% if gpx_remove_timestamps %} checked{% endif %}> Remove the times</label>
+    </fieldset>
+  </div>
+
+  {% include "site_admin/write/_tools.html" %}
+  <div class="wb-body">{{ form.content }}</div>
+{% endblock %}
+{% block tray %}
+  <div><span class="wb-label">Goes to</span><p class="wb-bar" data-goes-to></p><p class="wb-mono">Decided by the kind of post. <a class="wb-link" href="{% url 'site_admin:site_settings' %}">Change</a></p></div>
+  {% if status == "published" %}<label class="wb-field"><span>Published</span>{{ form.published_on }}</label>{% endif %}
+  {% if form.project %}
+    <label class="wb-field"><span>Project</span>{{ form.project }}</label>
+    <div class="wb-material" data-material hidden><span class="wb-label" data-material-label></span><p class="wb-mono">Commits you can pull in as notes.</p><ul data-commits></ul><button type="button" class="wb-link" data-add-all>Add all of them</button></div>
+  {% endif %}
+  <div>
+    <div class="wb-top wb-tight"><span class="wb-label">Tags</span><button type="button" class="wb-link" data-suggest-tags-btn>Suggest tags</button></div>
+    <div class="tag-input" data-tag-input data-suggest-url="{% url 'tag_suggestions' %}" data-suggest-content-url="{% url 'suggest_tags_for_content' %}"><div class="tag-chips" data-tag-chips></div>{{ form.tags_text }}<div class="tag-suggestions" data-tag-suggestions hidden></div></div>
+  </div>
+  <label class="wb-field"><span>Address</span>{{ form.slug }}<small class="wb-mono">{% if status == "published" %}Changing it breaks links people already have.{% else %}Follows the title until you change it.{% endif %}</small></label>
+  {% if post.source_id %}<p class="wb-mono">Collected from {{ post.get_source_display }}{% if post.source_url %}: <a class="wb-link" href="{{ post.source_url }}">see it there</a>{% endif %}</p>{% endif %}
+  <details class="wb-more" data-more{% if not post %} hidden{% endif %}>
+    <summary class="wb-link">History and more</summary>
+    <div class="wb-stack">
+      <p class="wb-mono">{% if last_change %}{{ versions }} change{{ versions|pluralize }}. Last by {{ last_change.who }}, {{ last_change.when|ago }}.{% endif %}</p>
+      <a class="wb-link" href="{% if post %}{% url 'site_admin:post_history' slug=post.slug %}{% endif %}" data-history>See what changed, or go back</a>
+      {% if status != "published" and status != "deleted" %}<label class="wb-field"><span>Private link, works for 7 days</span><input type="text" readonly value="{{ preview_url }}" data-preview-url></label>{% endif %}
+      {% if status == "published" or status == "scheduled" %}<button class="wb-link" name="publishing_action" value="draft">{% if status == "published" %}Take it off the site and make it a draft{% else %}Don't send it, make it a draft{% endif %}</button>{% endif %}
+      {% if status == "deleted" %}<button class="wb-link" form="writer-destroy">Delete it for good</button>{% else %}<button class="wb-link" form="writer-trash">Move to the trash</button>{% endif %}
+    </div>
+  </details>
+{% endblock %}
+{% block after %}
+  {% if status != "published" %}
+    <dialog class="wb-dialog" id="schedule" aria-label="Schedule"><h2>When should it go out?</h2><label class="wb-field"><span>Date and time</span><input type="datetime-local" name="published_on" form="writer" value="{{ form.published_on.value|default:'' }}"></label><div class="wb-bar"><button class="wb-btn" form="writer" name="publishing_action" value="schedule">Schedule it</button><button type="button" class="wb-btn wb-ghost" data-close>Cancel</button></div></dialog>
+  {% endif %}
+  <form id="writer-trash" method="post" action="{% if post %}{% url 'site_admin:post_trash' slug=post.slug %}{% endif %}">{% csrf_token %}</form>
+  {% if status == "deleted" %}
+    <form id="writer-restore" method="post" action="{% url 'site_admin:post_trash' slug=post.slug %}">{% csrf_token %}<input type="hidden" name="restore" value="1"><input type="hidden" name="next" value="{{ request.path }}"></form>
+    <form id="writer-destroy" method="post" action="{% url 'site_admin:post_permanent_delete' slug=post.slug %}" onsubmit="return confirm('Delete this for good? It can\'t be brought back.')">{% csrf_token %}</form>
+  {% endif %}
+{% endblock %}

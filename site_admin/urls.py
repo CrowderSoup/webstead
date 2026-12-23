@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import collector_views, goal_views, inbox_views, navigation_views, project_views, theme_views, today_views, views
+from . import collector_views, goal_views, inbox_views, navigation_views, project_views, theme_views, today_views, views, write_views
 
 app_name = "site_admin"
 
@@ -126,27 +126,30 @@ urlpatterns = [
         name="indieauth_client_edit",
     ),
     path("pages/", views.page_list, name="page_list"),
-    path("pages/new/", views.page_edit, name="page_create"),
+    path("pages/new/", write_views.page_edit, name="page_create"),
     path("pages/<slug:slug>/delete/", views.page_delete, name="page_delete"),
-    path("pages/<slug:slug>/", views.page_edit, name="page_edit"),
+    path("pages/<slug:slug>/", write_views.page_edit, name="page_edit"),
     path("projects/", project_views.project_list, name="project_list"),
     path("projects/new/", project_views.project_edit, name="project_create"),
     path("projects/<slug:slug>/", project_views.project_edit, name="project_edit"),
     path("projects/<slug:slug>/delete/", project_views.project_delete, name="project_delete"),
-    path("posts/upload-photo/", views.upload_post_photo, name="post_upload_photo"),
-    path("posts/delete-photo/", views.delete_post_photo, name="post_delete_photo"),
-    path("posts/nearby-places/", views.nearby_checkin_places, name="nearby_checkin_places"),
+    path("write/commits/", write_views.write_commits, name="write_commits"),
+    path("write/link/", write_views.write_link, name="write_link"),
+    path("posts/upload-photo/", write_views.upload_post_photo, name="post_upload_photo"),
+    path("posts/delete-photo/", write_views.delete_post_photo, name="post_delete_photo"),
+    path("posts/nearby-places/", write_views.nearby_checkin_places, name="nearby_checkin_places"),
     path("posts/", views.post_list, name="post_list"),
     path("posts/bulk/", views.post_bulk_action, name="post_bulk_action"),
-    path("posts/new/", views.post_edit, name="post_create"),
+    path("posts/new/", write_views.post_edit, name="post_create"),
     path("posts/<slug:slug>/trash/", today_views.post_trash, name="post_trash"),
-    path("posts/<slug:slug>/delete/", views.post_delete, name="post_delete"),
+    path("posts/<slug:slug>/history/", write_views.post_history, name="post_history"),
+    path("posts/<slug:slug>/history/<int:revision_id>/", write_views.post_go_back, name="post_go_back"),
     path(
         "posts/<slug:slug>/delete-permanent/",
         views.post_permanent_delete,
         name="post_permanent_delete",
     ),
-    path("posts/<slug:slug>/", views.post_edit, name="post_edit"),
+    path("posts/<slug:slug>/", write_views.post_edit, name="post_edit"),
     path("webmentions/", views.webmention_list, name="webmention_list"),
     path("micropub/errors/", views.micropub_error_list, name="micropub_error_list"),
     path(

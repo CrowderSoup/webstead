@@ -245,26 +245,26 @@ SNAPSHOT_FIELDS = (
 )
 
 
-def _snapshot(post: Post) -> dict:
+def snapshot(post: Post) -> dict:
     """Everything ``_restore`` needs to put the post back the way it is now."""
-    snapshot = {field: getattr(post, field) for field in SNAPSHOT_FIELDS}
-    snapshot["published_on"] = post.published_on.isoformat() if post.published_on else None
-    snapshot["project"] = post.project_id
-    snapshot["tags"] = sorted(post.tags.values_list("tag", flat=True))
-    snapshot["attachments"] = [
+    state = {field: getattr(post, field) for field in SNAPSHOT_FIELDS}
+    state["published_on"] = post.published_on.isoformat() if post.published_on else None
+    state["project"] = post.project_id
+    state["tags"] = sorted(post.tags.values_list("tag", flat=True))
+    state["attachments"] = [
         {"asset_id": a.asset_id, "role": a.role, "sort_order": a.sort_order}
         for a in post.attachments.order_by("sort_order", "id")
     ]
-    return snapshot
+    return state
 
 
-def _record(actor: Actor, post: Post, action: str, summary: str = "", *, snapshot=True) -> PostRevision:
+def _record(actor: Actor, post: Post, action: str, summary: str = "", *, with_state=True) -> PostRevision:
     """Write a revision holding the post's current (pre-change) state."""
     return PostRevision.objects.create(
         post=post,
         action=action,
         change_summary=summary[:255],
-        snapshot=_snapshot(post) if snapshot else None,
+        snapshot=snapshot(post) if with_state else None,
         actor_source=actor.source,
         actor_user=actor.user,
         token_id=actor.token_id,
@@ -332,7 +332,7 @@ def _resolve_published_on(status, published_on, current=None):
     return timezone.now()
 
 
-def _requested_slug(post: Post, raw: str | None) -> str:
+def available_slug(post: Post, raw: str | None) -> str:
     """Normalize a caller-chosen slug so it fits ``Post.slug``.
 
     Returns "" when there is nothing usable (missing, blank, or all
@@ -418,11 +418,11 @@ def create_post(
             source_url=source_url,
         )
         _set_author(actor, post)
-        chosen = _requested_slug(post, slug)
+        chosen = available_slug(post, slug)
         if chosen:
             post.slug = chosen
         post.save()
-        _record(actor, post, PostRevision.CREATE, f"create {kind} as {status}", snapshot=False)
+        _record(actor, post, PostRevision.CREATE, f"create {kind} as {status}", with_state=False)
 
         _apply_categories(post, tags)
         _attach_photo_files(actor, post, photo_files)
@@ -508,7 +508,7 @@ def update_post(actor: Actor, post: Post, *, replace=None, add=None, delete=None
 
 
 @contextmanager
-def saving(actor: Actor, post: Post, *, summary: str = ""):
+def saving(actor: Actor, post: Post, *, summary: str = "", record=True):
     """Run a hand-rolled change to ``post`` (e.g. the admin form) as one
     service call: a revision of the before-state, author defaulting, one
     transaction, and go-live side effects on commit.
@@ -518,16 +518,19 @@ def saving(actor: Actor, post: Post, *, summary: str = ""):
     ModelForm writes the submitted values onto its instance during
     ``is_valid()``. The body may save ``post`` and its tags and attachments
     as often as it needs. Raising inside the block rolls everything back.
+
+    ``record=False`` leaves an edit out of the history, for an autosave that
+    follows another one closely.
     """
     is_new = post.pk is None
     with transaction.atomic():
-        if not is_new:
+        if record and not is_new:
             _record(actor, Post.objects.get(pk=post.pk), PostRevision.UPDATE, summary)
         yield post
         _set_author(actor, post)
         post.save()
         if is_new:
-            _record(actor, post, PostRevision.CREATE, summary, snapshot=False)
+            _record(actor, post, PostRevision.CREATE, summary, with_state=False)
         _queue_side_effects(actor, post)
 
 

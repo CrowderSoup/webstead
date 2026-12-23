@@ -231,7 +231,7 @@ class SiteAdminPageTests(TestCase):
             is_staff=True,
         )
 
-    def test_page_create_htmx_redirects_to_edit(self):
+    def test_a_new_page_opens_after_saving(self):
         self.client.force_login(self.staff)
         published_on = timezone.localtime(timezone.now()).strftime("%Y-%m-%dT%H:%M")
         response = self.client.post(
@@ -241,11 +241,10 @@ class SiteAdminPageTests(TestCase):
                 "content": "Hello world",
                 "published_on": published_on,
             },
-            HTTP_HX_REQUEST="true",
+            headers={"Accept": "application/json"},
         )
 
-        self.assertEqual(response.status_code, 204)
-        self.assertIn("/admin/pages/", response["HX-Redirect"])
+        self.assertEqual(response.json()["go"], "/admin/pages/about/")
 
         page = self.staff.page_set.first()
         self.assertIsNotNone(page)
@@ -755,7 +754,7 @@ class SiteAdminPostTests(TestCase):
         )
 
         response = self.client.get(reverse("site_admin:post_edit", kwargs={"slug": draft.slug}))
-        match = re.search(r'value="([^"]+)"\s+onclick="this.select\(\)"', response.content.decode())
+        match = re.search(r'value="([^"]+)" data-preview-url', response.content.decode())
         self.assertIsNotNone(match)
         preview_url = unescape(match.group(1))
         self.assertIn("/blog/post/draft-preview/?preview=", preview_url)
@@ -850,8 +849,8 @@ class SiteAdminPostTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Save draft")
         self.assertContains(response, "Schedule")
-        self.assertContains(response, "Publish now")
-        self.assertNotContains(response, "Permanently delete")
+        self.assertContains(response, 'value="publish"')
+        self.assertNotContains(response, "Delete it for good")
 
     def test_new_post_composer_defaults_to_note_and_groups_more_types(self):
         self.client.force_login(self.staff)
@@ -860,7 +859,6 @@ class SiteAdminPostTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context["form"].initial["kind"], Post.NOTE)
-        self.assertContains(response, "More post types")
         self.assertContains(response, "Respond")
         self.assertContains(response, "Places &amp; events")
 
@@ -877,16 +875,6 @@ class SiteAdminPostTests(TestCase):
 
         self.assertContains(response, "A useful preview of this untitled note")
         self.assertNotContains(response, "Note: 123456")
-
-    def test_composer_includes_progressive_scheduling_and_dirty_guard(self):
-        self.client.force_login(self.staff)
-
-        response = self.client.get(reverse("site_admin:post_create"))
-
-        self.assertContains(response, "data-schedule-toggle")
-        self.assertContains(response, "data-schedule-panel")
-        self.assertContains(response, 'window.addEventListener("beforeunload"')
-        self.assertContains(response, "data-error-field")
 
     def test_post_create_can_explicitly_save_a_draft(self):
         self.client.force_login(self.staff)
@@ -2018,7 +2006,7 @@ class SiteAdminPostRevisionTests(TestCase):
         self.client.post(bulk_url, {"post_ids": [post.id], "action": "draft"})
         self.client.post(bulk_url, {"post_ids": [post.id], "action": "remove"})
         self.client.post(bulk_url, {"post_ids": [post.id], "action": "restore"})
-        self.client.post(reverse("site_admin:post_delete", kwargs={"slug": post.slug}))
+        self.client.post(reverse("site_admin:post_trash", kwargs={"slug": post.slug}))
 
         post.refresh_from_db()
         self.assertTrue(post.deleted)

@@ -290,12 +290,12 @@ class ProjectAdminTests(TestCase):
         url = reverse("site_admin:post_create")
         response = self.client.get(url)
         self.assertNotContains(response, 'name="project"')
-        self.assertNotContains(response, 'data-kind-value="release"')
+        self.assertNotContains(response, '<option value="release"')
 
         project = Project.objects.create(name="Skunkworks")
         response = self.client.get(url)
         self.assertContains(response, "Skunkworks (private)")
-        self.assertContains(response, 'data-kind-value="release"')
+        self.assertContains(response, '<option value="release"')
 
         self.client.post(url, {"kind": "release", "title": "v1", "content": "x", "project": project.pk})
         post = Post.objects.get(title="v1")
