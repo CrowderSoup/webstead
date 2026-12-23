@@ -89,6 +89,10 @@ env:
     TIME_ZONE: America/Denver
     CELERY_TASK_DEFAULT_QUEUE: azurepaige
     STRAVA_CLIENT_ID: ""  # Strava is only set up for crowdersoup.com; don't inherit its app
+    # These collect Aaron's posts, commits and tasks. Empty switches them off here.
+    BLUESKY_HANDLE: ""
+    FORGEJO_URL: ""
+    VTODO_API_URL: ""
   secret:
     - SECRET_KEY
     - DB_PASS
