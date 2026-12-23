@@ -15,7 +15,7 @@ def project_list(request):
     if guard:
         return guard
 
-    projects = Project.objects.annotate(post_count=Count("posts"))
+    projects = Project.objects.select_related("logo").annotate(post_count=Count("posts"))
     return render(request, "site_admin/projects/index.html", {"projects": projects})
 
 
@@ -26,7 +26,7 @@ def project_edit(request, slug=None):
         return guard
 
     project = get_object_or_404(Project, slug=slug) if slug else None
-    form = ProjectForm(request.POST or None, instance=project)
+    form = ProjectForm(request.POST or None, request.FILES or None, instance=project, user=request.user)
     if request.method == "POST" and form.is_valid():
         saved = form.save()
         messages.success(request, f"Saved {saved.name}. It is {'public' if saved.is_public else 'private'}.")

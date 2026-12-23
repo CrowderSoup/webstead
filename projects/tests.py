@@ -3,6 +3,7 @@ from unittest import mock
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
+from django.core.files.base import ContentFile
 from django.db import IntegrityError, transaction
 from django.test import TestCase, override_settings
 from django.urls import reverse
@@ -241,6 +242,29 @@ class ProjectAdminTests(TestCase):
         self.save(project, name="vTodo 2", slug="vtodo", forge="github", repo_name="me/vtodo")
         project.refresh_from_db()
         self.assertEqual((project.name, project.repo_name), ("vTodo 2", "me/vtodo"))
+
+    def test_upload_replace_and_remove_a_logo(self):
+        svg = '<svg xmlns="http://www.w3.org/2000/svg"/>'
+        self.save(logo_upload=ContentFile(svg, name="logo.svg"))
+        project = Project.objects.get()
+        first = project.logo
+        self.addCleanup(first.file.delete, save=False)
+        self.assertEqual((first.kind, first.alt_text, first.owner), ("image", "vTodo logo", self.staff))
+        self.assertTrue(project.logo_url.endswith(".svg"))
+        self.assertTrue(first.is_in_use())
+        self.assertContains(self.client.get(reverse("site_admin:project_list")), project.logo_url)
+
+        for name, size in (("logo.html", 10), ("logo.png", 1024 * 1024 + 1)):
+            response = self.save(project, slug="vtodo", logo_upload=ContentFile(b"x" * size, name=name))
+            self.assertContains(response, "Nothing was saved.")
+        self.save(project, slug="vtodo")  # a form without a file keeps it
+        project.refresh_from_db()
+        self.assertEqual(project.logo, first)
+
+        self.save(project, slug="vtodo", remove_logo="on")
+        project.refresh_from_db()
+        self.assertEqual((project.logo, project.logo_url), (None, ""))
+        self.assertFalse(first.is_in_use())
 
     def test_making_a_project_public_needs_confirming_once(self):
         project = Project.objects.create(name="vTodo")

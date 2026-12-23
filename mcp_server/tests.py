@@ -2072,6 +2072,13 @@ class McpProjectToolTests(McpTestCase):
                 self.assertEqual(type(self.shown).objects.public().filter(slug=arguments["slug"]).count(), 1)
         self.assertIn("Updated", self.ok("upsert_project", {"slug": "shown", "featured": True})["message"])
 
+    def test_a_project_logo_is_an_uploaded_image(self):
+        image, document = File.objects.create(file="a.png"), File.objects.create(file="a.pdf", kind=File.DOC)
+        logo = self.ok("upsert_project", {"slug": "shown", "logo": image.pk})["project"]["logo"]
+        self.assertEqual(logo["id"], image.pk)
+        self.assertIn("No image", self.error("upsert_project", {"slug": "shown", "logo": document.pk}))
+        self.assertIsNone(self.ok("upsert_project", {"slug": "shown", "logo": None})["project"]["logo"])
+
     def test_posts_take_show_and_filter_by_a_project(self):
         created = self.ok("create_post", {"kind": "release", "name": "v1", "content": "x", "project": "skunkworks"})
         self.assertEqual(created["project"]["visibility"], "private")

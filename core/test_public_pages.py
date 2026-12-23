@@ -26,7 +26,7 @@ from .test_utils import install_pages_theme
 BASE = """{% for name, url in theme_pages.items %}<a href="{{ url }}">{{ name }}</a>{% endfor %}
 {{ live_commit.project.name }} {{ live_commit.project.get_absolute_url }} {{ live_commit.subject }}
 {{ live_commit.authored_at }} {{ site_author_hcard.name }} {{ og_title }} {{ og_description }}{% block content %}{% endblock %}"""
-CARD = """{{ card.url }} {{ card.project.name }} {{ card.project.summary }} {{ card.project.get_status_display }}
+CARD = """{{ card.url }} {{ card.project.logo_url }} {{ card.project.name }} {{ card.project.summary }} {{ card.project.get_status_display }}
 {{ card.project.stack|join:" " }} {{ card.version.tag }} {{ card.commits_since }} {{ card.last_push }} {{ card.write_ups }}
 {% for bar in card.sparkline %}{{ bar.percent }}{% endfor %}"""
 CARDS = '{% for card in project_cards %}{% include "card.html" %}{% endfor %}'
@@ -67,7 +67,7 @@ TEMPLATES = {
         "{% for commit in entry.commits %}{{ commit.subject }}{{ commit.url }}{% endfor %}{% endfor %}"
         "{% for entry in changelog %}{{ entry.release.tag }}{{ entry.release.url }}{{ entry.post.get_absolute_url }}"
         "{% endfor %}{% for post in write_ups %}" + TITLES + "{% endfor %}"
-        "{% for other in related_projects %}{{ other.name }}{{ other.summary }}{% endfor %}{{ unwritten.week }}"
+        "{% for other in related_projects %}{{ other.name }}{{ other.logo_url }}{{ other.summary }}{% endfor %}{{ unwritten.week }}"
     ),
     "blog/stream.html": page(
         "{% for group in groups %}{{ group.label }}{% for entry in group.entries %}{% if entry.week %}"
@@ -78,7 +78,7 @@ TEMPLATES = {
     "blog/archive.html": page(
         "{% for year in years %}{{ year.year }}{% for post in year.articles %}" + TITLES + PROJECT +
         "{% for tag in post.tags.all %}{{ tag }}{% endfor %}{% endfor %}{% endfor %}"
-        "{% for tag in tags %}{{ tag.tag }}{% endfor %}{% for item in projects %}{{ item.project.name }}{% endfor %}"
+        "{% for tag in tags %}{{ tag.tag }}{% endfor %}{% for item in projects %}{{ item.project.name }}{{ item.project.logo_url }}{% endfor %}"
         "{% for post in start_here %}{{ post.title }}{% endfor %}"
     ),
     "core/now.html": page("{{ page.html }}{{ page.updated }}" + GOALS),
@@ -92,8 +92,7 @@ TEMPLATES = {
     ),
 }
 PAGES = ("/", "/projects/", "/projects/shed/", "/stream/?all=1", "/writing/", "/now/", "/about/", "/blog/post/article-0/")
-# 12 of these are what
-# every page takes: settings, menus, theme, h-card, live commit, session.
+# 12 of these are what every page takes: settings, menus, theme, h-card, live commit, session.
 BUDGET = {
     "/": 32,
     "/projects/": 18,
@@ -147,6 +146,7 @@ class PublicPagesTests(ThemeStorageMixin, TestCase):
             Post.tags.through(post=post, tag=tags[n % 6]) for n, post in enumerate(made_posts)
         )
         asset = File.objects.create(file="a.jpg")
+        Project.objects.update(logo=asset)
         for n, post in enumerate(made_posts):
             if post.kind == Post.PHOTO:
                 Attachment.objects.create(content_object=post, asset=asset, role="photo")

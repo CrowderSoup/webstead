@@ -17,7 +17,7 @@
       <a href="{% url 'site_admin:project_list' %}" class="rounded-full border border-(--admin-border) px-4 py-2 text-sm font-semibold text-(--admin-ink) transition hover:bg-(--admin-bg)">Back to projects</a>
     </section>
 
-    <form method="post" class="flex flex-col gap-6">
+    <form method="post" enctype="multipart/form-data" class="flex flex-col gap-6">
       {% csrf_token %}
       {% if form.errors %}
         <div class="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
@@ -37,6 +37,21 @@
             <label for="{{ form.confirm_public.id_for_label }}" class="mt-3 flex items-center gap-2 font-semibold">{{ form.confirm_public }}<span>{{ form.confirm_public.label }}</span></label>
           </div>
         {% else %}{{ form.is_public.errors }}{% endif %}
+      </section>
+
+      <section class="rounded-3xl border border-(--admin-border) bg-(--admin-surface) p-6 shadow-xs">
+        <h2 class="text-lg font-semibold">Logo</h2>
+        <p class="mt-1 text-xs text-(--admin-muted)">Without one, the project shows its first letter on its color.</p>
+        <div class="mt-4 grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
+          <div>
+            <label for="{{ form.logo_upload.id_for_label }}" class="text-xs font-semibold uppercase tracking-wide text-(--admin-muted)">{% if project.logo %}Replace the logo{% else %}{{ form.logo_upload.label }}{% endif %}</label>
+            {{ form.logo_upload }}
+            <p class="mt-1 text-xs text-(--admin-muted)">{{ form.logo_upload.help_text }}</p>
+            {{ form.logo_upload.errors }}
+          </div>
+          {% if project.logo %}<img src="{{ project.logo_url }}" alt="Current logo" class="h-12 w-12 rounded-xl border border-(--admin-border) object-contain p-1">{% endif %}
+        </div>
+        {% if project.logo %}<label for="{{ form.remove_logo.id_for_label }}" class="mt-3 flex items-center gap-2 text-sm font-semibold">{{ form.remove_logo }}<span>{{ form.remove_logo.label }}</span></label>{% endif %}
       </section>
 
       {% for title, fields in form.sections %}

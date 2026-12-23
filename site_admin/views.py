@@ -272,6 +272,10 @@ def _file_usage_items(asset, *, request=None):
             url = reverse("site_admin:profile_edit")
         items.append({"label": "Profile photo", "detail": name, "url": url})
 
+    for project in asset.project_logos.all():
+        url = reverse("site_admin:project_edit", kwargs={"slug": project.slug})
+        items.append({"label": "Project logo", "detail": project.name, "url": url})
+
     return items
 
 
@@ -2612,6 +2616,7 @@ def file_list(request):
     files = File.objects.annotate(
         attachment_count=Count("attachments", distinct=True),
         profile_count=Count("hcard_photos", distinct=True),
+        logo_count=Count("project_logos", distinct=True),
     ).order_by("-created_at", "-id")
     if current_kind:
         files = files.filter(kind=current_kind)

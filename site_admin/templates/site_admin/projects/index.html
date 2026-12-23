@@ -20,6 +20,7 @@
             <article class="flex flex-wrap items-center justify-between gap-3 py-4 first:pt-0 last:pb-0">
               <div class="min-w-0">
                 <div class="flex flex-wrap items-center gap-2">
+                  {% if project.logo %}<img src="{{ project.logo_url }}" alt="" class="h-8 w-8 rounded-xl object-contain">{% endif %}
                   <a href="{% url 'site_admin:project_edit' slug=project.slug %}" class="font-semibold text-(--admin-ink)">{{ project.name }}</a>
                   {% include "site_admin/projects/_visibility.html" %}
                 </div>

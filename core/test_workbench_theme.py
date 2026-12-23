@@ -317,6 +317,17 @@ class WorkbenchThemeTests(ThemeStorageMixin, TestCase):
             self.assertNotIn('="javascript:', body)
         self.assertIn("&lt;script&gt;", bodies[0])
 
+    def test_a_project_shows_its_logo_or_else_its_letter(self):
+        self.fill()
+        letter, logo = ">S</span>", 'src="/media/logo.svg"'
+        for has_logo in (False, True):
+            if has_logo:
+                Project.objects.filter(pk=self.shed.pk).update(logo=File.objects.create(file="logo.svg"))
+            for url in ("/", "/projects/", "/projects/shed/", "/blog/post/article/"):
+                with self.subTest(url, has_logo=has_logo):
+                    body = self.get(url)
+                    self.assertEqual((logo in body, letter in body), (has_logo, not has_logo))
+
     def test_queries_do_not_grow_with_the_site(self):
         self.fill()
         self.add_more("a")
