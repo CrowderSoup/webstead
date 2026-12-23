@@ -18,9 +18,6 @@ class NavigationTests(TestCase):
         return [place.key for place in navigation(url_name)["places"]]
 
     def test_every_tab_opens_and_marks_itself_current(self):
-        config = SiteConfiguration.get_solo()
-        config.developer_tools_enabled = True
-        config.save()
         for place in PLACES:
             for tab in place.tabs:
                 with self.subTest(place=place.key, tab=tab.label):
@@ -29,10 +26,10 @@ class NavigationTests(TestCase):
                     nav = response.context["nav"]
                     self.assertEqual((nav["current"], nav["tab"]), (place, tab))
 
-    def test_developer_tabs_need_developer_tools(self):
-        labels = [tab.label for place in navigation()["places"] for tab in place.tabs]
-        self.assertIn("Agent activity", labels)
-        self.assertNotIn("Errors", labels)
+    def test_inner_pages_lead_back_instead_of_being_tabs(self):
+        response = self.client.get(reverse("site_admin:app_list"))
+        self.assertContains(response, "← Connections")
+        self.assertNotContains(response, 'class="wb-tabs"')
 
     def test_no_url_name_belongs_to_two_tabs(self):
         names = [name for place in PLACES for tab in place.tabs for name in (tab.url_name, *tab.also)]

@@ -292,10 +292,10 @@
   });
 
   document.addEventListener("click", async (event) => {
-    const button = event.target.closest("[data-copy]");
+    const button = event.target.closest("[data-copy], [data-copy-text]");
     if (!button) return;
     try {
-      await navigator.clipboard.writeText(new URL(button.dataset.copy, location.origin).href);
+      await navigator.clipboard.writeText(button.dataset.copyText || new URL(button.dataset.copy, location.origin).href);
       pushToast({ level: "success", text: "Copied." });
     } catch {
       pushToast({ level: "error", text: "Your browser didn't allow copying." });

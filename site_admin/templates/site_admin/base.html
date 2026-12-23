@@ -12,9 +12,10 @@
     <div class="wb-app">
       {% include "site_admin/_sidebar.html" %}
       <main class="wb-main">
-        {% if nav.current.tabs|length > 1 %}
+        {% if nav.tab.inner %}<p class="wb-below"><a class="wb-link" href="{{ nav.current.url }}">← {{ nav.current.label }}</a></p>
+        {% elif nav.current.shown_tabs|length > 1 %}
           <nav class="wb-tabs" aria-label="{{ nav.current.label }}">
-            {% for tab in nav.current.tabs %}<a href="{{ tab.url }}"{% if tab == nav.tab %} aria-current="page"{% endif %}>{{ tab.label }}</a>{% endfor %}
+            {% for tab in nav.current.shown_tabs %}<a href="{{ tab.url }}"{% if tab == nav.tab %} aria-current="page"{% endif %}>{{ tab.label }}</a>{% endfor %}
           </nav>
         {% endif %}
         {% block content %}{% endblock %}

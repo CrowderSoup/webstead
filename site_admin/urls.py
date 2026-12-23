@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import collector_views, content_views, goal_views, inbox_views, navigation_views, project_views, theme_views, today_views, views, write_views
+from . import connection_views, content_views, goal_views, inbox_views, navigation_views, project_views, theme_views, today_views, views, write_views
 
 app_name = "site_admin"
 
@@ -101,30 +101,6 @@ urlpatterns = [
         views.menu_item_delete,
         name="menu_item_delete",
     ),
-    path("settings/errors/", views.error_log_list, name="error_log_list"),
-    path("settings/errors/<int:log_id>/", views.error_log_detail, name="error_log_detail"),
-    path("settings/agent-activity/", views.mcp_activity_list, name="mcp_activity_list"),
-    path(
-        "settings/agent-activity/<int:log_id>/",
-        views.mcp_activity_detail,
-        name="mcp_activity_detail",
-    ),
-    path("settings/indieauth/", views.indieauth_settings, name="indieauth_settings"),
-    path(
-        "settings/indieauth/clients/new/",
-        views.indieauth_client_create,
-        name="indieauth_client_create",
-    ),
-    path(
-        "settings/indieauth/clients/<int:client_pk>/",
-        views.indieauth_client_detail,
-        name="indieauth_client_detail",
-    ),
-    path(
-        "settings/indieauth/clients/<int:client_pk>/edit/",
-        views.indieauth_client_edit,
-        name="indieauth_client_edit",
-    ),
     path("pages/", content_views.page_list, name="page_list"),
     path("pages/new/", write_views.page_edit, name="page_create"),
     path("pages/<slug:slug>/delete/", content_views.page_delete, name="page_delete"),
@@ -156,41 +132,6 @@ urlpatterns = [
         name="post_permanent_delete",
     ),
     path("posts/<slug:slug>/", write_views.post_edit, name="post_edit"),
-    path("webmentions/", views.webmention_list, name="webmention_list"),
-    path("micropub/errors/", views.micropub_error_list, name="micropub_error_list"),
-    path(
-        "micropub/errors/<int:log_id>/",
-        views.micropub_error_detail,
-        name="micropub_error_detail",
-    ),
-    path("indieauth/errors/", views.indieauth_error_list, name="indieauth_error_list"),
-    path(
-        "indieauth/errors/<int:log_id>/",
-        views.indieauth_error_detail,
-        name="indieauth_error_detail",
-    ),
-    path("webmentions/new/", views.webmention_create, name="webmention_create"),
-    path("webmentions/<int:mention_id>/", views.webmention_detail, name="webmention_detail"),
-    path(
-        "webmentions/<int:mention_id>/resend/",
-        views.webmention_resend,
-        name="webmention_resend",
-    ),
-    path(
-        "webmentions/<int:mention_id>/approve/",
-        views.webmention_approve,
-        name="webmention_approve",
-    ),
-    path(
-        "webmentions/<int:mention_id>/reject/",
-        views.webmention_reject,
-        name="webmention_reject",
-    ),
-    path(
-        "webmentions/<int:mention_id>/delete/",
-        views.webmention_delete,
-        name="webmention_delete",
-    ),
     path("files/", content_views.file_list, name="file_list"),
     path("files/upload/", content_views.file_create, name="file_create"),
     path("files/<int:file_id>/delete/", content_views.file_delete, name="file_delete"),
@@ -202,12 +143,23 @@ urlpatterns = [
     path("goals/<int:goal_id>/count/", goal_views.goal_count, name="goal_count"),
     path("goals/<int:goal_id>/", goal_views.goal_edit, name="goal_edit"),
     path("goals/<int:goal_id>/delete/", goal_views.goal_delete, name="goal_delete"),
-    path("collectors/", collector_views.collector_list, name="collector_list"),
-    # Mastodon
-    path("mastodon/", views.mastodon_settings, name="mastodon_settings"),
-    path("mastodon/disconnect/", views.mastodon_disconnect, name="mastodon_disconnect"),
-    # Strava
-    path("strava/", views.strava_settings, name="strava_settings"),
-    path("strava/disconnect/", views.strava_disconnect, name="strava_disconnect"),
-    path("strava/import/", views.strava_import, name="strava_import"),
+    path("connections/", connection_views.connections, name="connections"),
+    path("connections/check/", connection_views.check_now, name="check_now"),
+    path("connections/webmentions/", connection_views.webmention_list, name="webmention_list"),
+    path("connections/webmentions/retry/", connection_views.webmention_retry, name="webmention_retry"),
+    path("connections/webmentions/<int:mention_id>/resend/", connection_views.webmention_resend, name="webmention_resend"),
+    path("connections/webmentions/<int:mention_id>/delete/", connection_views.webmention_delete, name="webmention_delete"),
+    path("connections/apps/", connection_views.app_list, name="app_list"),
+    path("connections/apps/new/", connection_views.app_edit, name="app_create"),
+    path("connections/apps/unused/", connection_views.apps_remove_unused, name="apps_remove_unused"),
+    path("connections/apps/<int:client_pk>/", connection_views.app_edit, name="app_edit"),
+    path("connections/apps/<int:client_pk>/remove/", connection_views.app_remove, name="app_remove"),
+    path("connections/tokens/<int:token_id>/revoke/", connection_views.token_revoke, name="token_revoke"),
+    path("connections/agents/", connection_views.agent_log, name="agent_log"),
+    path("connections/requests/", connection_views.request_log, name="request_log"),
+    path("connections/mastodon/", connection_views.mastodon_settings, name="mastodon_settings"),
+    path("connections/mastodon/disconnect/", connection_views.mastodon_disconnect, name="mastodon_disconnect"),
+    path("connections/strava/", connection_views.strava_settings, name="strava_settings"),
+    path("connections/strava/disconnect/", connection_views.strava_disconnect, name="strava_disconnect"),
+    path("connections/strava/import/", connection_views.strava_import, name="strava_import"),
 ]

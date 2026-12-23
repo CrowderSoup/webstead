@@ -1,0 +1,38 @@
+{% extends "site_admin/base.html" %}
+{% block title %}Connections{% endblock %}
+{% block content %}
+<header class="wb-head"><h1>Connections</h1><p>What feeds your site, what can act on it, and whether it's all working.</p></header>
+<div class="wb-two">
+  <div class="wb-stack">
+    <section class="wb-card"><div class="wb-top"><h2>Coming in</h2><form method="post" action="{% url 'site_admin:check_now' %}" data-quick>{% csrf_token %}<button class="wb-btn wb-ghost wb-sm">Check now</button></form></div>
+      {% for source in sources %}<div class="wb-row"><span class="wb-ico wb-plain" aria-hidden="true">{{ source.icon }}</span>
+        <div class="wb-grow"><h3>{{ source.name }}</h3><p class="wb-mono">{{ source.who }}{% if source.last_what %}{% if source.last %}{% if source.who %} · {% endif %}{{ source.last_what }} {{ source.last|ago }}{% endif %}{% elif source.checked %} · checked {{ source.checked|ago }}{% endif %}</p></div>
+        <span class="wb-muted wb-wide-only wb-small">{{ source.what }}</span><span class="wb-dot{% if source.broken %} wb-bad{% endif %}" role="img" aria-label="{% if source.broken %}Not working{% else %}Working{% endif %}"></span>
+        {% if source.url %}<a class="wb-link" href="{{ source.url }}">{{ source.action|default:"Settings" }}</a>{% endif %}</div>{% endfor %}
+      {% if more_sources %}<details class="wb-note"><summary class="wb-link">More you can connect</summary>{% for source in more_sources %}<div class="wb-row"><span class="wb-ico wb-plain" aria-hidden="true">{{ source.icon }}</span><div class="wb-grow"><h3>{{ source.name }}</h3><p class="wb-muted wb-small">{{ source.what }}{% if source.setup %}. {{ source.setup }}{% endif %}</p></div>{% if not source.setup %}<a class="wb-btn wb-sm" href="{{ source.url }}">Connect</a>{% endif %}</div>{% endfor %}</details>{% endif %}
+    </section>
+    <section class="wb-card"><div class="wb-top"><h2>Going out</h2><a class="wb-link" href="{% url 'site_admin:webmention_list' %}?show=outgoing">All →</a></div>
+      <div class="wb-row"><span class="wb-ico wb-plain" aria-hidden="true">@</span><div class="wb-grow"><h3>Webmentions to sites you link to</h3><p class="wb-mono">{{ delivered }} delivered · {{ refused }} to sites that don't take them{% if timed_out %} · {{ timed_out }} never answered{% endif %}</p></div>{% if timed_out %}<form method="post" action="{% url 'site_admin:webmention_retry' %}" data-quick>{% csrf_token %}<button class="wb-btn wb-ghost wb-sm">Try {{ timed_out }} again</button></form>{% endif %}</div>
+      <p class="wb-muted wb-small wb-note">Mastodon and Bluesky are read-only. Nothing is posted there.</p>
+    </section>
+    <section class="wb-card" id="apps"><div class="wb-top"><h2>Apps and agents</h2><a class="wb-link" href="{% url 'site_admin:app_list' %}">All, or add one →</a></div>
+      {% for app in apps %}{% include "site_admin/connections/_app.html" %}{% empty %}<p class="wb-muted">Nothing has signed in lately.</p>{% endfor %}
+      {% if unused_apps %}<div class="wb-row"><span class="wb-ico wb-plain" aria-hidden="true">…</span><div class="wb-grow"><h3>{{ unused_apps|length }} app{{ unused_apps|length|pluralize }} you haven't used in 90 days</h3><p class="wb-mono">{% for app in unused_apps|slice:":4" %}{{ app.name }}{% if not forloop.last %}, {% endif %}{% endfor %}{% if unused_apps|length > 4 %} and more{% endif %} can still sign in</p></div><form method="post" action="{% url 'site_admin:apps_remove_unused' %}" onsubmit="return confirm('Remove them all? They would have to ask again.')">{% csrf_token %}<button class="wb-btn wb-ghost wb-sm">Remove all</button></form></div>{% endif %}
+    </section>
+  </div>
+  <div class="wb-stack">
+    <section class="wb-card"><h2>Problems</h2>
+      {% for state in problems %}<div class="wb-row"><span class="wb-ico" aria-hidden="true">!</span><div class="wb-grow"><h3>{{ state.label }} isn't working</h3><p class="wb-mono">{{ state.last_error }}{% if state.last_error_at %} · {{ state.last_error_at|ago }}{% endif %}</p></div></div>{% endfor %}
+      {% for hidden in hidden_repos %}<div class="wb-row">{% include "site_admin/_project_icon.html" with project=hidden.project %}<div class="wb-grow"><h3><a href="{% url 'site_admin:project_edit' slug=hidden.project.slug %}">{{ hidden.project.name }}</a>'s repo went private</h3><p class="wb-mono">Nothing new is collected for it</p></div></div>{% endfor %}
+      {% if not problems and not hidden_repos %}<div class="wb-nothing wb-calm"><p aria-hidden="true">🍲</p><h3>Nothing is broken.</h3><p class="wb-muted wb-small">If a connection fails, it shows here and on Today.</p></div>{% endif %}
+      <p class="wb-muted wb-small wb-note">{% if failed_requests %}{{ failed_requests }} request{{ failed_requests|pluralize }} to your site's own endpoints failed this week. Those are nearly always bots, so they aren't counted as problems. {% endif %}<a class="wb-link" href="{% url 'site_admin:request_log' %}">Failed requests →</a></p>
+    </section>
+    <section class="wb-card"><div class="wb-top"><h2>What agents did lately</h2><a class="wb-link" href="{% url 'site_admin:agent_log' %}">All →</a></div>
+      {% for row in changes %}<div class="wb-row"><span class="wb-ico" aria-hidden="true">✎</span><div class="wb-grow"><h3>{{ row.text }}{% if row.post %} “<a href="{% url 'site_admin:post_history' slug=row.post.slug %}?change={{ row.revision.pk }}">{{ row.post|admin_post_title }}</a>”{% endif %}</h3><p class="wb-mono">{% if row.by %}{{ row.by }} · {% endif %}{{ row.when|ago }}</p></div>
+        {% if row.undo %}<form method="post" action="{% url 'site_admin:post_go_back' slug=row.post.slug revision_id=row.revision.pk %}" onsubmit="return confirm('Put the post back the way it was before this?')">{% csrf_token %}<button class="wb-link">Undo</button></form>
+        {% elif row.theme %}<form method="post" action="{% url 'site_admin:theme_settings' %}" onsubmit="return confirm('Go back to the version before? It changes your site at once.')">{% csrf_token %}<input type="hidden" name="action" value="revert"><input type="hidden" name="slug" value="{{ row.theme.slug }}"><input type="hidden" name="active" value="{{ row.theme.slug }}"><input type="hidden" name="number" value="{{ row.theme.number }}"><input type="hidden" name="published" value="{{ row.theme.published }}"><button class="wb-link">Undo</button></form>{% endif %}</div>
+      {% empty %}<p class="wb-muted">Nothing yet. <a class="wb-link" href="{% url 'site_admin:app_list' %}">Connect one</a> and ask it to draft something.</p>{% endfor %}
+    </section>
+  </div>
+</div>
+{% endblock %}

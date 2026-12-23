@@ -1,0 +1,11 @@
+{% extends "site_admin/base.html" %}
+{% block title %}Bring in activities{% endblock %}
+{% block content %}
+<header class="wb-head wb-head-row"><div><h1>Bring in activities</h1><p>Tick the ones to post. They keep their own dates.</p></div><form method="get" class="wb-bar wb-dates"><label class="wb-field"><span>After</span><input type="date" name="after" value="{{ after }}"></label><label class="wb-field"><span>Before</span><input type="date" name="before" value="{{ before }}"></label><button class="wb-btn wb-ghost wb-sm">Show</button></form></header>
+<form method="post" id="bulk" data-bulk>{% csrf_token %}<div class="wb-savebar" data-bulk-bar><span data-bulk-count>With the ones you pick:</span><span class="wb-space"></span><button class="wb-btn wb-hot wb-sm">Bring them in</button></div></form>
+{% if activities %}<section class="wb-card wb-scroll"><table class="wb-table"><thead><tr><th><input type="checkbox" data-bulk-all aria-label="Select all"></th><th>Activity</th><th class="wb-wide-only">Kind</th><th>Date</th><th class="wb-wide-only">Distance</th></tr></thead><tbody>
+{% for activity in activities %}<tr><td>{% if not activity.imported %}<input type="checkbox" name="activity_id" value="{{ activity.id }}" form="bulk" aria-label="Select {{ activity.name }}">{% endif %}</td><td class="wb-main-cell"><div>{{ activity.name }}{% if activity.imported %} <span class="wb-pill wb-go">here already</span>{% endif %}</div></td><td class="wb-mono wb-wide-only">{{ activity.sport_type|default:"Activity" }}</td><td class="wb-mono">{{ activity.start_date_local|slice:":10" }}</td><td class="wb-mono wb-wide-only">{% if activity.distance %}{{ activity.distance|distance }}{% endif %}</td></tr>{% endfor %}
+</tbody></table></section>
+{% else %}<section class="wb-card wb-nothing"><h2>Nothing in that time.</h2></section>{% endif %}
+{% if page > 1 or has_next_page %}<nav class="wb-pages" aria-label="Pages"><span class="wb-mono">Page {{ page }}</span><span class="wb-space"></span>{% if page > 1 %}<a class="wb-btn wb-ghost wb-sm" href="?page={{ page|add:'-1' }}&after={{ after }}&before={{ before }}">← Back</a>{% endif %}{% if has_next_page %}<a class="wb-btn wb-ghost wb-sm" href="?page={{ page|add:'1' }}&after={{ after }}&before={{ before }}">Next →</a>{% endif %}</nav>{% endif %}
+{% endblock %}

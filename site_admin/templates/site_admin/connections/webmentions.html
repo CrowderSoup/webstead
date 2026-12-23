@@ -1,0 +1,18 @@
+{% extends "site_admin/base.html" %}
+{% block title %}Webmentions{% endblock %}
+{% block content %}
+<header class="wb-head wb-head-row"><div><h1>Webmentions</h1><p>How sites tell each other about links.{% if show == "incoming" %} New ones wait in your <a class="wb-link" href="{% url 'site_admin:inbox' %}">inbox</a>.{% endif %}</p></div><form method="get" class="wb-search" role="search"><input type="hidden" name="show" value="{{ show }}"><input type="search" name="q" value="{{ query }}" placeholder="Search" aria-label="Search webmentions"></form></header>
+<nav class="wb-chips wb-filter wb-swipe" aria-label="Which webmentions">{% for key, label in choices %}<a class="wb-chip" href="?show={{ key }}"{% if key == show %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>
+<section class="wb-card" data-list>
+  {% for mention in page %}<div class="wb-row" data-row><div class="wb-grow">
+    {% if mention.is_incoming %}<h3><a href="{{ mention.source }}" rel="noreferrer">{{ mention.source|urldisplay }}</a></h3><p class="wb-mono">{{ mention.get_mention_type_display|lower }} · to {{ mention.target|urldisplay }} · {{ mention.created_at|date:"M j, Y" }}</p>
+    {% else %}<h3><a href="{{ mention.target }}" rel="noreferrer">{{ mention.target|urldisplay }}</a></h3><p class="wb-mono">{{ mention.get_mention_type_display|lower }} · from {{ mention.source|urldisplay }} · {{ mention.created_at|date:"M j, Y" }}</p>{% endif %}
+    {% if mention.error %}<p class="wb-muted wb-small">{{ mention.error|truncatechars:160 }}</p>{% endif %}</div>
+    <span class="wb-pill{% if mention.status == 'accepted' %} wb-go{% elif mention.status == 'timed_out' %} wb-warn{% endif %}">{% if mention.is_incoming %}{% if mention.status == "accepted" %}on your site{% elif mention.status == "pending" %}waiting{% else %}kept off{% endif %}{% elif mention.status == "accepted" or mention.status == "pending" %}delivered{% elif mention.status == "timed_out" %}no answer{% else %}not taken{% endif %}</span>
+    <div class="wb-bar wb-actions">{% if not mention.is_incoming and mention.status == "timed_out" %}<form method="post" action="{% url 'site_admin:webmention_resend' mention_id=mention.pk %}" data-quick data-keep>{% csrf_token %}<button class="wb-link">Try again</button></form>{% endif %}{% if mention.can_moderate %}<form method="post" action="{% url 'site_admin:inbox_moderate' kind='webmention' pk=mention.pk %}" data-quick data-keep>{% csrf_token %}<button class="wb-link" name="action" value="approve">Approve</button></form>{% endif %}{% if mention.can_delete %}<form method="post" action="{% url 'site_admin:webmention_delete' mention_id=mention.pk %}" onsubmit="return confirm('Delete this record?')" data-quick>{% csrf_token %}<button class="wb-link">Delete</button></form>{% endif %}</div>
+  </div>{% endfor %}
+  <p class="wb-muted" data-empty{% if page.object_list %} hidden{% endif %}>{% if query %}Nothing matches “{{ query }}”.{% else %}None.{% endif %}</p>
+</section>
+{% include "site_admin/content/_pages.html" %}
+<details class="wb-card wb-note"{% if form.errors %} open{% endif %}><summary><b>Send one by hand</b></summary><form method="post" class="wb-fields wb-detail-body">{% csrf_token %}{% include "site_admin/_field.html" with field=form.source %}{% include "site_admin/_field.html" with field=form.target %}{% include "site_admin/_field.html" with field=form.mention_type %}<div class="wb-end"><button class="wb-btn">Send</button></div></form></details>
+{% endblock %}

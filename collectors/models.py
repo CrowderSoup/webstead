@@ -21,6 +21,24 @@ class CollectorState(models.Model):
     def __str__(self):
         return self.name
 
+    LABELS = {
+        "mastodon": "Mastodon",
+        "mastodon-notifications": "Mastodon notifications",
+        "mastodon-reactions": "Likes and replies from Mastodon",
+        "bluesky": "Bluesky",
+        "bluesky-reactions": "Likes and replies from Bluesky",
+        "strava": "Strava",
+        "github-webhook": "GitHub",
+        "forgejo-webhook": "Forgejo",
+        "forge-digests": "Weekly digests",
+        "forge-history": "Fetching a repo's history",
+        "forge-backfill": "The forge backfill",
+    }
+
+    @property
+    def label(self):
+        return self.LABELS.get(self.name, self.name)
+
     @classmethod
     @contextmanager
     def run(cls, name):

@@ -4,7 +4,7 @@ The sidebar, the phone tab bar, the tabs on each page and the command palette al
 read ``PLACES``. A new screen needs one entry here.
 """
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 from django.urls import reverse
 
@@ -19,8 +19,8 @@ class Tab:
     url_name: str
     # Other URL names that belong to this tab, such as its edit page.
     also: tuple = ()
-    # Only for people who turned on developer tools; the page redirects otherwise.
-    developer: bool = False
+    # Reached from the place's first page instead of a tab.
+    inner: bool = False
 
     @property
     def url(self):
@@ -40,6 +40,10 @@ class Place:
     @property
     def url(self):
         return self.tabs[0].url
+
+    @property
+    def shown_tabs(self):
+        return [tab for tab in self.tabs if not tab.inner]
 
     @property
     def icon(self):
@@ -76,46 +80,20 @@ PLACES = (
             Tab("User agents", "analytics_user_agents"),
             Tab("Bot detection", "analytics_bot_detection"),
             Tab("Ignored agents", "analytics_ignored_user_agents"),
-            Tab("Failed requests", "analytics_errors_by_user_agent"),
+            Tab("Errors", "analytics_errors_by_user_agent"),
         ),
     ),
     Place(
         "connections",
         "Connections",
         (
-            Tab("Collectors", "collector_list"),
-            Tab(
-                "Webmentions",
-                "webmention_list",
-                (
-                    "webmention_create",
-                    "webmention_detail",
-                    "webmention_resend",
-                    "webmention_approve",
-                    "webmention_reject",
-                    "webmention_delete",
-                ),
-            ),
-            Tab("Mastodon", "mastodon_settings"),
-            Tab("Strava", "strava_settings", ("strava_import",)),
-            Tab(
-                "Apps",
-                "indieauth_settings",
-                ("indieauth_client_create", "indieauth_client_detail", "indieauth_client_edit"),
-            ),
-            Tab("Agent activity", "mcp_activity_list", ("mcp_activity_detail",)),
-            Tab(
-                "Errors",
-                "error_log_list",
-                (
-                    "error_log_detail",
-                    "micropub_error_list",
-                    "micropub_error_detail",
-                    "indieauth_error_list",
-                    "indieauth_error_detail",
-                ),
-                developer=True,
-            ),
+            Tab("Connections", "connections"),
+            Tab("Webmentions", "webmention_list", inner=True),
+            Tab("Apps and agents", "app_list", ("app_create", "app_edit"), inner=True),
+            Tab("Mastodon", "mastodon_settings", inner=True),
+            Tab("Strava", "strava_settings", ("strava_import",), inner=True),
+            Tab("What agents did", "agent_log", inner=True),
+            Tab("Failed requests", "request_log", inner=True),
         ),
         below_line=True,
     ),
@@ -184,13 +162,9 @@ def navigation(url_name=""):
     config = SiteConfiguration.get_solo()
     hidden = [entry["section"] for entry in sections(config) if not entry["on"]]
     hidden_keys = {section.key for section in hidden}
-    places = [
-        replace(place, tabs=tuple(tab for tab in place.tabs if config.developer_tools_enabled or not tab.developer))
-        for place in PLACES
-    ]
-    current = next((place for place in places if place.owns(url_name)), None)
+    current = next((place for place in PLACES if place.owns(url_name)), None)
     # A hidden section still shows while someone is in it, so they aren't lost.
-    places = [place for place in places if place.key not in hidden_keys or place is current]
+    places = [place for place in PLACES if place.key not in hidden_keys or place is current]
     tab = next((tab for tab in current.tabs if tab.owns(url_name)), None) if current else None
     return {"places": places, "current": current, "tab": tab, "hidden": hidden}
 

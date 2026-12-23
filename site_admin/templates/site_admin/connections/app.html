@@ -1,0 +1,18 @@
+{% extends "site_admin/base.html" %}
+{% block title %}{{ client|default:"Register an app" }}{% endblock %}
+{% block content %}
+<header class="wb-head"><h1>{{ client|default:"Register an app" }}</h1><p>{% if client %}{{ client.client_id }}{% else %}Only needed for one that can't describe itself.{% endif %}</p></header>
+<div class="wb-stack wb-narrow">
+  {% if client %}
+  <section class="wb-card" data-list><h2>What it can do</h2>
+    {% for row in tokens %}<div class="wb-row" data-row><div class="wb-grow"><h3>{{ row.can }}</h3><p class="wb-mono">since {{ row.token.created_at|date:"M j, Y" }} · {% if row.token.last_used_at %}used {{ row.token.last_used_at|ago }}{% else %}never used{% endif %}</p></div><form method="post" action="{% url 'site_admin:token_revoke' token_id=row.token.pk %}" data-quick>{% csrf_token %}<button class="wb-link">Sign it out</button></form></div>{% endfor %}
+    <p class="wb-muted wb-note" data-empty{% if tokens %} hidden{% endif %}>Nothing right now. It isn't signed in.</p>
+    {% if consents %}<p class="wb-muted wb-small wb-note">You told your site to remember your approval, so it can sign in again without asking.</p>{% endif %}
+    <form class="wb-note" method="post" action="{% url 'site_admin:app_remove' client_pk=client.pk %}" onsubmit="return confirm('Remove it? It would have to ask again.')">{% csrf_token %}<button class="wb-btn wb-ghost wb-sm">Remove access</button></form>
+  </section>
+  {% endif %}
+  <details class="wb-card"{% if not client or form.errors %} open{% endif %}><summary><b>Details</b></summary>{% if client.fetch_error %}<p class="wb-mono wb-note">Its own description couldn't be read: {{ client.fetch_error }}</p>{% endif %}
+    <form method="post" class="wb-stack wb-note">{% csrf_token %}{% include "site_admin/_field.html" with field=form.client_id label="Its address" %}{% include "site_admin/_field.html" with field=form.name %}{% include "site_admin/_field.html" with field=form.logo_url label="Logo address" %}{% include "site_admin/_field.html" with field=form.redirect_uris_text %}<div><button class="wb-btn">Save</button></div></form>
+  </details>
+</div>
+{% endblock %}
