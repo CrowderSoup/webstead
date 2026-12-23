@@ -32,7 +32,7 @@ def validate_stack(value):
 class ProjectQuerySet(models.QuerySet):
     def public(self):
         """The only projects a public reader may name or link to."""
-        return self.filter(is_public=True)
+        return self.filter(is_public=True).select_related("logo")
 
     def match_repo(self, forge, repo_name, repo_id=""):
         """The project a webhook's repo belongs to, or None.
@@ -96,6 +96,9 @@ class Project(models.Model):
         max_length=7,
         blank=True,
         validators=[RegexValidator(r"^#[0-9a-fA-F]{6}\Z", "Use a hex color like #d56b30.")],
+    )
+    logo = models.ForeignKey(
+        "files.File", null=True, blank=True, on_delete=models.SET_NULL, related_name="project_logos"
     )
     featured = models.BooleanField(default=False)
     sort_order = models.PositiveIntegerField(default=0, help_text="Lower numbers come first.")
@@ -168,6 +171,11 @@ class Project(models.Model):
     def get_absolute_url(self):
         """Its public page, on themes that have one."""
         return reverse("project", kwargs={"slug": self.slug})
+
+    @property
+    def logo_url(self):
+        """Its logo, or "" for themes to show something else."""
+        return self.logo.file.url if self.logo else ""
 
     def html(self):
         return mark_safe(markdown.Markdown(extensions=["fenced_code"]).convert(self.description))

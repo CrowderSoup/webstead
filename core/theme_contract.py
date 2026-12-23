@@ -68,7 +68,7 @@ EVERY_PAGE = {
     "theme": "slug, label, metadata (all of theme.json), settings (the defaults in theme.json).",
 }
 CARD = (
-    "project (name, slug, html, description, family, status, stack, color, featured, repo_url, live_url, "
+    "project (name, slug, html, description, family, status, stack, color, logo_url (empty without a logo), featured, repo_url, live_url, "
     "runs_on, started_on), url, version (tag, version, released_at, prerelease, url) or None, commits_since that "
     "version, sparkline (14 weeks of start, count, percent), last_push, commit_count, recent_commits (26 weeks), "
     "write_ups (how many articles)"

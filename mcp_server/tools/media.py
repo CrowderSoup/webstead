@@ -70,7 +70,7 @@ def _fetch(url: str) -> bytes:
     title="Upload an image",
     description=(
         "Upload an image (JPEG, PNG, GIF, or WebP) from a public URL or base64 data. Returns "
-        "a url to pass in create_post/update_post photos. Always give alt text that "
+        "a url to pass in create_post/update_post photos, and an id to use as a project's logo. Always give alt text that "
         "describes the image for someone who can't see it."
     ),
     input_schema={

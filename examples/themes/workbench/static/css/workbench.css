@@ -138,10 +138,12 @@ main:focus { outline: none; }
 .proj { border: 1px solid var(--line); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 10px; transition: transform .15s, border-color .15s; background: var(--paper); min-width: 0; position: relative; }
 .proj:hover { transform: translateY(-2px); border-color: var(--ink); }
 .proj.retired { border-style: dashed; background: transparent; }
-.proj.retired .picon, .proj.retired .spark { opacity: .55; }
+.proj.retired .picon:not(.logo-img), .proj.retired .spark { opacity: .55; }
 .proj-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .picon { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; font: 700 15px var(--display); color: #fff; background: #57534e; flex-shrink: 0; }
 .picon.lg { width: 64px; height: 64px; border-radius: 18px; font-size: 28px; }
+.picon.logo-img { background: none; object-fit: contain; border-radius: 8px; }
+.picon.logo-img.lg { border-radius: 14px; }
 .proj h3 { font: 600 17px/1.5 var(--display); letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .stretch { text-decoration: none; }
 .stretch::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }

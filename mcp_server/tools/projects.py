@@ -10,6 +10,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Count
 
+from files.models import File
 from projects.models import Project
 
 from . import DESTRUCTIVE, READ_ONLY, ToolError, check_confirm_token, make_confirm_token, tool
@@ -49,6 +50,7 @@ def _visibility(project) -> str:
 def _details(project) -> dict:
     data = {"id": project.pk, **project_ref(project)}
     data.update({field: getattr(project, field) for field in _FIELDS if field != "is_public"})
+    data["logo"] = {"id": project.logo_id, "url": project.logo_url} if project.logo else None
     data["related"] = [project_ref(related) for related in project.related_projects.all()]
     return data
 
@@ -137,6 +139,7 @@ def get_project(ctx, arguments):
             "forge": {"type": "string", "enum": ["", *Project.Forge.values]},
             "repo_name": {"type": "string", "description": "owner/name on the forge. Set together with forge."},
             "related": {"type": "array", "items": {"type": "string"}, "description": "Slugs. Replaces the list."},
+            "logo": {"type": ["integer", "null"], "description": "Id of an image from upload_media, or null for none."},
             "confirm_token": {"type": "string"},
         },
         "required": ["slug"],
@@ -155,6 +158,12 @@ def upsert_project(ctx, arguments):
         project = Project(slug=slug)
     was_public = project.is_public
     related = [find_project(item) for item in arguments["related"]] if "related" in arguments else None
+
+    if "logo" in arguments:
+        logo = File.objects.filter(pk=arguments["logo"], kind=File.IMAGE).first()
+        if logo is None and arguments["logo"] is not None:
+            raise ToolError(f"No image with id {arguments['logo']}. Upload one with upload_media.")
+        project.logo = logo
 
     before = {field: getattr(project, field) for field in _FIELDS}
     for field in _FIELDS:

@@ -1,1 +1,1 @@
-<span class="picon{% if size %} {{ size }}{% endif %}" aria-hidden="true"{% if project.color %} style="background:{{ project.color }}"{% endif %}>{{ project.name|first }}</span>
+{% if project.logo_url %}<img class="picon logo-img{% if size %} {{ size }}{% endif %}" src="{{ project.logo_url }}" alt="" width="34" height="34">{% else %}<span class="picon{% if size %} {{ size }}{% endif %}" aria-hidden="true"{% if project.color %} style="background:{{ project.color }}"{% endif %}>{{ project.name|first }}</span>{% endif %}
