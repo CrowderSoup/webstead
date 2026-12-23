@@ -619,7 +619,7 @@ def revert_post(ctx, arguments):
         raise ToolError("That's the post's creation; there's nothing before it. Use delete_post instead.")
 
     if not check_confirm_token(ctx, "revert_post", arguments):
-        current = services._snapshot(post)
+        current = services.snapshot(post)
         # Old snapshots can hold fields that have since been removed.
         changes = sorted(k for k, v in revision.snapshot.items() if k in current and current[k] != v)
         return {

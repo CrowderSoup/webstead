@@ -36,6 +36,7 @@
     function setInputValue() {
       if (tagValueInput) {
         tagValueInput.value = selectedTags.join(",");
+        tagValueInput.dispatchEvent(new Event("change", { bubbles: true }));
         return;
       }
       input.value = selectedTags.join(",");
@@ -194,7 +195,7 @@
         const parentForm = wrapper.closest("form");
         if (!parentForm) return;
 
-        const titleField = parentForm.querySelector("input[name='title']");
+        const titleField = parentForm.querySelector("[name='title']");
         const contentField = parentForm.querySelector("textarea[name='content']");
         const title = titleField ? titleField.value : "";
         let content = "";

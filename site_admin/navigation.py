@@ -59,7 +59,7 @@ PLACES = (
             Tab(
                 "Posts",
                 "post_list",
-                ("post_create", "post_edit", "post_delete", "post_permanent_delete", "post_bulk_action"),
+                ("post_create", "post_edit", "post_history", "post_go_back", "post_trash", "post_permanent_delete", "post_bulk_action"),
             ),
             Tab("Pages", "page_list", ("page_create", "page_edit", "page_delete")),
             Tab("Media", "file_list", ("file_create", "file_edit", "file_delete")),

@@ -8,6 +8,7 @@
   </head>
   <body data-csrf="{{ csrf_token }}" data-write-url="{% url 'site_admin:post_create' %}">
     {% admin_navigation as nav %}
+    {% block frame %}
     <div class="wb-app">
       {% include "site_admin/_sidebar.html" %}
       <main class="wb-main">
@@ -20,6 +21,7 @@
       </main>
     </div>
     {% include "site_admin/_tabbar.html" %}
+    {% endblock %}
     {% include "site_admin/_palette.html" %}
     <div id="site-admin-toast-stack" class="wb-toasts" role="status"></div>
     <script id="site-admin-messages-data" type="application/json">

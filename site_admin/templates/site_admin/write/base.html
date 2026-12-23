@@ -1,0 +1,21 @@
+{% extends "site_admin/base.html" %}
+{% comment %}A full screen to write in: a bar of buttons, the text, and a tray of details. The script is editor.js.{% endcomment %}
+{% block frame %}
+<form id="writer" class="wb-writer" method="post" enctype="multipart/form-data" novalidate{% block form_attrs %}{% endblock %}>
+  {% csrf_token %}
+  <div class="wb-wbar">
+    <a class="wb-btn wb-ghost wb-sm" href="{{ back_url }}" aria-label="Back to the list">←</a>
+    {% block bar %}{% endblock %}
+  </div>
+  <main class="wb-sheet">
+    <div class="wb-problems" role="alert" data-problems{% if not form.errors %} hidden{% endif %}>
+      {% for field, errors in form.errors.items %}{% for error in errors %}<p>{{ error }}</p>{% endfor %}{% endfor %}
+    </div>
+    {% block sheet %}{% endblock %}
+  </main>
+  <aside class="wb-tray" aria-label="Details">{% block tray %}{% endblock %}</aside>
+</form>
+{% block after %}{% endblock %}
+{{ data|json_script:"writer-data" }}
+{% endblock %}
+{% block body_end %}<script src="{% admin_static 'site_admin/js/editor.js' %}"></script>{% endblock %}

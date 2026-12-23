@@ -1,13 +1,16 @@
+import re
+
 from django import forms
 from django.core.exceptions import ValidationError
 from django.core.validators import EmailValidator, URLValidator
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 from django.utils.text import slugify
 
 from analytics.bot_detection import validate_bot_pattern
 from analytics.models import UserAgentBotRule
 from blog import placement
-from blog.models import Comment, Post, Tag
+from blog.models import Post, Tag
 from indieauth.models import IndieAuthClient
 from indieauth.tokens import PERSONAL_TOKEN_SCOPES
 from core.models import (
@@ -55,6 +58,30 @@ class PostFilterForm(forms.Form):
                 "class",
                 "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)",
             )
+
+
+DATETIME_LOCAL = "%Y-%m-%dT%H:%M"
+
+
+def _for_input(moment):
+    """A moment for a datetime-local field, which takes local time without a zone or seconds."""
+    if isinstance(moment, str):
+        moment = parse_datetime(moment)
+    if moment and timezone.is_aware(moment):
+        moment = timezone.localtime(moment)
+    return moment.strftime(DATETIME_LOCAL) if moment else ""
+
+
+def _keep_seconds(value, original):
+    """The field drops seconds, so a time nobody touched would move otherwise."""
+    if value and timezone.is_naive(value):
+        value = timezone.make_aware(value)
+    return original if value and original and _for_input(value) == _for_input(original) else value
+
+
+def has_generated_title(title, kind):
+    """Whether ``Post.save`` made the title up, like "Note: 1766400000"."""
+    return bool(re.fullmatch(rf"{re.escape(dict(Post.KIND_CHOICES)[kind])}: \d+", title or ""))
 
 
 class PostForm(forms.ModelForm):
@@ -151,7 +178,6 @@ class PostForm(forms.ModelForm):
         "publishing_action",
         "save_as_draft",
         "published_on",
-        "deleted",
         "like_of",
         "repost_of",
         "in_reply_to",
@@ -172,7 +198,6 @@ class PostForm(forms.ModelForm):
             "kind",
             "content",
             "published_on",
-            "deleted",
             "like_of",
             "repost_of",
             "in_reply_to",
@@ -180,7 +205,8 @@ class PostForm(forms.ModelForm):
             "project",
         ]
         widgets = {
-            "content": EasyMDETextarea(),
+            "title": forms.Textarea(attrs={"rows": 1, "maxlength": 512}),
+            "content": forms.Textarea(attrs={"rows": 8}),
             "like_of": forms.URLInput(attrs={"placeholder": "https://"}),
             "repost_of": forms.URLInput(attrs={"placeholder": "https://"}),
             "in_reply_to": forms.URLInput(attrs={"placeholder": "https://"}),
@@ -189,6 +215,7 @@ class PostForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.published_before = self.instance.published_on
         self.primary_kind_choices = self.PRIMARY_KIND_CHOICES
         self.more_kind_groups = self.MORE_KIND_GROUPS
         project_kinds = [(Post.RELEASE, "Release"), (Post.DIGEST, "Digest")]
@@ -213,28 +240,15 @@ class PostForm(forms.ModelForm):
         self.fields["publishing_action"].initial = (
             "save" if self.instance.published_on else "draft"
         )
-        for name, field in self.fields.items():
-            if isinstance(field.widget, forms.CheckboxInput):
-                field.widget.attrs.setdefault(
-                    "class",
-                    "h-4 w-4 rounded border-(--admin-border) text-(--admin-accent) focus:ring-(--admin-accent)",
-                )
-            else:
-                field.widget.attrs.setdefault(
-                    "class",
-                    "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)",
-                )
-            if name == "activity_type":
-                field.widget.attrs.setdefault("list", "activity-type-list")
-                field.widget.attrs.setdefault("placeholder", "Hike")
-            if name == "tags_text":
-                field.widget.attrs.setdefault("class", "tag-input__field")
-                field.widget.attrs.setdefault("placeholder", "Add tags")
-                field.widget.attrs.setdefault("autocomplete", "off")
-                field.widget.attrs.setdefault("spellcheck", "false")
-        self.fields["slug"].widget.attrs.setdefault(
-            "data-slug-source", "input[name='title']"
-        )
+        self.fields["activity_type"].widget.attrs |= {"list": "activity-type-list", "placeholder": "Hike"}
+        self.fields["tags_text"].widget.attrs |= {
+            "class": "tag-input__field",
+            "placeholder": "Add tags",
+            "autocomplete": "off",
+            "spellcheck": "false",
+        }
+        if self.instance.pk and has_generated_title(self.instance.title, self.instance.kind):
+            self.initial["title"] = ""
         if self.instance.pk:
             self.fields["tags_text"].initial = ", ".join(
                 self.instance.tags.values_list("tag", flat=True)
@@ -246,8 +260,8 @@ class PostForm(forms.ModelForm):
             # Event
             event_data = mf2.get("event") or {}
             if isinstance(event_data, dict):
-                self.fields["event_start"].initial = event_data.get("start", "")
-                self.fields["event_end"].initial = event_data.get("end", "")
+                self.fields["event_start"].initial = _for_input(event_data.get("start"))
+                self.fields["event_end"].initial = _for_input(event_data.get("end"))
                 self.fields["event_location"].initial = event_data.get("location", "")
                 self.fields["event_url"].initial = event_data.get("url", "")
             # RSVP
@@ -259,16 +273,16 @@ class PostForm(forms.ModelForm):
                 self.fields["checkin_latitude"].initial = checkin_data.get("latitude")
                 self.fields["checkin_longitude"].initial = checkin_data.get("longitude")
         if self.instance.pk and self.instance.published_on:
-            local_time = timezone.localtime(self.instance.published_on)
-            self.fields["published_on"].initial = local_time.strftime("%Y-%m-%dT%H:%M")
+            self.initial["published_on"] = _for_input(self.instance.published_on)
+
+    def clean_title(self):
+        return " ".join(self.cleaned_data["title"].split())  # the field wraps, titles don't
 
     def clean_published_on(self):
         value = self.cleaned_data.get("published_on")
         if self.cleaned_data.get("save_as_draft"):
             return None
-        if value and timezone.is_naive(value):
-            return timezone.make_aware(value)
-        return value
+        return _keep_seconds(value, self.published_before)
 
     def clean(self):
         cleaned_data = super().clean()
@@ -487,39 +501,25 @@ class PageForm(forms.ModelForm):
         model = Page
         fields = ["title", "slug", "content", "published_on", "is_gallery"]
         widgets = {
-            "content": EasyMDETextarea(),
+            "title": forms.Textarea(attrs={"rows": 1, "maxlength": 512}),
+            "content": forms.Textarea(attrs={"rows": 8}),
         }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.published_before = self.instance.published_on
         self.fields["slug"].required = False
-        for field in self.fields.values():
-            if isinstance(field.widget, forms.CheckboxInput):
-                field.widget.attrs.setdefault(
-                    "class",
-                    "h-4 w-4 rounded border-(--admin-border) text-(--admin-accent) focus:ring-(--admin-accent)",
-                )
-            else:
-                field.widget.attrs.setdefault(
-                    "class",
-                    "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)",
-                )
-        self.fields["slug"].widget.attrs.setdefault(
-            "data-slug-source", "input[name='title']"
-        )
         if self.instance.pk and self.instance.published_on:
-            local_time = timezone.localtime(self.instance.published_on)
-            self.fields["published_on"].initial = local_time.strftime(
-                "%Y-%m-%dT%H:%M"
-            )
-        elif not self.instance.pk and not self.initial.get("published_on"):
-            self.fields["published_on"].widget.attrs["data-default-now"] = "true"
+            self.initial["published_on"] = _for_input(self.instance.published_on)
+        elif not self.instance.pk:
+            self.initial.setdefault("published_on", _for_input(timezone.now()))
+
+    def clean_title(self):
+        return " ".join(self.cleaned_data["title"].split())
 
     def clean_published_on(self):
         value = self.cleaned_data.get("published_on")
-        if value and timezone.is_naive(value):
-            return timezone.make_aware(value)
-        return value
+        return _keep_seconds(value, self.published_before)
 
 
 class FileForm(forms.ModelForm):
