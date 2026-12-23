@@ -169,7 +169,7 @@ class Post(models.Model):
             # posts, and apart from the ids templates use.
             slugify=lambda text, separator: f"p{self.pk or ''}-{slugify(text, allow_unicode=True) or 'section'}",
         )
-        md = markdown.Markdown(extensions=["fenced_code", toc])
+        md = markdown.Markdown(extensions=["fenced_code", "tables", toc])
         html = mark_safe(md.convert(self.content))
         entries = []
         pending = md.toc_tokens[::-1]
@@ -198,7 +198,7 @@ class Post(models.Model):
         """The start of the post as plain text, which a template has to escape."""
         html = self.html()
         if self.kind == self.RELEASE:
-            html = markdown.markdown(without_release_boilerplate(self.content), extensions=["fenced_code"])
+            html = markdown.markdown(without_release_boilerplate(self.content), extensions=["fenced_code", "tables"])
         return Truncator(unescape(strip_tags(html)).strip()).chars(500, truncate="...")
     
     def is_published(self):

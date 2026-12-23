@@ -40,7 +40,7 @@ def site_configuration(request):
         site_author_display_name = site_author_hcard.name
 
     if site_author_hcard:
-        md = markdown.Markdown(extensions=["fenced_code"])
+        md = markdown.Markdown(extensions=["fenced_code", "tables"])
         site_author_hcard.note_html = mark_safe(md.convert(site_author_hcard.note or ""))
 
     feed_url = None

@@ -834,3 +834,51 @@ class CanonicalUrlTests(TestCase):
         post = Post.objects.create(title="Hello", slug="hello", kind=Post.NOTE, content="Hi")
 
         self.assertEqual(build_canonical_url(post), "https://fallback.example/blog/post/hello/")
+
+
+class OpenGraphImageTests(TestCase):
+    def test_first_content_image_url_extracts_markdown_image_and_alt(self):
+        from core.og import first_content_image_url
+
+        content = (
+            "Intro text\n\n"
+            "![wren logo](https://cdn.example/wren.png)\n\n"
+            "![second](https://cdn.example/second.png)\n"
+        )
+        self.assertEqual(
+            first_content_image_url(content),
+            ("https://cdn.example/wren.png", "wren logo"),
+        )
+
+    def test_first_content_image_url_skips_code_blocks_and_data_uris(self):
+        from core.og import first_content_image_url
+
+        content = (
+            "```md\n![not real](https://cdn.example/code.png)\n```\n\n"
+            '<img src="data:image/png;base64,AAAA" alt="inline">\n\n'
+            '<img src="/media/hero.jpg" alt="Hero shot">\n'
+        )
+        self.assertEqual(
+            first_content_image_url(content),
+            ("/media/hero.jpg", "Hero shot"),
+        )
+
+    def test_first_content_image_url_empty_without_images(self):
+        from core.og import first_content_image_url
+
+        self.assertEqual(first_content_image_url("Just plain text."), ("", ""))
+        self.assertEqual(first_content_image_url(""), ("", ""))
+
+    def test_page_falls_back_to_first_inline_content_image(self):
+        from django.utils import timezone
+
+        page = Page.objects.create(
+            title="Uses",
+            slug="uses-og-test",
+            content="My setup:\n\n![desk setup](https://cdn.example/desk.jpg)\n",
+            published_on=timezone.now(),
+        )
+        response = self.client.get(reverse("page", kwargs={"slug": page.slug}))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["og_image"], "https://cdn.example/desk.jpg")
+        self.assertEqual(response.context["og_image_alt"], "desk setup")

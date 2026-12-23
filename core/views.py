@@ -9,7 +9,7 @@ from django.views.decorators.csrf import csrf_exempt
 from . import theme_pages
 from .home import goals, home_context
 from .models import Page, SiteConfiguration
-from .og import absolute_url, first_attachment_image_url, summarize_markdown
+from .og import absolute_url, first_attachment_image_url, first_content_image_url, summarize_markdown
 from blog import placement
 from blog.archive import start_here
 from blog.models import Post
@@ -59,6 +59,8 @@ def _page(slug):
 def _page_context(request, page, *, title, url):
     """The variables of a page. ``page`` can be None on /now/ and /about/."""
     og_image, og_image_alt = first_attachment_image_url(page.attachments.all()) if page else ("", "")
+    if page and not og_image:
+        og_image, og_image_alt = first_content_image_url(page.content)
     return {
         "page": page,
         "og_title": page.title if page else title,

@@ -178,7 +178,7 @@ class Project(models.Model):
         return self.logo.file.url if self.logo else ""
 
     def html(self):
-        return mark_safe(markdown.Markdown(extensions=["fenced_code"]).convert(self.description))
+        return mark_safe(markdown.Markdown(extensions=["fenced_code", "tables"]).convert(self.description))
 
     def summary(self):
         """The description as at most 200 characters of plain text."""
