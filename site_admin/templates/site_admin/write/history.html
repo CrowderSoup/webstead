@@ -3,7 +3,7 @@
 {% block content %}
 <header class="wb-head wb-head-row"><div><h1>History</h1><p>{{ post|admin_post_title }}</p></div><a class="wb-btn wb-ghost wb-sm" href="{% url 'site_admin:post_edit' slug=post.slug %}">Back to writing</a></header>
 {% if rows %}
-<div class="wb-two wb-history">
+<div class="wb-two">
   <section class="wb-card" aria-label="What changed">
     {% if changes %}
       <div class="wb-top"><h2>This change</h2><form method="post" action="{% url 'site_admin:post_go_back' slug=post.slug revision_id=picked.pk %}">{% csrf_token %}<button class="wb-btn wb-sm">Go back to before this</button></form></div>

@@ -49,7 +49,7 @@ How it works:
 
 ### Workbench
 
-`examples/themes/workbench/` is the theme of crowdersoup.com. It is an ordinary bundle that is not part of the app or its image. To install it, zip it and upload the zip under Themes in the admin:
+`examples/themes/workbench/` is the theme of crowdersoup.com. It is an ordinary bundle that is not part of the app or its image. To install it, zip it and upload the zip under **Site → Theme** in the admin:
 
 ```bash
 (cd examples/themes/workbench && zip -r /tmp/workbench.zip .)
@@ -71,7 +71,7 @@ With Claude ([connect it](docs/ConnectClaude.md) with the `themes` scope), descr
 | `publish_theme`, `activate_theme`, `revert_theme` | Change what is live. Each shows a plan first |
 | `discard_theme_draft` | Drop the draft |
 
-Without Claude, go to **Settings → Themes** in the admin: download a theme as a zip, change it, and upload it again. The upload becomes the draft. The same page has previews, Publish, Activate, Discard, and the list of revisions to go back to.
+Without Claude, go to **Site → Theme** in the admin: download a theme as a zip, change it, and upload it again. The upload becomes the draft. The same page has previews, Publish, Activate, Discard, and the list of revisions to go back to.
 
 A theme is checked before it is saved, including that every template compiles. See the [Theme Author Guide](docs/ThemeAuthorGuide.md) and the [Theme Spec](docs/ThemeSpec.md).
 
@@ -106,7 +106,7 @@ Webmentions are stored with their source and target URLs, along with an optional
 
 ## Collectors
 
-Collectors copy activity from other services onto the site. All of them are optional and off until their environment variables are set (see `sample.env`). **Collectors** in the admin shows what is on and how the last runs went.
+Collectors copy activity from other services onto the site. All of them are optional and off until their environment variables are set (see `sample.env`). **Connections** in the admin shows what is on and how the last runs went.
 
 ### Commits and releases
 
@@ -122,41 +122,31 @@ Collectors copy activity from other services onto the site. All of them are opti
 
 ### Mastodon and Bluesky
 
-Connect Mastodon in the admin's site settings, and set `BLUESKY_HANDLE` (a handle or DID; no login is needed). Every ten minutes, your new posts become notes or photos here, and likes, reposts and replies show up under the matching post. Nothing is ever posted to either network.
+Connect Mastodon under **Connections** in the admin, and set `BLUESKY_HANDLE` (a handle or DID; no login is needed). Every ten minutes, your new posts become notes or photos here, and likes, reposts and replies show up under the matching post. Nothing is ever posted to either network.
 
 - Only your public and unlisted posts are collected. Boosts and replies to others are not. A thread you write within a day becomes one post.
 - The same post on both networks becomes one post here. A copy of a post written on this site isn't imported, only linked to it for its reactions.
 - A post you delete there within two weeks is deleted here too; older ones stay. Posts edited or deleted here are left alone, as with commits and releases.
-- Replies are checked by Akismet. Without `AKISMET_API_KEY`, or when in doubt, they wait in the moderation inbox. What you remove doesn't come back.
+- Replies are checked by Akismet. Without `AKISMET_API_KEY`, or when in doubt, they wait in the inbox. To make every reply wait, turn off **Site → Comments → Show replies from Mastodon and Bluesky**. What you remove doesn't come back.
 - Undone likes and deleted replies disappear within ten minutes on a post among your latest 40 to 50, and otherwise within six hours to 30 days, depending on the post's age.
-- A Mastodon connection made before this existed may not be allowed to read notifications. **Collectors** says so; reconnecting fixes it.
+- A Mastodon connection made before this existed may not be allowed to read notifications. **Connections** says so; reconnecting fixes it.
 
 Only posts made after you connect are collected. `manage.py backfill_social --dry-run` counts what older posts would become, and without `--dry-run` it imports them with their reactions. `--network`, `--since` and `--limit` narrow it. It can be run again at any time and continues where it stopped.
 
 Themes can include `blog/social_responses.html`, or use `post_responses` (webmentions, comments and these together) in their own markup; see `blog/responses.py`.
 
-## Admin UX roadmap
+## The admin
 
-The first admin UX foundation is complete on the `admin-ux-foundation` branch. It covers the publishing workflow and post composer, posts workspace, moderation inbox, pages, media library, site settings, navigation editor, and profile editor. This work should be reviewed and merged into `dev` before starting the next layer. The `main` branch deploys Azure's blog, while `dev` deploys the more experimental installation, so do not target `main` directly with bleeding-edge admin work.
+The admin is at `/admin/`. It opens on **Today**, which shows what came in and what needs you. The other places are Inbox, Content, Projects, Goals, Numbers, Connections and Site. Press Ctrl K (or ⌘ K) to find or do anything, and C to write.
 
-### Immediate handoff
+Projects and Goals show once they are used. To turn them on by hand, choose **Add a section** in the menu.
 
-1. Open a pull request from `admin-ux-foundation` into `dev`.
-2. Include screenshots of the major admin workflows and note that no migrations are required.
-3. Run the complete Django test suite and manually smoke-test the PR build at desktop and mobile widths.
-4. Merge the PR, update local `dev`, and create a fresh branch for the next layer.
+If you work on it:
 
-### Next layer
-
-Work through these in order, keeping each step reviewable:
-
-1. **Shared interaction patterns:** Extract repeated page headers, action bars, empty states, confirmation flows, and unsaved-change handling into reusable templates and JavaScript instead of maintaining page-specific copies.
-2. **Accessibility and keyboard pass:** Verify landmarks, heading order, labels, focus states, disclosure controls, dialogs, status announcements, color contrast, and complete keyboard operation across every redesigned screen.
-3. **Responsive and content-stress pass:** Test narrow phones, tablets, long titles and URLs, large record sets, validation errors, empty states, loading states, and failed requests. Fix overflow and action-priority problems consistently.
-4. **Cross-workflow polish:** Make success/error feedback, destructive actions, filtering, pagination, bulk actions, and save/navigation behavior consistent between posts, pages, media, moderation, settings, navigation, and profile.
-5. **Dashboard and onboarding:** Revisit the dashboard after the underlying workflows are stable. Surface useful publishing status and clear next actions, then add lightweight first-run guidance without duplicating navigation.
-
-For each checkpoint, add focused Django tests, run `uv run manage.py test site_admin.tests`, rebuild the admin stylesheet when template classes change, and browser-test the affected workflows in Chromium at desktop and mobile widths. Commit coherent checkpoints rather than combining the entire layer into one review.
+- `site_admin/navigation.py` lists every place and screen. The sidebar, the phone tab bar, the back links and the command palette all read it, and a test opens each one.
+- Styles are in `site_admin/static/site_admin/css/workbench.css`. There is no build step. Every class starts with `wb-`; look for one that does the job before adding another.
+- Shared behaviour is in `site_admin/static/site_admin/js/admin.js` and is switched on with `data-` attributes. A form with `data-quick` is sent in the background, and `site_admin/responses.py` answers it, with an Undo where there is one. Without scripts the same form is an ordinary post, so every action keeps working.
+- Try changes on a phone-sized screen and in dark mode too.
 
 ## License
 

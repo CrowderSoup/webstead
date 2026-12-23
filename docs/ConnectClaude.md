@@ -14,7 +14,7 @@ In Claude Code, run `/mcp` and approve the connection. The consent screen starts
 
 ## Claude Code, with a personal token
 
-In Admin → IndieAuth, create a personal access token. The form starts with read, draft, and media. Copy the token once. It is not shown again.
+In the admin, go to **Connections → Apps and agents** and make a token. The form starts with read, draft, and media. Copy the token once. It is not shown again.
 
 ```
 claude mcp add --transport http webstead https://<your-site>/mcp --header "Authorization: Bearer <token>"

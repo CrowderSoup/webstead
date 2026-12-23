@@ -1,9 +1,5 @@
-// On every admin page: CSRF for htmx, messages, the command palette and shortcuts.
+// On every admin page: messages, small actions, lists, the command palette and shortcuts.
 (() => {
-  document.body.addEventListener("htmx:configRequest", (event) => {
-    event.detail.headers["X-CSRFToken"] = document.body.dataset.csrf;
-  });
-
   // Messages
   const stack = document.getElementById("site-admin-toast-stack");
   const pushToast = ({ level = "info", text = "", link, undo }) => {
@@ -42,7 +38,6 @@
     entries.forEach(pushToast);
   };
   window.siteAdminToasts = { push: pushMessages };
-  document.body.addEventListener("site_admin:messages", (event) => pushMessages(event.detail));
   pushMessages(JSON.parse(document.getElementById("site-admin-messages-data").textContent));
 
   // Small actions: a form marked data-quick is sent in the background. Its row goes
@@ -408,13 +403,12 @@
   document.addEventListener("keydown", (event) => {
     if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "k") {
       // In the Markdown editor this makes a link.
-      if (event.target.closest(".CodeMirror")) return;
       event.preventDefault();
       if (palette.open) palette.close();
       else open();
       return;
     }
-    const typing = event.target.closest("input, textarea, select, [contenteditable], .CodeMirror");
+    const typing = event.target.closest("input, textarea, select, [contenteditable]");
     if (event.key !== "c" || typing || palette.open || event.metaKey || event.ctrlKey || event.altKey) return;
     location.href = document.body.dataset.writeUrl;
   });

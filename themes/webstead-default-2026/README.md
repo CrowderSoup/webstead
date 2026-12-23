@@ -18,11 +18,11 @@ This theme is **just** a theme. It contains templates, static assets, and docume
 
 2. Activate it.
 
-- In the admin UI: Settings > Themes > Activate.
+- In the admin UI: Site > Theme > All themes > Switch to this.
 
 3. Fork or copy it if you want your own variant.
 
-- This copy is read-only. Ask Claude to copy it (`create_theme` with `copy_from`), or download it in Settings > Themes, add a `slug` to `theme.json`, and upload the zip.
+- This copy is read-only. Ask Claude to copy it (`create_theme` with `copy_from`), or download it in Site > Theme, add a `slug` to `theme.json`, and upload the zip.
 
 ## Theme layout
 

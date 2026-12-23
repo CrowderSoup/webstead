@@ -37,7 +37,7 @@ def collect_forge_event(self, event: dict) -> None:
     except ForgeAPIError as exc:
         if exc.retriable and self.request.retries < self.max_retries:
             raise self.retry(exc=exc, countdown=60 * 4**self.request.retries)
-        # The admin's Collectors page shows it; a backfill fills the gap.
+        # The admin's Connections page shows it; a backfill fills the gap.
         logger.warning("collect_forge_event: %s", exc)
     finally:
         close_old_connections()
