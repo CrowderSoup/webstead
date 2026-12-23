@@ -1,75 +1,8 @@
-{% load static %}
 <!doctype html>
 <html lang="en">
   <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Login · Site Admin</title>
-    <link rel="icon" href="{% static 'site_admin/favicon.svg' %}" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap"
-      rel="stylesheet"
-    />
-    <link rel="stylesheet" href="{% static 'site_admin/css/admin.css' %}" />
-    <script>
-      (function () {
-        const storageKey = "admin-theme";
-        const root = document.documentElement;
-        const saved = localStorage.getItem(storageKey);
-        const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-        const isDark = saved ? saved === "dark" : prefersDark;
-        root.classList.toggle("admin-theme-dark", isDark);
-      })();
-    </script>
-    <style>
-      :root {
-        --admin-bg: #f6f2ec;
-        --admin-surface: #ffffff;
-        --admin-ink: #1b1b1b;
-        --admin-muted: #6b6a69;
-        --admin-accent: #0f766e;
-        --admin-accent-strong: #0a5b55;
-        --admin-border: #e5dfd6;
-      }
-
-      .admin-theme-dark {
-        color-scheme: dark;
-        --admin-bg: #0f1214;
-        --admin-surface: #171b20;
-        --admin-ink: #f5f2ec;
-        --admin-muted: #9aa1a8;
-        --admin-accent: #2dd4bf;
-        --admin-accent-strong: #14b8a6;
-        --admin-border: #2a3138;
-      }
-
-      .admin-theme-dark input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
-      .admin-theme-dark textarea,
-      .admin-theme-dark select {
-        background-color: var(--admin-surface);
-        color: var(--admin-ink);
-        border-color: var(--admin-border);
-      }
-
-      .admin-theme-dark input::placeholder,
-      .admin-theme-dark textarea::placeholder {
-        color: var(--admin-muted);
-      }
-
-      .errorlist {
-        margin-top: 0.35rem;
-        color: #b91c1c;
-        font-size: 0.75rem;
-        list-style: none;
-        padding: 0;
-      }
-
-      .errorlist li {
-        margin: 0;
-      }
-    </style>
+    {% include "site_admin/_head.html" %}
+    <title>Sign in · {{ settings.title }}</title>
   </head>
   <body class="min-h-screen bg-(--admin-bg) text-(--admin-ink)">
     <main class="mx-auto flex min-h-screen w-full max-w-5xl items-center px-4 py-12">
@@ -86,7 +19,7 @@
           </p>
         </section>
         <section>
-          <form method="post" class="space-y-5">
+          <form method="post" class="wb-login space-y-5">
             {% csrf_token %}
             <input type="hidden" name="next" value="{{ next }}" />
             {% if form.non_field_errors %}

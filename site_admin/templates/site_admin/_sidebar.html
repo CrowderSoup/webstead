@@ -1,70 +1,23 @@
-{% with current=request.resolver_match.url_name|default:'' %}
-  <aside class="rounded-3xl border border-(--admin-border) bg-(--admin-surface) p-4 shadow-xs">
-    <div class="space-y-1">
-      <div class="px-3 pb-2 text-[11px] font-semibold uppercase tracking-[0.24em] text-(--admin-muted)">
-        Write
-      </div>
-      <div class="grid grid-cols-2 gap-2">
-        <a
-          href="{% url 'site_admin:post_create' %}"
-          class="rounded-xl bg-(--admin-accent) px-3 py-2 text-center text-xs font-semibold text-white transition hover:bg-(--admin-accent-strong)"
-        >
-          New Post
-        </a>
-        <a
-          href="{% url 'site_admin:page_create' %}"
-          class="rounded-xl border border-(--admin-border) px-3 py-2 text-center text-xs font-semibold text-(--admin-ink) transition hover:bg-(--admin-bg)"
-        >
-          New Page
-        </a>
-      </div>
-    </div>
-
-    <nav class="mt-5 space-y-5" aria-label="Site admin navigation">
-      <div class="space-y-1">
-        <a href="{% url 'site_admin:dashboard' %}" class="site-admin-side-link {% nav_active 'dashboard' %}">Home</a>
-      </div>
-
-      <div class="space-y-1">
-        <div class="px-3 text-[11px] font-semibold uppercase tracking-[0.24em] text-(--admin-muted)">Content</div>
-        <a href="{% url 'site_admin:post_list' %}" class="site-admin-side-link {% nav_active 'posts' %}">Posts</a>
-        <a href="{% url 'site_admin:page_list' %}" class="site-admin-side-link {% nav_active 'pages' %}">Pages</a>
-        <a href="{% url 'site_admin:project_list' %}" class="site-admin-side-link {% nav_active 'projects' %}">Projects</a>
-        <a href="{% url 'site_admin:file_list' %}" class="site-admin-side-link {% nav_active 'files' %}">Files</a>
-        <a href="{% url 'site_admin:goal_list' %}" class="site-admin-side-link {% nav_active 'goals' %}">Goals</a>
-      </div>
-
-      <div class="space-y-1">
-        <div class="px-3 text-[11px] font-semibold uppercase tracking-[0.24em] text-(--admin-muted)">Engagement</div>
-        <a href="{% url 'site_admin:interactions' %}" class="site-admin-side-link {% nav_active 'interactions' %}">
-          Interactions
-          {% if interactions_pending_count %}
-            <span class="site-admin-side-badge">{{ interactions_pending_count }}</span>
-          {% endif %}
-        </a>
-      </div>
-
-      <div class="space-y-1">
-        <div class="px-3 text-[11px] font-semibold uppercase tracking-[0.24em] text-(--admin-muted)">Insights</div>
-        <a href="{% url 'site_admin:analytics_dashboard' %}" class="site-admin-side-link {% nav_active 'analytics' %}">Analytics</a>
-      </div>
-
-      <div class="space-y-1">
-        <div class="px-3 text-[11px] font-semibold uppercase tracking-[0.24em] text-(--admin-muted)">Settings</div>
-        <a href="{% url 'site_admin:site_settings' %}" class="site-admin-side-link {% nav_active 'settings' %}">Site Settings</a>
-        <a href="{% url 'site_admin:profile_edit' %}" class="site-admin-side-link {% nav_active 'profile' %}">Profile</a>
-      </div>
-
-      <details class="border-t border-(--admin-border) pt-3" {% nav_open 'advanced' %}>
-        <summary class="cursor-pointer px-3 py-2 text-xs font-semibold text-(--admin-muted)">Advanced tools</summary>
-        <div class="mt-1 space-y-1">
-          <a href="{% url 'site_admin:mastodon_settings' %}" class="site-admin-side-link {% nav_active 'integrations' %}">Integrations</a>
-          <a href="{% url 'site_admin:collector_list' %}" class="site-admin-side-link {% nav_active 'collectors' %}">Collectors</a>
-          <a href="{% url 'site_admin:error_log_list' %}" class="site-admin-side-link {% nav_active 'diagnostics' %}">Diagnostics</a>
-          <a href="{% url 'site_admin:mcp_activity_list' %}" class="site-admin-side-link {% nav_active 'agent' %}">Agent activity</a>
-          <a href="{% url 'site_admin:indieauth_settings' %}" class="site-admin-side-link {% nav_active 'indieauth' %}">IndieAuth</a>
-        </div>
-      </details>
-    </nav>
-  </aside>
-{% endwith %}
+<aside class="wb-side">
+  <a class="wb-brand" href="{% url 'index' %}">
+    {% if settings.favicon %}<img src="{{ settings.favicon.file.url }}" alt="">{% else %}<span class="wb-brand-letter" aria-hidden="true">{{ settings.title|default:"S"|slice:":1" }}</span>{% endif %}
+    <span><b>{{ settings.title|default:"Site" }}</b><small>view site ↗</small></span>
+  </a>
+  <a class="wb-write" href="{% url 'site_admin:post_create' %}">Write <kbd>C</kbd></a>
+  <button type="button" class="wb-find" data-palette-open>Find or do… <kbd data-palette-key>Ctrl K</kbd></button>
+  <nav aria-label="Admin">
+    {% for place in nav.places %}
+      {% ifchanged place.below_line %}{% if place.below_line %}<div class="wb-line"></div>{% endif %}{% endifchanged %}
+      <a class="wb-nav" href="{{ place.url }}"{% if place == nav.current %} aria-current="page"{% endif %}>
+        {% include place.icon %}{{ place.label }}
+        {% if place.key == "inbox" and interactions_pending_count %}<span class="wb-count" aria-label="{{ interactions_pending_count }} to review">{{ interactions_pending_count }}</span>{% endif %}
+      </a>
+    {% endfor %}
+    {% if nav.hidden %}<a class="wb-nav wb-nav-more" href="{% url 'site_admin:section_list' %}">{% include "site_admin/icons/write.svg" %}Add a section</a>{% endif %}
+  </nav>
+  <div class="wb-foot">
+    <a href="{% url 'site_admin:profile_edit' %}" class="wb-me">{% if admin_profile_photo_url %}<img src="{{ admin_profile_photo_url }}" alt="">{% else %}<span aria-hidden="true">{{ admin_profile_initials|default:"U" }}</span>{% endif %}<b>{{ admin_profile_display_name|default:request.user.get_username }}</b></a>
+    <button type="button" class="wb-quiet" data-admin-theme-toggle>Dark mode</button>
+    <form method="post" action="{% url 'site_admin:logout' %}">{% csrf_token %}<button type="submit" class="wb-quiet">Log out</button></form>
+  </div>
+</aside>

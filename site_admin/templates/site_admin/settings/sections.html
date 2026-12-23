@@ -1,0 +1,21 @@
+{% extends "site_admin/base.html" %}
+{% block title %}Sections{% endblock %}
+{% block content %}
+  <header class="wb-head"><h1>Sections</h1><p>Extra parts of the admin. Turn on what sounds useful, and turn it off again whenever you like.</p></header>
+  <div class="wb-sections">
+    {% for entry in sections %}
+      <section class="wb-card">
+        <div class="wb-section-title"><span class="wb-ico">{% include entry.section.place.icon %}</span><h2>{{ entry.section.label }}</h2>{% if entry.on %}<span class="wb-pill wb-go">on</span>{% endif %}</div>
+        <p>{{ entry.section.pitch }}</p>
+        <form method="post">
+          {% csrf_token %}
+          <input type="hidden" name="section" value="{{ entry.section.key }}">
+          <input type="hidden" name="on" value="{{ entry.on|yesno:'0,1' }}">
+          {% if entry.on %}<a class="wb-btn" href="{{ entry.section.place.url }}">Open {{ entry.section.label }}</a> <button type="submit" class="wb-btn wb-ghost">Take it out of the menu</button>
+          {% else %}<button type="submit" class="wb-btn">Turn on {{ entry.section.label }}</button>{% endif %}
+        </form>
+      </section>
+    {% endfor %}
+  </div>
+  <p class="wb-note">Turning a section off only hides it here. Nothing is deleted, and your public pages don't change.</p>
+{% endblock %}

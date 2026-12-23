@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import collector_views, goal_views, project_views, social_views, theme_views, views
+from . import collector_views, goal_views, navigation_views, project_views, social_views, theme_views, views
 
 app_name = "site_admin"
 
@@ -9,6 +9,7 @@ urlpatterns = [
     path("logout/", views.SiteAdminLogoutView.as_view(), name="logout"),
     path("bar/", views.admin_bar, name="admin_bar"),
     path("", views.dashboard, name="dashboard"),
+    path("find/", navigation_views.find, name="find"),
     path("interactions/", views.interactions, name="interactions"),
     path(
         "interactions/moderate/",
@@ -80,6 +81,7 @@ urlpatterns = [
         name="redirect_delete",
     ),
     path("settings/", views.site_settings, name="site_settings"),
+    path("settings/sections/", navigation_views.section_list, name="section_list"),
     path("settings/themes/", theme_views.theme_settings, name="theme_settings"),
     path("settings/themes/<slug:slug>.zip", theme_views.theme_download, name="theme_download"),
     path(
@@ -103,8 +105,6 @@ urlpatterns = [
     ),
     path("settings/errors/", views.error_log_list, name="error_log_list"),
     path("settings/errors/<int:log_id>/", views.error_log_detail, name="error_log_detail"),
-    path("settings/tasks/", views.task_log_list, name="task_log_list"),
-    path("settings/tasks/<str:task_id>/", views.task_log_detail, name="task_log_detail"),
     path("settings/agent-activity/", views.mcp_activity_list, name="mcp_activity_list"),
     path(
         "settings/agent-activity/<int:log_id>/",
