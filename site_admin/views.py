@@ -23,7 +23,7 @@ from django.views.decorators.http import require_http_methods, require_GET, requ
 
 from blog import services as content_service
 from indieauth.tokens import mint_personal_token
-from blog.models import Comment, InvalidTransition, Post
+from blog.models import Post
 from blog.previews import preview_path
 from analytics.bot_detection import (
     evaluate_user_agent_against_pattern,
@@ -58,9 +58,7 @@ from core.models import (
     SiteConfiguration,
 )
 from core.theme_pages import page_urls, url_for_page
-from collectors.models import SocialResponse
-from collectors.social.moderation import moderate as moderate_social_response
-from collectors.unwritten import unwritten_weeks, week_as_markdown
+from collectors.unwritten import week_as_markdown
 from projects.models import Project
 from micropub.models import MicropubRequestLog, Webmention
 from indieauth.models import (
@@ -70,9 +68,7 @@ from indieauth.models import (
     IndieAuthConsent,
     IndieAuthRequestLog,
 )
-from blog.comments import AkismetError, submit_ham, submit_spam
 from micropub.webmention import (
-    queue_webmentions_for_post,
     resend_webmention,
     send_webmention,
 )
@@ -90,7 +86,6 @@ from .forms import (
     PostForm,
     RedirectForm,
     SiteConfigurationForm,
-    CommentFilterForm,
     UserAgentBotRuleForm,
     WebmentionCreateForm,
     WebmentionFilterForm,
@@ -426,231 +421,6 @@ def _redirect_path_suggestions():
     }
     suggestions.update(path for path in menu_paths if path and path.startswith("/"))
     return sorted(suggestions)
-
-
-def dashboard(request):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    now = timezone.now()
-    visible_posts = Post.objects.filter(deleted=False)
-    drafts = visible_posts.filter(published_on__isnull=True).order_by("-id")[:5]
-    scheduled_posts = visible_posts.filter(published_on__gt=now).order_by(
-        "published_on"
-    )[:5]
-    recent_posts = visible_posts.filter(published_on__lte=now).order_by(
-        "-published_on", "-id"
-    )[:5]
-    return render(
-        request,
-        "site_admin/dashboard.html",
-        {
-            "recent_posts": recent_posts,
-            "drafts": drafts,
-            "draft_count": visible_posts.filter(published_on__isnull=True).count(),
-            "scheduled_posts": scheduled_posts,
-            "scheduled_count": visible_posts.filter(published_on__gt=now).count(),
-            "unwritten": unwritten_weeks(Project.objects.public()),
-        },
-    )
-
-
-def interactions(request):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    current_status = request.GET.get("status", "pending")
-    if current_status not in {"pending", "approved", "rejected", "spam", "all"}:
-        current_status = "pending"
-    interaction_type = request.GET.get("type", "")
-    if interaction_type not in {"", "comment", "webmention", "social", "reaction"}:
-        interaction_type = ""
-    query = request.GET.get("q", "").strip()
-
-    comments = Comment.objects.select_related("post").exclude(status=Comment.DELETED)
-    webmentions = Webmention.objects.select_related("target_post").filter(is_incoming=True)
-    # Likes and reposts need no review and would bury the rest, so they are
-    # only listed when asked for.
-    social = SocialResponse.objects.select_related("post", "author").exclude(status=Comment.DELETED)
-    if interaction_type == "reaction":
-        social = social.exclude(kind=SocialResponse.REPLY)
-    else:
-        social = social.replies()
-    status_counts = {
-        "pending": comments.filter(status=Comment.PENDING).count()
-        + webmentions.filter(status=Webmention.PENDING).count()
-        + social.filter(status=Comment.PENDING).count(),
-        "approved": comments.filter(status=Comment.APPROVED).count()
-        + webmentions.filter(status=Webmention.ACCEPTED).count()
-        + social.filter(status=Comment.APPROVED).count(),
-        "rejected": comments.filter(status=Comment.REJECTED).count()
-        + webmentions.filter(status=Webmention.REJECTED).count()
-        + social.filter(status=Comment.REJECTED).count(),
-        "spam": comments.filter(status=Comment.SPAM).count() + social.filter(status=Comment.SPAM).count(),
-        "all": comments.count() + webmentions.count() + social.count(),
-    }
-    if current_status != "all":
-        social = social.filter(status=current_status)
-
-    if current_status == "pending":
-        comments = comments.filter(status=Comment.PENDING)
-        webmentions = webmentions.filter(status=Webmention.PENDING)
-    elif current_status == "approved":
-        comments = comments.filter(status=Comment.APPROVED)
-        webmentions = webmentions.filter(status=Webmention.ACCEPTED)
-    elif current_status == "rejected":
-        comments = comments.filter(status=Comment.REJECTED)
-        webmentions = webmentions.filter(status=Webmention.REJECTED)
-    elif current_status == "spam":
-        comments = comments.filter(status=Comment.SPAM)
-        webmentions = webmentions.none()
-
-    if query:
-        comments = comments.filter(
-            Q(author_name__icontains=query)
-            | Q(author_email__icontains=query)
-            | Q(content__icontains=query)
-            | Q(post__title__icontains=query)
-            | Q(post__slug__icontains=query)
-        )
-        webmentions = webmentions.filter(
-            Q(source__icontains=query)
-            | Q(target__icontains=query)
-            | Q(target_post__title__icontains=query)
-            | Q(target_post__slug__icontains=query)
-        )
-        social = social.filter(
-            Q(author__name__icontains=query)
-            | Q(author__handle__icontains=query)
-            | Q(content__icontains=query)
-            | Q(post__title__icontains=query)
-            | Q(post__slug__icontains=query)
-        )
-
-    items = []
-    if interaction_type in {"", "comment"}:
-        for comment in comments:
-            comment.interaction_kind = "comment"
-            comment.moderation_status = comment.status
-            items.append(comment)
-    if interaction_type in {"", "social", "reaction"}:
-        for response in social:
-            response.interaction_kind = "social"
-            response.moderation_status = response.status
-            items.append(response)
-    if interaction_type in {"", "webmention"}:
-        for mention in webmentions:
-            mention.interaction_kind = "webmention"
-            mention.moderation_status = (
-                "approved" if mention.status == Webmention.ACCEPTED else mention.status
-            )
-            items.append(mention)
-    items.sort(key=lambda item: (item.created_at, item.id), reverse=True)
-    paginator = Paginator(items, 20)
-    try:
-        page_obj = paginator.page(request.GET.get("page"))
-    except PageNotAnInteger:
-        page_obj = paginator.page(1)
-    except EmptyPage:
-        page_obj = paginator.page(paginator.num_pages)
-
-    return render(
-        request,
-        "site_admin/interactions/index.html",
-        {
-            "current_status": current_status,
-            "interaction_type": interaction_type,
-            "query": query,
-            "status_counts": status_counts,
-            "page_obj": page_obj,
-            "paginator": paginator,
-            "base_query": _strip_page_query(request),
-        },
-    )
-
-
-@require_POST
-def interaction_bulk_action(request):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    selected = request.POST.getlist("interaction_ids")
-    comment_ids = set()
-    mention_ids = set()
-    social_ids = set()
-    for value in selected:
-        kind, separator, raw_id = value.partition(":")
-        if not separator or not raw_id.isdigit():
-            continue
-        if kind == "comment":
-            comment_ids.add(int(raw_id))
-        elif kind == "webmention":
-            mention_ids.add(int(raw_id))
-        elif kind == "social":
-            social_ids.add(int(raw_id))
-
-    action = request.POST.get("action", "")
-    changed = 0
-    akismet_failures = 0
-    if not comment_ids and not mention_ids and not social_ids:
-        messages.warning(request, "Select at least one interaction.")
-    elif action not in {"approve", "reject", "spam"}:
-        messages.error(request, "Choose a valid moderation action.")
-    else:
-        comments = Comment.objects.select_related("post").filter(
-            id__in=comment_ids
-        ).exclude(status=Comment.DELETED)
-        mentions = Webmention.objects.awaiting_moderation().filter(id__in=mention_ids)
-        target = {
-            "approve": Comment.APPROVED,
-            "reject": Comment.REJECTED,
-            "spam": Comment.SPAM,
-        }[action]
-        submit = {"approve": submit_ham, "spam": submit_spam}.get(action)
-        for comment in comments:
-            if not comment.transition_to(target):
-                continue
-            changed += 1
-            if submit:
-                try:
-                    submit(_akismet_payload_for_comment(comment, request))
-                except AkismetError:
-                    akismet_failures += 1
-        for response in (
-            SocialResponse.objects.select_related("post", "author")
-            .filter(id__in=social_ids)
-            .exclude(status=Comment.DELETED)
-        ):
-            moved, akismet = moderate_social_response(response, action)
-            changed += moved
-            akismet_failures += akismet == "failed"
-        if action != "spam":
-            for mention in mentions:
-                if action == "approve":
-                    mention.accept()
-                else:
-                    mention.reject()
-                changed += 1
-        messages.success(request, f"Updated {changed} interaction(s).")
-        if action == "spam" and mention_ids:
-            messages.warning(request, "Webmentions cannot be marked as spam and were skipped.")
-        if akismet_failures:
-            messages.warning(
-                request,
-                f"Akismet could not be notified about {akismet_failures} response(s).",
-            )
-
-    return_url = request.POST.get("next", "")
-    if not url_has_allowed_host_and_scheme(
-        return_url,
-        allowed_hosts={request.get_host()},
-        require_https=request.is_secure(),
-    ) or not return_url.startswith(reverse("site_admin:interactions")):
-        return_url = reverse("site_admin:interactions")
-    return redirect(return_url)
 
 
 def _parse_analytics_day(request, name):
@@ -1697,49 +1467,6 @@ def _filtered_error_logs(request):
     return form, logs
 
 
-def _akismet_payload_for_comment(comment, request):
-    return {
-        "blog": request.build_absolute_uri("/"),
-        "user_ip": comment.ip_address or "",
-        "user_agent": comment.user_agent or "",
-        "referrer": comment.referrer or "",
-        "permalink": request.build_absolute_uri(comment.post.get_absolute_url()),
-        "comment_type": "comment",
-        "comment_author": comment.author_name,
-        "comment_author_email": comment.author_email or "",
-        "comment_author_url": comment.author_url or "",
-        "comment_content": comment.content,
-        "comment_date_gmt": comment.created_at.isoformat(),
-    }
-
-
-def _filtered_comments(request):
-    form = CommentFilterForm(request.GET or None)
-    comments = Comment.objects.select_related("post").order_by("-created_at", "-id")
-    if form.is_valid():
-        query = form.cleaned_data.get("q")
-        status = form.cleaned_data.get("status")
-        post = form.cleaned_data.get("post")
-        start_date = form.cleaned_data.get("start_date")
-        end_date = form.cleaned_data.get("end_date")
-        if query:
-            comments = comments.filter(
-                Q(author_name__icontains=query)
-                | Q(author_email__icontains=query)
-                | Q(author_url__icontains=query)
-                | Q(content__icontains=query)
-            )
-        if status:
-            comments = comments.filter(status=status)
-        if post:
-            comments = comments.filter(post=post)
-        if start_date:
-            comments = comments.filter(created_at__date__gte=start_date)
-        if end_date:
-            comments = comments.filter(created_at__date__lte=end_date)
-    return form, comments
-
-
 @require_http_methods(["GET"])
 def webmention_list(request):
     guard = _staff_guard(request)
@@ -2408,122 +2135,6 @@ def webmention_reject(request, mention_id):
     mention.reject()
     messages.success(request, "Webmention rejected.")
     return redirect("site_admin:webmention_detail", mention_id=mention.id)
-
-
-@require_http_methods(["GET"])
-def comment_list(request):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    filter_form, comments = _filtered_comments(request)
-    paginator = Paginator(comments, 20)
-    page_number = request.GET.get("page")
-    try:
-        page_obj = paginator.page(page_number)
-    except PageNotAnInteger:
-        page_obj = paginator.page(1)
-    except EmptyPage:
-        page_obj = paginator.page(paginator.num_pages)
-
-    context = {
-        "filter_form": filter_form,
-        "page_obj": page_obj,
-        "paginator": paginator,
-        "base_query": _strip_page_query(request),
-    }
-
-    if request.headers.get("HX-Request"):
-        return render(request, "site_admin/comments/_list.html", context)
-
-    return render(request, "site_admin/comments/index.html", context)
-
-
-@require_http_methods(["GET"])
-def comment_detail(request, comment_id):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    comment = get_object_or_404(Comment.objects.select_related("post"), pk=comment_id)
-    can_approve = comment.can_transition_to(Comment.APPROVED)
-    can_spam = comment.can_transition_to(Comment.SPAM)
-    can_delete = comment.can_transition_to(Comment.DELETED)
-    return render(
-        request,
-        "site_admin/comments/detail.html",
-        {
-            "comment": comment,
-            "can_approve": can_approve,
-            "can_spam": can_spam,
-            "can_delete": can_delete,
-        },
-    )
-
-
-@require_POST
-def comment_approve(request, comment_id):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    comment = get_object_or_404(Comment, pk=comment_id)
-    try:
-        changed = comment.transition_to(Comment.APPROVED)
-    except InvalidTransition:
-        messages.error(request, "Deleted comments cannot be approved.")
-        return redirect("site_admin:comment_detail", comment_id=comment.id)
-    if not changed:
-        messages.info(request, "Comment is already approved.")
-        return redirect("site_admin:comment_detail", comment_id=comment.id)
-
-    try:
-        submit_ham(_akismet_payload_for_comment(comment, request))
-    except AkismetError:
-        messages.warning(request, "Comment approved, but Akismet could not be notified.")
-    else:
-        messages.success(request, "Comment approved.")
-    return redirect("site_admin:comment_detail", comment_id=comment.id)
-
-
-@require_POST
-def comment_mark_spam(request, comment_id):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    comment = get_object_or_404(Comment, pk=comment_id)
-    try:
-        changed = comment.transition_to(Comment.SPAM)
-    except InvalidTransition:
-        messages.error(request, "Deleted comments cannot be marked as spam.")
-        return redirect("site_admin:comment_detail", comment_id=comment.id)
-    if not changed:
-        messages.info(request, "Comment is already marked as spam.")
-        return redirect("site_admin:comment_detail", comment_id=comment.id)
-
-    try:
-        submit_spam(_akismet_payload_for_comment(comment, request))
-    except AkismetError:
-        messages.warning(request, "Comment marked as spam, but Akismet could not be notified.")
-    else:
-        messages.success(request, "Comment marked as spam.")
-    return redirect("site_admin:comment_detail", comment_id=comment.id)
-
-
-@require_POST
-def comment_delete(request, comment_id):
-    guard = _staff_guard(request)
-    if guard:
-        return guard
-
-    comment = get_object_or_404(Comment, pk=comment_id)
-    if not comment.transition_to(Comment.DELETED):
-        messages.error(request, "Comment is already deleted.")
-        return redirect("site_admin:comment_detail", comment_id=comment.id)
-
-    messages.success(request, "Comment deleted.")
-    return redirect("site_admin:comment_list")
 
 
 @require_http_methods(["GET"])
@@ -3204,7 +2815,7 @@ def profile_edit(request):
                         existing_remove_ids=existing_remove_ids,
                         uploaded_meta=uploaded_meta,
                     )
-            except Exception as exc:
+            except Exception:
                 logger.exception("Profile save failed for user %s", request.user.pk)
                 form.add_error(
                     None,

@@ -6,7 +6,7 @@
 
   // Messages
   const stack = document.getElementById("site-admin-toast-stack");
-  const pushToast = ({ level = "info", text = "" }) => {
+  const pushToast = ({ level = "info", text = "", link, undo }) => {
     if (!text) return;
     const toast = document.createElement("div");
     toast.className = "wb-toast";
@@ -15,10 +15,27 @@
     close.type = "button";
     close.textContent = "Dismiss";
     close.addEventListener("click", () => toast.remove());
-    toast.append(text, close);
+    toast.append(text);
+    if (link) {
+      const anchor = document.createElement("a");
+      anchor.href = link.url;
+      anchor.textContent = link.label;
+      toast.append(anchor);
+    }
+    if (undo) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = "Undo";
+      button.addEventListener("click", () => {
+        toast.remove();
+        undo();
+      });
+      toast.append(button);
+    }
+    toast.append(close);
     stack.append(toast);
     // Problems stay until they are read.
-    if (!["error", "warning"].includes(toast.dataset.level)) setTimeout(() => toast.remove(), 5000);
+    if (!["error", "warning"].includes(toast.dataset.level)) setTimeout(() => toast.remove(), undo || link ? 9000 : 5000);
   };
   const pushMessages = (payload) => {
     const entries = Array.isArray(payload) ? payload : payload?.value || payload?.messages || [];
@@ -27,6 +44,93 @@
   window.siteAdminToasts = { push: pushMessages };
   document.body.addEventListener("site_admin:messages", (event) => pushMessages(event.detail));
   pushMessages(JSON.parse(document.getElementById("site-admin-messages-data").textContent));
+
+  // Small actions: a form marked data-quick is sent in the background. Its row goes
+  // away, and comes back with Undo. "quick:done" and "quick:undone" let a page do more.
+  const send = async (url, data) => {
+    data.set("csrfmiddlewaretoken", document.body.dataset.csrf);
+    const response = await fetch(url, { method: "POST", body: data, headers: { Accept: "application/json" } });
+    const type = response.headers.get("Content-Type") || "";
+    if (!type.includes("application/json")) throw new Error(`Status ${response.status}`);
+    return { ok: response.ok, ...(await response.json()) };
+  };
+  const countWaiting = (answer) => {
+    if (answer.waiting === undefined) return;
+    document.querySelectorAll("[data-waiting]").forEach((count) => {
+      count.textContent = answer.waiting;
+      if (count.hasAttribute("data-waiting-badge")) count.hidden = !answer.waiting;
+    });
+  };
+  const showEmpty = (list) => {
+    const empty = list?.querySelector("[data-empty]");
+    if (empty) empty.hidden = [...list.querySelectorAll(".wb-row")].some((row) => !row.hidden);
+  };
+  const broken = () => pushToast({ level: "error", text: "That didn't go through. Check your connection and try again." });
+  document.addEventListener("submit", async (event) => {
+    const form = event.target.closest("form[data-quick]");
+    if (!form || event.defaultPrevented) return;
+    event.preventDefault();
+    if (form.dataset.busy) return;
+    form.dataset.busy = "1";
+    const row = form.closest("[data-row]");
+    const tell = (name, answer) => form.dispatchEvent(new CustomEvent(name, { bubbles: true, detail: answer }));
+    try {
+      const answer = await send(form.getAttribute("action") || location.href, new FormData(form, event.submitter));
+      if (!answer.ok) return pushToast(answer);
+      const { undo } = answer;
+      if (row) row.hidden = true;
+      if ("quickReset" in form.dataset) form.reset();
+      showEmpty(row?.closest("[data-list]"));
+      countWaiting(answer);
+      tell("quick:done", answer);
+      pushToast({
+        ...answer,
+        undo: undo && (async () => {
+          const fields = new FormData();
+          Object.entries(undo.fields).forEach(([name, value]) => fields.set(name, value));
+          try {
+            const back = await send(undo.url, fields);
+            if (!back.ok) return pushToast(back);
+            if (row) row.hidden = false;
+            showEmpty(row?.closest("[data-list]"));
+            countWaiting(back);
+            tell("quick:undone", back);
+          } catch {
+            broken();
+          }
+        }),
+      });
+    } catch {
+      broken();
+    } finally {
+      delete form.dataset.busy;
+    }
+  });
+
+  // Photos on a quick note each get a description
+  document.querySelectorAll("[data-photo-input]").forEach((photos) => {
+    const list = photos.form.querySelector("[data-photo-list]");
+    const draw = () => {
+      list.querySelectorAll("img").forEach((image) => URL.revokeObjectURL(image.src));
+      list.hidden = !photos.files.length;
+      list.replaceChildren(
+        ...[...photos.files].map((file) => {
+          const label = document.createElement("label");
+          const image = document.createElement("img");
+          image.src = URL.createObjectURL(file);
+          image.alt = "";
+          const description = document.createElement("input");
+          description.name = "alts";
+          description.placeholder = "Describe it for people who can't see it";
+          description.setAttribute("aria-label", `Description of ${file.name}`);
+          label.append(image, description);
+          return label;
+        }),
+      );
+    };
+    photos.addEventListener("change", draw);
+    photos.form.addEventListener("reset", () => setTimeout(draw));
+  });
 
   // Find or do
   const palette = document.getElementById("admin-palette");

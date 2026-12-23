@@ -1,0 +1,95 @@
+{% extends "site_admin/base.html" %}
+{% block title %}Today{% endblock %}
+{% block content %}
+<header class="wb-head"><h1>{{ greeting }}</h1><p>{{ now|date:"l, F j" }}{% if visits %} · {{ visits }} visitor{{ visits|pluralize }} today{% endif %}</p></header>
+<div class="wb-two">
+  <div class="wb-stack">
+    <form class="wb-card wb-quick" method="post" action="{% url 'site_admin:quick_post' %}" enctype="multipart/form-data" data-quick data-quick-reset>
+      {% csrf_token %}
+      <textarea name="content" rows="2" aria-label="Quick note" placeholder="What are you working on?"></textarea>
+      <div class="wb-quick-photos" data-photo-list hidden></div>
+      <div class="wb-bar">
+        <label class="wb-btn wb-ghost wb-sm">＋ Photo<input type="file" name="photos" accept="image/*" multiple class="wb-hidden-input" data-photo-input></label>
+        {% if projects %}<select name="project" aria-label="Project"><option value="">No project</option>{% for project in projects %}<option value="{{ project.slug }}">{{ project.name }}{% if not project.is_public %} (private){% endif %}</option>{% endfor %}</select>{% endif %}
+        <a class="wb-link" href="{% url 'site_admin:post_create' %}">Open the full editor</a>
+        <span class="wb-space"></span>
+        <button type="submit" name="action" value="draft" class="wb-quiet">Save draft</button>
+        <button type="submit" name="action" value="publish" class="wb-btn wb-hot wb-sm">Post</button>
+      </div>
+    </form>
+
+    <section class="wb-card" data-list>
+      <div class="wb-top"><h2>Needs you</h2><a class="wb-link" href="{% url 'site_admin:inbox' %}">Inbox{% if more_waiting %} ({{ more_waiting }} more){% endif %} →</a></div>
+      {% for state in broken %}
+        <div class="wb-row"><span class="wb-ico" aria-hidden="true">!</span><div class="wb-grow"><h3>{{ state.name|capfirst }} isn't working</h3><p class="wb-mono">{{ state.last_error|truncatechars:110 }}</p></div><a class="wb-btn wb-sm" href="{% url 'site_admin:collector_list' %}">Look</a></div>
+      {% endfor %}
+      {% for hidden in hidden_repos %}
+        <div class="wb-row">{% include "site_admin/_project_icon.html" with project=hidden.project %}<div class="wb-grow"><h3>{{ hidden.project.name }}'s repo went private</h3><p class="wb-mono">The project is still public here</p></div><a class="wb-btn wb-sm" href="{% url 'site_admin:project_edit' slug=hidden.project.slug %}">Decide</a></div>
+      {% endfor %}
+      {% for message in waiting %}
+        <div class="wb-row" data-row>
+          {% include "site_admin/inbox/_face.html" %}
+          <div class="wb-grow"><h3>{{ message.who }} <span class="wb-pill">{{ message.label }}</span></h3><p class="wb-mono">“{{ message.text|truncatechars:80 }}” · {{ message.when|ago }}</p></div>
+          <form method="post" action="{% url 'site_admin:inbox_moderate' kind=message.kind pk=message.pk %}" class="wb-actions" data-quick>{% csrf_token %}<button name="action" value="approve" class="wb-btn wb-sm">Approve</button> <a class="wb-btn wb-ghost wb-sm" href="{% url 'site_admin:inbox' %}#{{ message.key }}">Open</a></form>
+        </div>
+      {% endfor %}
+      {% for item in unwritten %}
+        <div class="wb-row" data-row>
+          {% include "site_admin/_project_icon.html" with project=item.project %}
+          <div class="wb-grow"><h3>You haven't written about {{ item.project.name }}</h3><p class="wb-mono">{{ item.commit_count }} commits the week of {{ item.week|date:"M j" }}</p></div>
+          <form method="post" action="{% url 'site_admin:skip_write_up' slug=item.project.slug %}" class="wb-actions" data-quick>{% csrf_token %}<input type="hidden" name="week" value="{{ item.week|date:'Y-m-d' }}"><a class="wb-btn wb-sm" href="{{ item.draft_url }}">Draft it</a> <button class="wb-btn wb-ghost wb-sm">Skip</button></form>
+        </div>
+      {% endfor %}
+      <p class="wb-muted" data-empty{% if waiting or unwritten or broken or hidden_repos %} hidden{% endif %}>Nothing. Go make something.</p>
+    </section>
+
+    {% if came_in %}
+      <section class="wb-card">
+        <div class="wb-top"><h2>Came in on its own</h2><a class="wb-link" href="{% url 'site_admin:post_list' %}">All content →</a></div>
+        {% for row in came_in %}
+          {% if row.post %}
+            <div class="wb-row" data-row>
+              {% include "site_admin/_kind_icon.html" with kind=row.post.kind %}
+              <div class="wb-grow"><h3><a href="{% url 'site_admin:post_edit' slug=row.post.slug %}">{{ row.post|admin_post_title }}</a></h3><p class="wb-mono">{{ row.post.get_source_display }} · {{ row.when|date:"D g:i A" }}</p></div>
+              <span class="wb-pill{% if row.placement == 'main_feed' %} wb-go{% endif %}">{{ row.shown }}</span>
+              <form method="post" action="{% url 'site_admin:post_trash' slug=row.post.slug %}" data-quick>{% csrf_token %}<button class="wb-link" aria-label="Remove {{ row.post|admin_post_title }}">Remove</button></form>
+            </div>
+          {% else %}
+            <div class="wb-row">
+              {% include "site_admin/_project_icon.html" with project=row.project %}
+              <div class="wb-grow"><h3>{{ row.commits }} commit{{ row.commits|pluralize }} to {{ row.project.name }}</h3><p class="wb-mono">{{ row.subject|truncatechars:70 }}{% if row.commits > 1 %} and {{ row.commits|add:"-1" }} more{% endif %}</p></div>
+              <span class="wb-pill">{% if row.project.is_public %}next digest{% else %}private{% endif %}</span>
+            </div>
+          {% endif %}
+        {% endfor %}
+      </section>
+    {% endif %}
+  </div>
+
+  <div class="wb-stack">
+    <section class="wb-card">
+      <div class="wb-top"><h2>Keep writing</h2><a class="wb-link" href="{% url 'site_admin:post_list' %}?status=draft">All drafts →</a></div>
+      {% for post in drafts %}
+        <div class="wb-row">{% include "site_admin/_kind_icon.html" with kind=post.kind %}<div class="wb-grow"><h3><a href="{% url 'site_admin:post_edit' slug=post.slug %}">{{ post|admin_post_title }}</a></h3><p class="wb-mono">{% if post.edited %}edited {{ post.edited|ago }} · {% endif %}{{ post.content|wordcount }} word{{ post.content|wordcount|pluralize }}</p></div></div>
+      {% endfor %}
+      {% for post in scheduled_posts %}
+        <div class="wb-row"><span class="wb-ico wb-plain" aria-hidden="true">◷</span><div class="wb-grow"><h3><a href="{% url 'site_admin:post_edit' slug=post.slug %}">{{ post|admin_post_title }}</a></h3><p class="wb-mono">goes out {{ post.published_on|date:"M j, g:i A" }}</p></div></div>
+      {% endfor %}
+      {% if not drafts and not scheduled_posts %}<p class="wb-muted">No drafts. A blank page, then.</p><p><a class="wb-btn wb-ghost wb-sm" href="{% url 'site_admin:post_create' %}">Start one</a></p>{% endif %}
+    </section>
+
+    {% if goals %}
+      <section class="wb-card">
+        <div class="wb-top"><h2>Goals</h2><a class="wb-link" href="{% url 'site_admin:goal_list' %}">All →</a></div>
+        {% for progress in goals %}
+          <a class="wb-goal" href="{% url 'site_admin:goal_edit' goal_id=progress.goal.pk %}"><span><b>{{ progress.goal.title }}</b><span class="wb-mono">{{ progress.summary }}</span></span><span class="wb-track"><i style="width:{{ progress.percent }}%"></i></span></a>
+        {% endfor %}
+      </section>
+    {% endif %}
+
+    {% if sources %}
+      <a class="wb-card wb-status" href="{% url 'site_admin:collector_list' %}"><span class="wb-dot{% if broken %} wb-bad{% endif %}"></span><span class="wb-grow"><b>{% if broken %}{{ broken|length }} of {{ sources }} sources need a look{% else %}Everything is connected{% endif %}</b><span class="wb-mono">{{ sources }} source{{ sources|pluralize }}{% if last_check %} · last check {{ last_check|ago }}{% endif %}</span></span><span class="wb-link">→</span></a>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

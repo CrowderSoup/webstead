@@ -1,0 +1,1 @@
+{% if project.logo_url %}<img class="wb-ico wb-logo" src="{{ project.logo_url }}" alt="">{% else %}<span class="wb-ico wb-letter" style="background:{{ project.color|default:'#57534e' }}" aria-hidden="true">{{ project.name|slice:":1"|upper }}</span>{% endif %}

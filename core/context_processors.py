@@ -6,15 +6,11 @@ from django.core.cache import cache
 from django.core.exceptions import DisallowedHost
 from django.urls import NoReverseMatch, reverse
 from django.utils.safestring import mark_safe
-from django.db.models import Q
 
 from .models import HCard, SiteConfiguration
 from .og import default_image_url
 from .theme_runtime import get_active_theme
 from .theme_pages import get_posts_index_url, home_feed_mode, page_urls
-from blog.models import Comment
-from collectors.models import SocialResponse
-from micropub.models import Webmention
 from projects.stats import latest_commit
 
 def site_configuration(request):
@@ -114,19 +110,6 @@ def interactions_counts(request):
     if cached_result is not None:
         return cached_result
 
-    host = request.get_host()
-    if not host:
-        return {
-            "interactions_pending_count": 0,
-            "admin_profile_photo_url": "",
-            "admin_profile_display_name": user.get_username(),
-            "admin_profile_initials": (user.get_username() or "U")[:1].upper(),
-        }
-    prefixes = [f"http://{host}", f"https://{host}"]
-    target_query = Q()
-    for prefix in prefixes:
-        target_query |= Q(target__startswith=prefix)
-
     hcard = HCard.objects.filter(user=user).order_by("pk").first()
     display_name = ""
     if hcard and hcard.name:
@@ -143,15 +126,10 @@ def interactions_counts(request):
     else:
         initials = initials_source[:1].upper()
 
-    pending_comments = Comment.objects.filter(status=Comment.PENDING).count()
-    pending_webmentions = (
-        Webmention.objects.awaiting_moderation()
-        .filter(target_query)
-        .count()
-    )
-    pending_social = SocialResponse.objects.awaiting_moderation().count()
+    from site_admin.inbox import waiting_count  # the admin builds on core, not the other way around
+
     result = {
-        "interactions_pending_count": pending_comments + pending_webmentions + pending_social,
+        "interactions_pending_count": waiting_count(),
         "admin_profile_photo_url": hcard.primary_photo_url if hcard else "",
         "admin_profile_display_name": display_name,
         "admin_profile_initials": initials,

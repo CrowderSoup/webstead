@@ -2,7 +2,7 @@
   {% for place in nav.places %}
     {% if place.key == "today" or place.key == "inbox" or place.key == "content" %}
       {% if place.key == "content" %}<a class="wb-plus" href="{% url 'site_admin:post_create' %}" aria-label="Write">{% include "site_admin/icons/write.svg" %}</a>{% endif %}
-      <a href="{{ place.url }}"{% if place == nav.current %} aria-current="page"{% endif %}>{% include place.icon %}{{ place.label }}{% if place.key == "inbox" and interactions_pending_count %}<b aria-label="{{ interactions_pending_count }} to review">{{ interactions_pending_count }}</b>{% endif %}</a>
+      <a href="{{ place.url }}"{% if place == nav.current %} aria-current="page"{% endif %}>{% include place.icon %}{{ place.label }}{% if place.key == "inbox" %}<b data-waiting data-waiting-badge title="To review"{% if not interactions_pending_count %} hidden{% endif %}>{{ interactions_pending_count }}</b>{% endif %}</a>
     {% endif %}
   {% endfor %}
   <button type="button" data-palette-open>{% include "site_admin/icons/more.svg" %}More</button>

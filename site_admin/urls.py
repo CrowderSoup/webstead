@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import collector_views, goal_views, navigation_views, project_views, social_views, theme_views, views
+from . import collector_views, goal_views, inbox_views, navigation_views, project_views, theme_views, today_views, views
 
 app_name = "site_admin"
 
@@ -8,14 +8,12 @@ urlpatterns = [
     path("login/", views.SiteAdminLoginView.as_view(), name="login"),
     path("logout/", views.SiteAdminLogoutView.as_view(), name="logout"),
     path("bar/", views.admin_bar, name="admin_bar"),
-    path("", views.dashboard, name="dashboard"),
+    path("", today_views.today, name="dashboard"),
     path("find/", navigation_views.find, name="find"),
-    path("interactions/", views.interactions, name="interactions"),
-    path(
-        "interactions/moderate/",
-        views.interaction_bulk_action,
-        name="interaction_bulk_action",
-    ),
+    path("quick-post/", today_views.quick_post, name="quick_post"),
+    path("projects/<slug:slug>/skip-write-up/", today_views.skip_write_up, name="skip_write_up"),
+    path("inbox/", inbox_views.inbox, name="inbox"),
+    path("inbox/<str:kind>/<int:pk>/", inbox_views.moderate, name="inbox_moderate"),
     path("analytics/", views.analytics_dashboard, name="analytics_dashboard"),
     path("analytics/user-agents/", views.analytics_user_agents, name="analytics_user_agents"),
     path(
@@ -141,6 +139,7 @@ urlpatterns = [
     path("posts/", views.post_list, name="post_list"),
     path("posts/bulk/", views.post_bulk_action, name="post_bulk_action"),
     path("posts/new/", views.post_edit, name="post_create"),
+    path("posts/<slug:slug>/trash/", today_views.post_trash, name="post_trash"),
     path("posts/<slug:slug>/delete/", views.post_delete, name="post_delete"),
     path(
         "posts/<slug:slug>/delete-permanent/",
@@ -148,17 +147,6 @@ urlpatterns = [
         name="post_permanent_delete",
     ),
     path("posts/<slug:slug>/", views.post_edit, name="post_edit"),
-    path("comments/", views.comment_list, name="comment_list"),
-    path("comments/<int:comment_id>/", views.comment_detail, name="comment_detail"),
-    path("comments/<int:comment_id>/approve/", views.comment_approve, name="comment_approve"),
-    path("comments/<int:comment_id>/spam/", views.comment_mark_spam, name="comment_mark_spam"),
-    path("comments/<int:comment_id>/delete/", views.comment_delete, name="comment_delete"),
-    path("social/<int:response_id>/", social_views.social_response_detail, name="social_response_detail"),
-    path(
-        "social/<int:response_id>/moderate/",
-        social_views.social_response_moderate,
-        name="social_response_moderate",
-    ),
     path("webmentions/", views.webmention_list, name="webmention_list"),
     path("micropub/errors/", views.micropub_error_list, name="micropub_error_list"),
     path(

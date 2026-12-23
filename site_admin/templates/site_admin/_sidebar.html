@@ -10,7 +10,7 @@
       {% ifchanged place.below_line %}{% if place.below_line %}<div class="wb-line"></div>{% endif %}{% endifchanged %}
       <a class="wb-nav" href="{{ place.url }}"{% if place == nav.current %} aria-current="page"{% endif %}>
         {% include place.icon %}{{ place.label }}
-        {% if place.key == "inbox" and interactions_pending_count %}<span class="wb-count" aria-label="{{ interactions_pending_count }} to review">{{ interactions_pending_count }}</span>{% endif %}
+        {% if place.key == "inbox" %}<span class="wb-count" data-waiting data-waiting-badge title="To review"{% if not interactions_pending_count %} hidden{% endif %}>{{ interactions_pending_count }}</span>{% endif %}
       </a>
     {% endfor %}
     {% if nav.hidden %}<a class="wb-nav wb-nav-more" href="{% url 'site_admin:section_list' %}">{% include "site_admin/icons/write.svg" %}Add a section</a>{% endif %}

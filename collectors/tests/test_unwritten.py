@@ -44,7 +44,7 @@ class UnwrittenTests(ThemeStorageMixin, TestCase):
         self.commits(Project.objects.create(name="Secret"), 20)
         self.assertEqual(self.weeks(), [])
         self.commits(self.shed, 1)
-        with self.assertNumQueries(3):
+        with self.assertNumQueries(4):
             self.assertEqual(self.weeks(), [("Shed", MONDAY, BUSY_COMMITS)])
 
     def test_the_newest_week_and_the_busiest_project_first(self):
@@ -78,7 +78,7 @@ class UnwrittenTests(ThemeStorageMixin, TestCase):
         self.assertNotContains(self.client.get(url), "Unwritten")
         self.client.force_login(users.create_user(username="owner", is_staff=True))
         self.assertContains(self.client.get(url), "Unwritten")
-        self.assertContains(self.client.get("/admin/"), "Draft a write-up")
+        self.assertContains(self.client.get("/admin/"), "Draft it")
 
     def test_the_draft_is_filled_in_and_not_saved(self):
         self.commits(self.shed, 8)
