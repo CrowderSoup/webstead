@@ -29,37 +29,6 @@ from projects.models import Project
 from core.widgets import EasyMDETextarea
 
 
-class PostFilterForm(forms.Form):
-    q = forms.CharField(required=False, label="Search")
-    kind = forms.ChoiceField(
-        required=False,
-        choices=[("", "All kinds"), *Post.KIND_CHOICES],
-        label="Kind",
-    )
-    status = forms.ChoiceField(
-        required=False,
-        choices=[
-            ("", "Any status"),
-            ("draft", "Draft"),
-            ("scheduled", "Scheduled"),
-            ("published", "Published"),
-            ("deleted", "Deleted"),
-        ],
-        label="Status",
-    )
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.fields["q"].widget.attrs.setdefault(
-            "placeholder", "Search titles, content, or slugs"
-        )
-        for field in self.fields.values():
-            field.widget.attrs.setdefault(
-                "class",
-                "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)",
-            )
-
-
 DATETIME_LOCAL = "%Y-%m-%dT%H:%M"
 
 
@@ -334,24 +303,6 @@ def _activity_type_from_mf2(mf2_data):
     return ""
 
 
-class PageFilterForm(forms.Form):
-    q = forms.CharField(
-        required=False,
-        label="Search",
-        widget=forms.SearchInput(
-            attrs={"placeholder": "Search titles, content, or slugs"}
-        ),
-    )
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        for field in self.fields.values():
-            field.widget.attrs.setdefault(
-                "class",
-                "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)",
-            )
-
-
 class WebmentionFilterForm(forms.Form):
     q = forms.CharField(required=False, label="Search")
     status = forms.ChoiceField(
@@ -525,25 +476,11 @@ class PageForm(forms.ModelForm):
 class FileForm(forms.ModelForm):
     class Meta:
         model = File
-        fields = ["kind", "file", "alt_text", "caption", "owner"]
+        fields = ["alt_text", "caption"]
         widgets = {
-            "caption": forms.Textarea(attrs={"rows": 3}),
+            "alt_text": forms.Textarea(attrs={"rows": 2, "maxlength": 255}),
+            "caption": forms.Textarea(attrs={"rows": 2}),
         }
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.fields["file"].widget.attrs.setdefault("data-file-input", "")
-        for field in self.fields.values():
-            if isinstance(field.widget, forms.CheckboxInput):
-                field.widget.attrs.setdefault(
-                    "class",
-                    "h-4 w-4 rounded border-(--admin-border) text-(--admin-accent) focus:ring-(--admin-accent)",
-                )
-            else:
-                field.widget.attrs.setdefault(
-                    "class",
-                    "mt-1 w-full rounded-2xl border border-(--admin-border) bg-white px-3 py-2 text-sm shadow-xs focus:border-(--admin-accent) focus:ring-(--admin-accent)",
-                )
 
 
 class SiteConfigurationForm(forms.ModelForm):

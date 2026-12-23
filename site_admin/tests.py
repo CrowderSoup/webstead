@@ -266,7 +266,6 @@ class SiteAdminPageTests(TestCase):
 
         self.assertContains(response, page.title)
         self.assertContains(response, "View")
-        self.assertNotContains(response, "Delete")
 
     def test_page_edit_back_link_preserves_list_search(self):
         self.client.force_login(self.staff)
@@ -1257,102 +1256,6 @@ class SiteAdminFileDeleteTests(TestCase):
 
                 self.assertRedirects(response, reverse("site_admin:file_list"))
                 self.assertFalse(File.objects.filter(id=asset.id).exists())
-
-    def test_file_library_filters_searches_and_shows_usage(self):
-        self.client.force_login(self.staff)
-        with tempfile.TemporaryDirectory() as media_root:
-            with override_settings(MEDIA_ROOT=media_root):
-                image = File.objects.create(
-                    kind=File.IMAGE,
-                    file=SimpleUploadedFile("portrait.jpg", b"image"),
-                    alt_text="Azure portrait",
-                    owner=self.staff,
-                )
-                File.objects.create(
-                    kind=File.DOC,
-                    file=SimpleUploadedFile("notes.pdf", b"document"),
-                    owner=self.staff,
-                )
-                post = Post.objects.create(
-                    title="Uses image",
-                    slug="uses-image",
-                    content="Body",
-                    published_on=timezone.now(),
-                )
-                Attachment.objects.create(content_object=post, asset=image, role="photo")
-
-                response = self.client.get(
-                    reverse("site_admin:file_list"),
-                    {"kind": "image", "q": "Azure"},
-                )
-
-                self.assertContains(response, "Azure portrait")
-                self.assertNotContains(response, "notes.pdf")
-                self.assertContains(response, "Used 1 time")
-                self.assertContains(response, "Copy URL")
-                self.assertNotContains(response, ">Delete<")
-
-    def test_file_edit_preserves_library_context_and_locks_binary(self):
-        self.client.force_login(self.staff)
-        with tempfile.TemporaryDirectory() as media_root:
-            with override_settings(MEDIA_ROOT=media_root):
-                asset = File.objects.create(
-                    kind=File.IMAGE,
-                    file=SimpleUploadedFile("asset.jpg", b"image"),
-                    owner=self.staff,
-                )
-
-                response = self.client.get(
-                    reverse("site_admin:file_edit", kwargs={"file_id": asset.id}),
-                    {"next": "/admin/files/?kind=image&q=asset"},
-                )
-
-                self.assertContains(
-                    response,
-                    'href="/admin/files/?kind=image&amp;q=asset"',
-                    html=False,
-                )
-                self.assertTrue(response.context["form"].fields["file"].disabled)
-                self.assertTrue(response.context["form"].fields["kind"].disabled)
-
-    def test_file_delete_blocks_in_use_asset(self):
-        self.client.force_login(self.staff)
-        with tempfile.TemporaryDirectory() as media_root:
-            with override_settings(MEDIA_ROOT=media_root):
-                upload = SimpleUploadedFile(
-                    "asset.jpg",
-                    b"fake-image-data",
-                    content_type="image/jpeg",
-                )
-                asset = File.objects.create(
-                    kind=File.IMAGE,
-                    file=upload,
-                    owner=self.staff,
-                )
-                post = Post.objects.create(
-                    title="Post A",
-                    slug="post-a",
-                    kind=Post.ARTICLE,
-                    content="Hello A",
-                    published_on=timezone.now(),
-                )
-                Attachment.objects.create(
-                    content_object=post,
-                    asset=asset,
-                    role="photo",
-                )
-
-                response = self.client.post(
-                    reverse("site_admin:file_delete", kwargs={"file_id": asset.id})
-                )
-
-                self.assertContains(
-                    response,
-                    "File is still attached to content.",
-                    status_code=409,
-                )
-                self.assertContains(response, post.title, status_code=409)
-                self.assertTrue(File.objects.filter(id=asset.id).exists())
 
     def test_delete_post_photo_blocks_in_use_asset(self):
         self.client.force_login(self.staff)

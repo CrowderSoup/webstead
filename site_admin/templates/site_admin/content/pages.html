@@ -1,0 +1,16 @@
+{% extends "site_admin/base.html" %}
+{% block title %}Pages{% endblock %}
+{% block content %}
+<header class="wb-head wb-head-row"><div><h1>Pages</h1><p>The ones that aren't posts, like About.</p></div><div class="wb-bar"><form method="get" class="wb-search" role="search"><input type="search" name="q" value="{{ query }}" placeholder="Search" aria-label="Search pages"></form><a class="wb-btn" href="{% url 'site_admin:page_create' %}">New page</a></div></header>
+{% if rows %}
+<section class="wb-card wb-scroll"><table class="wb-table">
+  <thead><tr><th>Page</th><th>Where it's linked</th><th class="wb-wide-only">Edited</th><th><span class="sr-only">Actions</span></th></tr></thead>
+  <tbody>{% for row in rows %}<tr>
+    <td class="wb-main-cell"><a href="{% url 'site_admin:page_edit' slug=row.page.slug %}?next={{ request.get_full_path|urlencode }}">{{ row.page.title }}</a><span class="wb-mono">{{ row.url }}</span></td>
+    <td class="wb-muted">{{ row.linked|default:"Not in a menu" }}</td>
+    <td class="wb-mono wb-wide-only">{{ row.page.updated_at|default:row.page.published_on|date:"M j, Y" }}</td>
+    <td><div class="wb-acts"><a class="wb-link" href="{{ row.url }}">View</a></div></td>
+  </tr>{% endfor %}</tbody>
+</table></section>
+{% else %}<section class="wb-card wb-nothing"><h2>{% if query %}Nothing matches “{{ query }}”.{% else %}No pages yet.{% endif %}</h2></section>{% endif %}
+{% endblock %}

@@ -1,0 +1,30 @@
+{% extends "site_admin/base.html" %}
+{% block title %}Posts{% endblock %}
+{% block content %}
+<header class="wb-head wb-head-row"><div><h1>Posts</h1><p>Everything on the site, wherever it came from.</p></div><form method="get" class="wb-search" role="search">{% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}{% if kind %}<input type="hidden" name="kind" value="{{ kind }}">{% endif %}<input type="search" name="q" value="{{ query }}" placeholder="Search" aria-label="Search posts"></form></header>
+<nav class="wb-chips wb-filter wb-swipe" aria-label="Which posts">
+  <a class="wb-chip" href="?"{% if not status and not kind %} aria-current="page"{% endif %}>everything</a>
+  {% for key, label in picks.items %}<a class="wb-chip" href="?status={{ key }}"{% if status == key %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+  {% for key, label in kinds %}<a class="wb-chip" href="?kind={{ key }}"{% if kind == key %} aria-current="page"{% endif %}>{{ label|lower }}</a>{% endfor %}
+</nav>
+{% if rows %}
+<form method="post" action="{% url 'site_admin:post_bulk_action' %}" id="bulk" data-bulk>{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+  <div class="wb-savebar" data-bulk-bar><span data-bulk-count>With the ones you pick:</span><span class="wb-space"></span><button class="wb-btn wb-sm" name="action" value="draft">Make drafts</button><button class="wb-btn wb-sm" name="action" value="remove">Move to the trash</button></div>
+</form>
+<section class="wb-card wb-scroll"><table class="wb-table">
+  <thead><tr><th><input type="checkbox" data-bulk-all aria-label="Select all"></th><th>Post</th>{% if has_projects %}<th class="wb-wide-only">Project</th>{% endif %}<th class="wb-wide-only">From</th><th>Date</th><th class="wb-wide-only">Views</th><th class="wb-wide-only"><span class="sr-only">Actions</span></th></tr></thead>
+  <tbody>{% for row in rows %}{% with post=row.post state=row.post|admin_post_status %}{% url 'site_admin:post_edit' slug=post.slug as edit_url %}<tr data-row>
+    <td><input type="checkbox" name="post_ids" value="{{ post.pk }}" form="bulk" aria-label="Select {{ post|admin_post_title }}"></td>
+    <td class="wb-main-cell"><div>{% include "site_admin/_kind_icon.html" with kind=post.kind %}<a href="{{ edit_url }}?next={{ request.get_full_path|urlencode }}">{{ post|admin_post_title }}</a></div></td>
+    {% if has_projects %}<td class="wb-wide-only">{% if post.project %}{{ post.project.name }}{% if not post.project.is_public %} <span class="wb-pill">private</span>{% endif %}{% endif %}</td>{% endif %}
+    <td class="wb-wide-only"><span class="wb-pill{% if row.from == 'You' %} wb-you{% endif %}">{{ row.from }}</span></td>
+    <td class="wb-mono">{% if state == "draft" %}<span class="wb-pill wb-warn">draft</span>{% elif state == "scheduled" %}<span class="wb-pill wb-info">{{ post.published_on|date:"M j, g:i A" }}</span>{% else %}{{ post.published_on|date:"M j, Y" }}{% endif %}</td>
+    <td class="wb-mono wb-wide-only">{% if state == "published" %}{{ row.views }}{% endif %}</td>
+    <td class="wb-wide-only"><div class="wb-acts">{% if state == "published" %}<a class="wb-link" href="{{ post.get_absolute_url }}">View</a>{% endif %}<form method="post" action="{% url 'site_admin:post_trash' slug=post.slug %}" data-quick>{% csrf_token %}<button class="wb-link" aria-label="Move {{ post|admin_post_title }} to the trash">Remove</button></form></div></td>
+  </tr>{% endwith %}{% endfor %}</tbody>
+</table></section>
+{% include "site_admin/content/_pages.html" %}
+{% else %}
+<section class="wb-card wb-nothing">{% if query %}<h2>Nothing matches “{{ query }}”.</h2>{% elif status == "draft" %}<h2>No drafts.</h2>{% elif status == "scheduled" %}<h2>Nothing is waiting to go out.</h2>{% else %}<h2>Nothing here yet.</h2>{% endif %}<p><a class="wb-btn" href="{% url 'site_admin:post_create' %}">Write something</a></p></section>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,14 @@
+{% extends "site_admin/base.html" %}
+{% block title %}Trash{% endblock %}
+{% block content %}
+<header class="wb-head wb-head-row"><div><h1>Trash</h1><p>Off the site, but not gone. Things stay here until you delete them for good.</p></div>{% if rows or query %}<form method="get" class="wb-search" role="search"><input type="search" name="q" value="{{ query }}" placeholder="Search" aria-label="Search the trash"></form>{% endif %}</header>
+<section class="wb-card" data-list>
+  {% for row in rows %}{% with post=row.post %}<div class="wb-row" data-row>
+    {% include "site_admin/_kind_icon.html" with kind=post.kind %}
+    <div class="wb-grow"><h3><a href="{% url 'site_admin:post_edit' slug=post.slug %}">{{ post|admin_post_title }}</a></h3><p class="wb-mono">{% if post.source != "manual" %}from {{ post.get_source_display }} · {% endif %}{% if row.when %}removed {{ row.when|date:"M j, Y" }}{% else %}removed a while ago{% endif %}{% if post.source != "manual" %} · won't be collected again{% endif %}</p></div>
+    <div class="wb-actions wb-bar"><form method="post" action="{% url 'site_admin:post_trash' slug=post.slug %}" data-quick>{% csrf_token %}<input type="hidden" name="restore" value="1"><input type="hidden" name="next" value="{{ request.path }}"><button class="wb-btn wb-ghost wb-sm">Put back</button></form><form method="post" action="{% url 'site_admin:post_permanent_delete' slug=post.slug %}" onsubmit="return confirm('Delete this for good? It can\'t be brought back.')" data-quick>{% csrf_token %}<button class="wb-link">Delete for good</button></form></div>
+  </div>{% endwith %}{% endfor %}
+  <p class="wb-muted" data-empty{% if rows %} hidden{% endif %}>{% if query %}Nothing matches “{{ query }}”.{% else %}The trash is empty.{% endif %}</p>
+</section>
+{% include "site_admin/content/_pages.html" %}
+{% endblock %}

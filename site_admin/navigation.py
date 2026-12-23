@@ -63,6 +63,7 @@ PLACES = (
             ),
             Tab("Pages", "page_list", ("page_create", "page_edit", "page_delete")),
             Tab("Media", "file_list", ("file_create", "file_edit", "file_delete")),
+            Tab("Trash", "trash_list"),
         ),
     ),
     Place("projects", "Projects", (Tab("Projects", "project_list", ("project_create", "project_edit")),)),
@@ -199,7 +200,7 @@ def destinations(nav):
     found = [
         {"label": "New post", "url": reverse("site_admin:post_create"), "hint": "write"},
         {"label": "New page", "url": reverse("site_admin:page_create"), "hint": "write"},
-        {"label": "Upload a file", "url": reverse("site_admin:file_create"), "hint": "write"},
+        {"label": "Upload a file", "url": reverse("site_admin:file_list"), "hint": "write"},
     ]
     for place in nav["places"]:
         found.append({"label": place.label, "url": place.url, "hint": "go"})

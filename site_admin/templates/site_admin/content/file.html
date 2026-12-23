@@ -1,0 +1,16 @@
+{% extends "site_admin/base.html" %}
+{% block title %}File{% endblock %}
+{% block content %}
+<header class="wb-head wb-head-row"><div><h1>{{ asset.get_kind_display }}</h1><p class="wb-mono">{{ name }} · uploaded {{ asset.created_at|date:"M j, Y" }}</p></div><a class="wb-btn wb-ghost wb-sm" href="{{ back }}">Back to media</a></header>
+<div class="wb-two">
+  <section class="wb-card wb-figure">{% if asset.kind == "image" %}<a href="{{ asset.file.url }}"><img src="{{ asset.file.url }}" alt="{{ asset.alt_text }}"></a>{% elif asset.kind == "video" %}<video src="{{ asset.file.url }}" controls preload="metadata"></video>{% else %}<a class="wb-btn" href="{{ asset.file.url }}">Open it</a>{% endif %}</section>
+  <div class="wb-stack">
+    <form class="wb-card wb-stack" method="post">{% csrf_token %}<input type="hidden" name="next" value="{{ back }}">
+      <label class="wb-field"><span>Describe it for people who can't see it</span>{{ form.alt_text }}{{ form.alt_text.errors }}</label>
+      <label class="wb-field"><span>Caption</span>{{ form.caption }}{{ form.caption.errors }}</label>
+      <div class="wb-bar"><button class="wb-btn">Save</button><button type="button" class="wb-btn wb-ghost" data-copy="{{ asset.file.url }}">Copy address</button></div>
+    </form>
+    <section class="wb-card"><h2>Used in</h2>{% for use in uses %}<p class="wb-changed">{{ use.label }}: {% if use.url %}<a class="wb-link" href="{{ use.url }}">{{ use.title }}</a>{% else %}{{ use.title }}{% endif %}</p>{% empty %}<p class="wb-muted">Nothing on the site shows it.</p><form method="post" action="{% url 'site_admin:file_delete' file_id=asset.pk %}" onsubmit="return confirm('Delete this file for good? It can\'t be brought back.')">{% csrf_token %}<input type="hidden" name="next" value="{{ back }}"><button class="wb-link">Delete it for good</button></form>{% endfor %}</section>
+  </div>
+</div>
+{% endblock %}
