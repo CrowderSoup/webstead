@@ -81,7 +81,8 @@ class MastodonPostTests(SocialTestCase):
         self.mastodon.add(2)
         self.poll()
         soft, hard = Post.objects.order_by("source_id")
-        services.delete_post(services.Actor(user=self.owner), soft)
+        for post in (soft, hard):
+            services.delete_post(services.Actor(user=self.owner), post)
         self.client.force_login(self.owner)
         self.client.post(reverse("site_admin:post_permanent_delete", kwargs={"slug": hard.slug}))
         self.mastodon.statuses["1"]["content"] = "<p>Edited</p>"
