@@ -1,11 +1,13 @@
-from datetime import date, datetime, timezone as dt_timezone
+from datetime import date, datetime, timedelta, timezone as dt_timezone
 from decimal import Decimal
+from unittest import mock
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from blog.models import Post, Tag
 from core.models import SiteConfiguration
@@ -252,7 +254,7 @@ class GoalAdminTests(TestCase):
         item = goal.items.get()
         self.assertEqual((goal.slug, item.title, item.date), ("read", "Piranesi", date(2025, 2, 1)))
         self.assertContains(self.client.get(edit_url), "Susanna Clarke")
-        self.assertContains(self.client.get(reverse("site_admin:goal_list")), "1 / 12 books")
+        self.assertContains(self.client.get(reverse("site_admin:goal_list")), '1<small class="wb-mono"> /12')
 
         existing = {"id": item.pk, "title": "Piranesi", "DELETE": "on"}
         self.client.post(edit_url, self._data(items=[existing, {**blank, "title": "Dune"}], initial=1, slug="read"))
@@ -303,6 +305,68 @@ class GoalAdminTests(TestCase):
                 response = self.client.post(reverse("site_admin:goal_create"), self._data(**fields))
                 self.assertContains(response, message)
         self.assertFalse(Goal.objects.exists())
+
+
+class GoalActionTests(TestCase):
+    def setUp(self):
+        self.client.force_login(get_user_model().objects.create_user(username="editor", password="pw", is_staff=True))
+        self.today = timezone.localdate()
+
+    def act(self, name, goal, **data):
+        url = reverse(f"site_admin:{name}", args=[goal.pk])
+        return self.client.post(url, data, headers={"Accept": "application/json"})
+
+    def test_log_and_undo(self):
+        goal = _goal("Read", Goal.ITEMS, 12)
+        answer = self.act("goal_log", goal, title="Dune", creator="Frank Herbert").json()
+        self.assertEqual(answer["text"], "Logged. That's 1 of 12.")
+        self.assertEqual(goal.items.get().date, self.today)
+        self.client.post(answer["undo"]["url"], answer["undo"]["fields"])
+        self.assertFalse(goal.items.exists())
+        self.assertEqual(self.act("goal_log", goal, title=" ").status_code, 400)
+
+    def test_a_post_that_might_count_is_offered_until_answered(self):
+        goal = _goal("40 hikes", Goal.LINKED_POSTS, 40, year=self.today.year, unit="hikes")
+        now = timezone.now()
+        hike, other = _post("Solstice hike", now), _post("Hike to nowhere", now)
+        _post("Soup", now)
+        _post("Old hike", now - timedelta(days=400))
+
+        def offered():
+            cards = self.client.get(reverse("site_admin:goal_list")).context["cards"]
+            return {post.title for post in cards[0]["might_count"]}
+
+        self.assertEqual(offered(), {"Solstice hike", "Hike to nowhere"})
+        self.act("goal_count", goal, post=hike.pk, answer="yes")
+        answer = self.act("goal_count", goal, post=other.pk, answer="no").json()
+        self.assertEqual(offered(), set())
+        self.assertEqual(list(goal.posts.all()), [hike])
+        self.client.post(answer["undo"]["url"], answer["undo"]["fields"])
+        self.assertEqual(offered(), {"Hike to nowhere"})
+
+    def test_starting_a_year_copies_goals_and_the_site_waits_for_january(self):
+        url = reverse("site_admin:goal_start_year")
+        old = _goal("Read in 2026", Goal.ITEMS, 12, year=2026)
+        old.items.create(title="Dune")
+        _goal("Dropped", Goal.ITEMS, 1, year=2026, is_active=False)
+
+        def on(*day):
+            return mock.patch("django.utils.timezone.now", return_value=_utc(*day))
+
+        def showing():
+            return [goal.title for goal in Goal.objects.current()]
+
+        with on(2026, 6, 1):
+            self.client.post(url)
+            self.assertEqual(Goal.objects.count(), 2)
+        with on(2026, 12, 22):
+            for _ in range(2):  # the second does nothing
+                self.client.post(url)
+            new = Goal.objects.get(year=2027)
+            self.assertEqual((new.title, new.target, new.items.count()), ("Read in 2027", 12, 0))
+            self.assertEqual(showing(), ["Read in 2026"])
+        with on(2027, 1, 2):
+            self.assertEqual(showing(), ["Read in 2027"])
 
 
 class GoalMcpTests(McpTestCase):

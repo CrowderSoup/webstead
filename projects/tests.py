@@ -10,8 +10,10 @@ from django.urls import reverse
 from django.utils import timezone
 
 from blog.models import Post
+from collectors.forge.api import NotFound
 
 from . import stats
+
 from .models import ForgeCommit, Project
 
 UTC = dt_timezone.utc
@@ -208,7 +210,7 @@ class ProjectAdminTests(TestCase):
             if project
             else reverse("site_admin:project_create")
         )
-        data = {"name": "vTodo", "status": "active", "sort_order": 0, "default_branch": "main", **data}
+        data = {"name": "vTodo", "status": "active", **data}
         return self.client.post(url, data, follow=True)
 
     def test_every_view_requires_staff(self):
@@ -235,13 +237,18 @@ class ProjectAdminTests(TestCase):
         self.assertEqual(list(project.related_projects.all()), [related])
         self.assertContains(response, 'value="Django, Postgres"')
 
-        self.save(project, name="vTodo 2", slug="vtodo", forge="github")
+        self.save(project, name="vTodo 2", slug="vtodo", repo="not a repo")
         project.refresh_from_db()
-        self.assertEqual(project.name, "vTodo")  # a forge without a repository is an error
+        self.assertEqual(project.name, "vTodo")
 
-        self.save(project, name="vTodo 2", slug="vtodo", forge="github", repo_name="me/vtodo")
+        Project.objects.filter(pk=project.pk).update(repo_id="9")
+        self.save(project, name="vTodo 2", slug="vtodo", repo="github.com/me/vtodo.git")
         project.refresh_from_db()
-        self.assertEqual((project.name, project.repo_name), ("vTodo 2", "me/vtodo"))
+        self.assertEqual(
+            (project.name, project.forge, project.repo_name, project.repo_url, project.repo_id),
+            ("vTodo 2", "github", "me/vtodo", "https://github.com/me/vtodo", ""),
+        )
+        self.assertContains(self.save(name="Copy", repo="me/VTODO"), "vTodo 2 already uses that repository.")
 
     def test_upload_replace_and_remove_a_logo(self):
         svg = '<svg xmlns="http://www.w3.org/2000/svg"/>'
@@ -266,18 +273,54 @@ class ProjectAdminTests(TestCase):
         self.assertEqual((project.logo, project.logo_url), (None, ""))
         self.assertFalse(first.is_in_use())
 
-    def test_making_a_project_public_needs_confirming_once(self):
-        project = Project.objects.create(name="vTodo")
-        response = self.save(project, slug="vtodo", is_public="on")
-        self.assertContains(response, "Make this project public?")
+    @mock.patch("site_admin.project_views.collect_history.delay")
+    def test_making_a_project_public_fetches_its_history(self, collect):
+        project = Project.objects.create(name="vTodo", forge="github", repo_name="me/vtodo")
+        self.save(project, slug="vtodo", repo="me/vtodo", is_public="on")  # the form can't
         project.refresh_from_db()
         self.assertFalse(project.is_public)
+        collect.assert_not_called()
 
-        self.save(project, slug="vtodo", is_public="on", confirm_public="on")
-        project.refresh_from_db()
-        self.assertTrue(project.is_public)
+        url = reverse("site_admin:project_visibility", kwargs={"slug": "vtodo"})
+        for public in (True, False):
+            self.client.post(url, {"public": str(int(public))})
+            project.refresh_from_db()
+            self.assertEqual(project.is_public, public)
+        collect.assert_called_once_with(project.pk)
 
-        self.assertContains(self.save(project, slug="vtodo", is_public="on"), "It is public.")
+    def test_order_and_homepage(self):
+        first, second, third = (Project.objects.create(name=name) for name in "ABC")
+        self.client.post(reverse("site_admin:project_order"), {"order": f"{third.pk},{first.pk},{second.pk}"})
+        Project.objects.create(name="New")
+        self.assertEqual([project.name for project in Project.objects.all()], ["New", "C", "A", "B"])
+        rows = self.client.get(reverse("site_admin:project_list")).context["rows"]
+        self.assertEqual([row["project"].name for row in rows], ["New", "C", "A", "B"])
+
+        url = reverse("site_admin:project_feature", kwargs={"slug": "a"})
+        for data in ({"featured": "on"}, {}):
+            self.client.post(url, data)
+            first.refresh_from_db()
+            self.assertEqual(first.featured, bool(data))
+
+    def test_add_from_a_repo(self):
+        about = {
+            "id": "7", "name": "me/soup", "title": "soup", "url": "https://github.com/me/soup", "default_branch": "dev",
+            "private": False, "description": "Makes soup", "homepage": "", "language": "Go", "created_at": timezone.now(),
+        }
+        client = mock.Mock(**{"about.return_value": about, "logo.return_value": ("logo.svg", b"<svg/>")})
+        url = reverse("site_admin:project_from_repo")
+        with mock.patch("site_admin.project_views.client_for", return_value=client):
+            self.client.post(url, {"repo": "https://github.com/me/soup"})
+            self.assertContains(self.client.post(url, {"repo": "me/soup"}), "soup already uses that repository.")
+            client.about.side_effect = NotFound("No such repository.")
+            self.assertContains(self.client.post(url, {"repo": "me/other"}), "No such repository.")
+        project = Project.objects.get()
+        self.addCleanup(project.logo.file.delete, save=False)
+        self.assertEqual(
+            (project.name, project.description, project.stack, project.default_branch, project.is_public),
+            ("soup", "Makes soup", ["Go"], "dev", False),
+        )
+        self.assertContains(self.client.post(url, {"repo": "https://gitlab.com/me/x"}), "Add it by hand instead.")
 
     def test_delete_keeps_the_posts(self):
         project = Project.objects.create(name="Old")

@@ -57,8 +57,9 @@ class GoalForm(forms.ModelForm):
         goal = self.instance
         self.units = stats.activity_units()
         self.fields["activity_types"].widget.attrs["list"] = "sport-type-options"
-        self.fields["target"].help_text = (
-            f"For a Strava goal: {'km' if self.units == 'metric' else 'miles'} for distance, minutes for moving time, "
+        self.fields["target"].help_text = ""
+        self.fields["metric"].help_text = (
+            f"The number is in {'km' if self.units == 'metric' else 'miles'} for distance, minutes for moving time, "
             f"{'meters' if self.units == 'metric' else 'feet'} for elevation."
         )
         self.initial["activity_types"] = ", ".join(goal.activity_types)
@@ -68,6 +69,8 @@ class GoalForm(forms.ModelForm):
             self.initial["posts_text"] = "\n".join(goal.posts.values_list("slug", flat=True))
             if goal.mode == Goal.STRAVA_BEST:
                 self.initial["target"] = target_from_si(goal.target, goal.metric, self.units)[0]
+            else:
+                self.initial["target"] = f"{goal.target.normalize():f}"
         else:
             self.initial.setdefault("year", timezone.localdate().year)
 

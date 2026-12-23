@@ -13,7 +13,7 @@
   <section class="wb-card wb-fields">
     {% include "site_admin/_field.html" with field=form.title label="What do you want to do?" wide=True %}
     {% include "site_admin/_field.html" with field=form.target label="How many" %}
-    {% include "site_admin/_field.html" with field=form.unit label="Of what" %}
+    <div class="wb-field" data-goal-mode="linked_posts post_kinds items"><label class="wb-label" for="{{ form.unit.id_for_label }}">Of what</label>{{ form.unit }}{{ form.unit.errors }}</div>
     <div class="wb-wide wb-fields wb-tight" data-goal-mode="strava_best">{% include "site_admin/_field.html" with field=form.metric label="Measure" %}{% include "site_admin/_field.html" with field=form.activity_types %}<datalist id="sport-type-options">{% for sport_type in sport_types %}<option value="{{ sport_type }}"></option>{% endfor %}</datalist></div>
     <fieldset class="wb-wide" data-goal-mode="post_kinds"><legend class="wb-label">Which kinds count</legend><div class="wb-chips wb-pick">{% for option in form.kinds %}<label class="wb-chip">{{ option.tag }} {{ option.choice_label|lower }}</label>{% endfor %}</div>{{ form.kinds.errors }}</fieldset>
     <div class="wb-wide wb-stack" data-goal-mode="linked_posts">{% include "site_admin/_field.html" with field=form.tag_text %}{% include "site_admin/_field.html" with field=form.posts_text label="Posts you picked" %}</div>
@@ -22,7 +22,7 @@
   <section class="wb-card" data-goal-mode="items">
     <h2>Logged so far</h2>{{ formset.management_form }}{{ formset.non_form_errors }}
     {% for item_form in formset %}<div class="wb-item">{{ item_form.id }}
-      {% include "site_admin/_field.html" with field=item_form.title %}{% include "site_admin/_field.html" with field=item_form.creator label="Who made it" %}{% include "site_admin/_field.html" with field=item_form.date %}{% include "site_admin/_field.html" with field=item_form.url %}
+      {% include "site_admin/_field.html" with field=item_form.title %}<div class="wb-field"><label class="wb-label" for="{{ item_form.creator.id_for_label }}">Who made it</label>{{ item_form.creator }}{{ item_form.creator.errors }}</div>{% include "site_admin/_field.html" with field=item_form.date %}{% include "site_admin/_field.html" with field=item_form.url %}
       {% if item_form.instance.pk %}<label class="wb-check">{{ item_form.DELETE }} Remove</label>{% endif %}
     </div>{% endfor %}
   </section>
@@ -37,7 +37,7 @@
 <script>
 (() => {
   const form = document.querySelector("[data-goal-form]");
-  const show = () => form.querySelectorAll("[data-goal-mode]").forEach((part) => { part.hidden = part.dataset.goalMode !== form.elements.mode.value; });
+  const show = () => form.querySelectorAll("[data-goal-mode]").forEach((part) => { part.hidden = !part.dataset.goalMode.split(" ").includes(form.elements.mode.value); });
   form.addEventListener("change", show);
   show();
 })();

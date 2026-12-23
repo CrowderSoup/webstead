@@ -6,6 +6,7 @@ import requests
 from django.test import SimpleTestCase, override_settings
 
 from collectors.forge import api
+from collectors.forge.repos import parse_repo
 from core.outbound import safe_get
 
 
@@ -49,6 +50,28 @@ class ClientTests(SimpleTestCase):
         since = api.parse_date("2026-01-01T00:00:00Z")
         pages = list(client.commit_pages("me/app", "main", since=since))
         self.assertEqual([len(commits) for _number, commits in pages], [1, 0])
+
+    def test_logo_prefers_the_real_one(self, get, _host):
+        paths = ["docs/favicon.png", "assets/logo.png", "a/b/logo.svg", "static/logo.svg", "logo.svg.txt"]
+        tree = {"tree": [{"type": "blob", "path": path, "sha": path, "size": 5} for path in paths]}
+        get.side_effect = [answer(tree), answer({"content": "PHN2Zy8+"}), answer({"tree": []})]
+        client = api.client_for("github")
+        self.assertEqual(client.logo("me/app", "main"), ("logo.svg", b"<svg/>"))
+        self.assertIn("/git/blobs/static%2Flogo.svg", get.call_args.args[0])
+        self.assertIsNone(client.logo("me/app", "main"))
+
+    def test_repo_addresses(self, _get, _host):
+        for text, expected in {
+            "me/app": ("github", "me/app", "https://github.com/me/app"),
+            "https://github.com/me/app/tree/dev": ("github", "me/app", "https://github.com/me/app"),
+            "git@git.example.org:me/app.git": ("forgejo", "me/app", "https://git.example.org/me/app"),
+            "https://gitlab.com/me/app": ("", "", "https://gitlab.com/me/app"),
+        }.items():
+            with self.subTest(text=text):
+                self.assertEqual(parse_repo(text), expected)
+        for text in ("app", "javascript:alert(1)", "github.com/me", "ftp://github.com/me/app"):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                parse_repo(text)
 
     def test_errors_say_what_happened_without_secrets(self, get, _host):
         limited = {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1798000000"}

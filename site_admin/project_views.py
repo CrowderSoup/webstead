@@ -29,7 +29,9 @@ def project_list(request):
         return guard
 
     projects = list(
-        Project.objects.select_related("logo").annotate(written=Count("posts", filter=WRITTEN, distinct=True))
+        Project.objects.select_related("logo")
+        .annotate(written=Count("posts", filter=WRITTEN, distinct=True))
+        .order_by("sort_order", "name")  # grouping drops the model's own order
     )
     commits = dict(ForgeCommit.objects.order_by().values_list("project_id").annotate(Count("pk")))
     unwritten = {item.project.pk: item for item in unwritten_weeks(projects)}
