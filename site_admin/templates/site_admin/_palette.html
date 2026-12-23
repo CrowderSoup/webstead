@@ -1,0 +1,10 @@
+<dialog class="wb-palette" id="admin-palette" aria-label="Find or do" data-find-url="{% url 'site_admin:find' %}">
+  <input type="search" placeholder="Find a post, page, setting or action" aria-label="Find or do" role="combobox" aria-expanded="true" aria-controls="admin-palette-results" autocomplete="off">
+  <ul id="admin-palette-results" role="listbox" aria-label="Results"></ul>
+  <div class="wb-palette-foot">
+    <button type="button" class="wb-quiet" data-admin-theme-toggle>Dark mode</button>
+    <form method="post" action="{% url 'site_admin:logout' %}">{% csrf_token %}<button type="submit" class="wb-quiet">Log out</button></form>
+    <button type="button" class="wb-quiet" data-palette-close>Close</button>
+  </div>
+</dialog>
+{{ nav.destinations|json_script:"admin-destinations" }}

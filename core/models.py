@@ -264,6 +264,12 @@ class SiteConfiguration(SingletonModel):
     footer_menu = models.ForeignKey(Menu, null=True, on_delete=models.SET_NULL, related_name="footer_siteconfigurations")
     comments_enabled = models.BooleanField("Comments enabled", default=False)
     developer_tools_enabled = models.BooleanField("Developer tools enabled", default=False)
+    admin_sections = models.JSONField(
+        "Admin sections",
+        default=dict,
+        blank=True,
+        help_text="Optional admin sections turned on or off by hand. Others show once they are used.",
+    )
     feed_placement = models.JSONField(
         "Feed placement",
         default=dict,

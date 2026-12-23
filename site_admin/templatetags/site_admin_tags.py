@@ -4,6 +4,8 @@ from django import template
 from django.utils import timezone
 from django.utils.text import Truncator
 
+from site_admin.navigation import destinations, navigation
+
 register = template.Library()
 
 
@@ -42,103 +44,10 @@ def admin_post_status(post):
         return "scheduled"
     return "published"
 
-_NAV_SECTIONS = {
-    "dashboard": {
-        "dashboard",
-    },
-    "posts": {
-        "post_list", "post_create", "post_edit", "post_delete",
-        "post_permanent_delete", "post_upload_photo", "post_delete_photo",
-        "nearby_checkin_places", "post_bulk_action",
-    },
-    "pages": {
-        "page_list", "page_create", "page_edit", "page_delete",
-    },
-    "projects": {
-        "project_list", "project_create", "project_edit",
-    },
-    "files": {
-        "file_list", "file_create", "file_edit", "file_delete",
-    },
-    "goals": {
-        "goal_list", "goal_create", "goal_edit", "goal_delete",
-    },
-    "interactions": {
-        "interactions", "interaction_bulk_action",
-        "comment_list", "comment_detail", "comment_approve",
-        "comment_mark_spam", "comment_delete",
-        "webmention_list", "webmention_create", "webmention_detail",
-        "webmention_resend", "webmention_approve", "webmention_reject",
-        "webmention_delete",
-        "social_response_detail", "social_response_moderate",
-    },
-    "analytics": {
-        "analytics_dashboard", "analytics_user_agents", "analytics_bot_detection",
-        "analytics_ignored_user_agents", "analytics_mark_false_positive_user_agent",
-        "analytics_unmark_false_positive_user_agent", "analytics_ignored_user_agents_export",
-        "analytics_errors_by_user_agent", "analytics_ignore_user_agent",
-        "analytics_ignore_user_agents_bulk", "analytics_unignore_user_agent",
-        "analytics_delete_error",
-        "redirect_list", "redirect_create", "redirect_edit", "redirect_delete",
-    },
-    "settings": {
-        "site_settings",
-        "theme_settings", "theme_download",
-        "menu_list", "menu_create", "menu_edit", "menu_item_delete", "menu_delete",
-    },
-    "advanced": {
-        "indieauth_settings", "indieauth_client_create", "indieauth_client_detail", "indieauth_client_edit",
-        "mastodon_settings", "mastodon_disconnect",
-        "error_log_list", "error_log_detail",
-        "task_log_list", "task_log_detail",
-        "mcp_activity_list", "mcp_activity_detail",
-        "micropub_error_list", "micropub_error_detail",
-        "indieauth_error_list", "indieauth_error_detail",
-        "collector_list",
-    },
-    "collectors": {
-        "collector_list",
-    },
-    "integrations": {
-        "mastodon_settings", "mastodon_disconnect",
-    },
-    "diagnostics": {
-        "error_log_list", "error_log_detail", "task_log_list", "task_log_detail",
-        "micropub_error_list", "micropub_error_detail", "indieauth_error_list",
-        "indieauth_error_detail",
-    },
-    "agent": {
-        "mcp_activity_list", "mcp_activity_detail",
-    },
-    "indieauth": {
-        "indieauth_settings", "indieauth_client_create", "indieauth_client_detail",
-        "indieauth_client_edit",
-    },
-    "profile": {
-        "profile_edit", "profile_url_delete", "profile_email_delete",
-        "profile_upload_photo", "profile_delete_photo",
-    },
-}
-
 
 @register.simple_tag(takes_context=True)
-def nav_active(context, section):
-    """
-    Output 'site-admin-side-link--active' if the current URL name belongs
-    to the given navigation section, otherwise output an empty string.
-
-    Usage: class="site-admin-side-link {% nav_active 'settings' %}"
-    """
-    current = context.get("current", "")
-    if current and current in _NAV_SECTIONS.get(section, set()):
-        return "site-admin-side-link--active"
-    return ""
-
-
-@register.simple_tag(takes_context=True)
-def nav_open(context, section):
-    """Open a collapsible navigation section when one of its routes is active."""
-    current = context.get("current", "")
-    if current and current in _NAV_SECTIONS.get(section, set()):
-        return "open"
-    return ""
+def admin_navigation(context):
+    """The places in the admin, the current one, and what the command palette offers."""
+    match = getattr(context.get("request"), "resolver_match", None)
+    nav = navigation(match.url_name if match else "")
+    return {**nav, "destinations": destinations(nav)}

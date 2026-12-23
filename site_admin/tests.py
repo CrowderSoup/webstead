@@ -88,18 +88,6 @@ class SiteAdminAccessTests(TestCase):
         self.assertNotContains(response, "Dark mode")
         self.assertNotContains(response, "Light mode")
 
-    def test_admin_bar_theme_toggle_only_once(self):
-        self.client.force_login(self.staff)
-        response = self.client.get(reverse("site_admin:dashboard"))
-
-        self.assertEqual(response.status_code, 200)
-        content = response.content.decode("utf-8")
-        matches = re.findall(
-            r"<button[^>]*class=\"[^\"]*site-admin-bar__menu-action[^\"]*\"[^>]*data-admin-theme-toggle",
-            content,
-        )
-        self.assertEqual(len(matches), 1)
-
     def test_dashboard_includes_global_toast_container(self):
         self.client.force_login(self.staff)
         response = self.client.get(reverse("site_admin:dashboard"))
@@ -107,22 +95,6 @@ class SiteAdminAccessTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'id="site-admin-toast-stack"')
         self.assertContains(response, 'id="site-admin-messages-data"')
-
-    def test_dashboard_mobile_menu_includes_analytics_and_settings_links(self):
-        self.client.force_login(self.staff)
-        response = self.client.get(reverse("site_admin:dashboard"))
-
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(
-            response,
-            f'href="{reverse("site_admin:analytics_dashboard")}" class="site-admin-bar__mobile-link">Analytics</a>',
-            html=False,
-        )
-        self.assertContains(
-            response,
-            f'href="{reverse("site_admin:site_settings")}" class="site-admin-bar__mobile-link">Site settings</a>',
-            html=False,
-        )
 
     def test_dashboard_prioritizes_drafts_scheduled_and_recent_posts(self):
         self.client.force_login(self.staff)
