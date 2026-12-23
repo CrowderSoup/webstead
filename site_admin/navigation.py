@@ -66,7 +66,7 @@ PLACES = (
             Tab("Trash", "trash_list"),
         ),
     ),
-    Place("projects", "Projects", (Tab("Projects", "project_list", ("project_create", "project_edit")),)),
+    Place("projects", "Projects", (Tab("Projects", "project_list", ("project_create", "project_edit", "project_from_repo")),)),
     Place("goals", "Goals", (Tab("Goals", "goal_list", ("goal_create", "goal_edit")),)),
     Place(
         "numbers",
@@ -199,6 +199,11 @@ def destinations(nav):
     """What the command palette offers before anyone types."""
     found = [
         {"label": "New post", "url": reverse("site_admin:post_create"), "hint": "write"},
+        *(
+            [{"label": "Add a project", "url": reverse("site_admin:project_from_repo"), "hint": "write"}]
+            if any(place.key == "projects" for place in nav["places"])
+            else []
+        ),
         {"label": "New page", "url": reverse("site_admin:page_create"), "hint": "write"},
         {"label": "Upload a file", "url": reverse("site_admin:file_list"), "hint": "write"},
     ]

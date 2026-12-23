@@ -1,40 +1,20 @@
 {% extends "site_admin/base.html" %}
-
 {% block title %}Projects{% endblock %}
-
 {% block content %}
-  <div class="flex flex-col gap-6">
-    <section class="flex flex-wrap items-center justify-between gap-4">
-      <div>
-        <p class="text-xs font-semibold uppercase tracking-[0.24em] text-(--admin-muted)">Content</p>
-        <h1 class="mt-2 text-2xl font-semibold">Projects</h1>
-        <p class="mt-1 text-sm text-(--admin-muted)">Things you build. Private projects never appear on the public site.</p>
-      </div>
-      <a href="{% url 'site_admin:project_create' %}" class="rounded-xl bg-(--admin-accent) px-4 py-2 text-sm font-semibold text-white transition hover:bg-(--admin-accent-strong)">+ New project</a>
-    </section>
-
-    <section class="rounded-3xl border border-(--admin-border) bg-(--admin-surface) p-6 shadow-xs">
-      {% if projects %}
-        <div class="divide-y divide-(--admin-border)">
-          {% for project in projects %}
-            <article class="flex flex-wrap items-center justify-between gap-3 py-4 first:pt-0 last:pb-0">
-              <div class="min-w-0">
-                <div class="flex flex-wrap items-center gap-2">
-                  {% if project.logo %}<img src="{{ project.logo_url }}" alt="" class="h-8 w-8 rounded-xl object-contain">{% endif %}
-                  <a href="{% url 'site_admin:project_edit' slug=project.slug %}" class="font-semibold text-(--admin-ink)">{{ project.name }}</a>
-                  {% include "site_admin/projects/_visibility.html" %}
-                </div>
-                <div class="mt-2 text-xs text-(--admin-muted)">{{ project.get_status_display }}{% if project.family %} · {{ project.get_family_display }}{% endif %}{% if project.repo_name %} · {{ project.repo_name }}{% endif %} · {{ project.post_count }} post{{ project.post_count|pluralize }}</div>
-              </div>
-              <div class="flex flex-wrap items-center gap-2">
-                <a href="{% url 'site_admin:project_edit' slug=project.slug %}" class="rounded-full border border-(--admin-border) px-3 py-1 text-xs font-semibold text-(--admin-ink) transition hover:bg-(--admin-bg)">Edit</a>
-              </div>
-            </article>
-          {% endfor %}
-        </div>
-      {% else %}
-        <div class="rounded-2xl border border-dashed border-(--admin-border) px-6 py-10 text-center"><h2 class="font-semibold">No projects yet</h2><p class="mt-1 text-sm text-(--admin-muted)">Add one to link posts and commits to it.</p></div>
-      {% endif %}
-    </section>
-  </div>
+<header class="wb-head wb-head-row"><div><h1>Projects</h1><p>Drag to set the order on your site. Commits and releases arrive by themselves.</p></div><div class="wb-bar"><a class="wb-btn wb-ghost" href="{% url 'site_admin:project_create' %}">Add by hand</a><a class="wb-btn" href="{% url 'site_admin:project_from_repo' %}">Add from a repo</a></div></header>
+{% if rows %}
+{% if families|length > 1 %}<div class="wb-chips wb-filter wb-swipe"><button type="button" class="wb-chip" data-pick="" aria-pressed="true">all {{ rows|length }}</button>{% for key, label in families %}<button type="button" class="wb-chip" data-pick="{{ key }}" aria-pressed="false">{{ label }}</button>{% endfor %}</div>{% endif %}
+<section class="wb-card wb-scroll"><table class="wb-table">
+  <thead><tr><th><span class="sr-only">Order</span></th><th>Project</th><th class="wb-wide-only">Status</th><th>Homepage</th><th class="wb-wide-only">Commits</th><th class="wb-wide-only">Written</th><th class="wb-wide-only">Could use</th></tr></thead>
+  <tbody data-sort="{% url 'site_admin:project_order' %}">{% for row in rows %}{% with project=row.project %}<tr data-sort-id="{{ project.pk }}" data-group="{{ project.family }}">
+    <td><button type="button" class="wb-handle" data-handle aria-label="Move {{ project.name }}. Drag, or use the up and down arrow keys.">⠿</button></td>
+    <td class="wb-main-cell wb-half"><div>{% include "site_admin/_project_icon.html" %}<a href="{% url 'site_admin:project_edit' slug=project.slug %}">{{ project.name }}</a></div></td>
+    <td class="wb-wide-only"><span class="wb-pill{% if project.status == 'active' %} wb-go{% endif %}">{{ project.get_status_display|lower }}</span></td>
+    <td>{% if project.is_public %}<form method="post" action="{% url 'site_admin:project_feature' slug=project.slug %}" data-quick data-keep>{% csrf_token %}<input type="checkbox" class="wb-switch" role="switch" name="featured" data-switch aria-label="Show {{ project.name }} on the homepage"{% if project.featured %} checked{% endif %}><noscript><button class="wb-link">Save</button></noscript></form>{% else %}<span class="wb-pill">private</span>{% endif %}</td>
+    <td class="wb-mono wb-wide-only">{{ row.commits|default:"" }}</td>
+    <td class="wb-mono wb-wide-only">{% if project.written %}{{ project.written }} post{{ project.written|pluralize }}{% endif %}</td>
+    <td class="wb-wide-only wb-muted">{% if row.unwritten %}<a class="wb-link" href="{{ row.unwritten.draft_url }}">{{ row.unwritten.commit_count }} commits, nothing written</a>{% elif project.is_public and not project.description %}A description{% elif project.is_public and not project.logo_id %}A logo{% endif %}</td>
+  </tr>{% endwith %}{% endfor %}</tbody>
+</table></section>
+{% else %}<section class="wb-card wb-nothing"><h2>No projects yet.</h2><p class="wb-muted">Each one gets its own page, with the posts you write about it.</p></section>{% endif %}
 {% endblock %}

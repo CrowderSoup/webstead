@@ -1,93 +1,69 @@
 {% extends "site_admin/base.html" %}
-
-{% block title %}{% if project %}Edit project{% else %}New project{% endif %}{% endblock %}
-
-{% block head %}{{ form.media }}{% endblock %}
-
+{% block title %}{{ project.name|default:"New project" }}{% endblock %}
 {% block content %}
-  <div class="flex flex-col gap-6">
-    <section class="flex flex-wrap items-center justify-between gap-4">
-      <div>
-        <div class="text-xs font-semibold uppercase tracking-[0.24em] text-(--admin-muted)">Projects</div>
-        <div class="mt-2 flex flex-wrap items-center gap-3">
-          <h1 class="text-2xl font-semibold">{% if project %}{{ project.name }}{% else %}New project{% endif %}</h1>
-          {% if project %}{% include "site_admin/projects/_visibility.html" %}{% endif %}
-        </div>
-      </div>
-      <a href="{% url 'site_admin:project_list' %}" class="rounded-full border border-(--admin-border) px-4 py-2 text-sm font-semibold text-(--admin-ink) transition hover:bg-(--admin-bg)">Back to projects</a>
+<p class="wb-below"><a class="wb-link" href="{% url 'site_admin:project_list' %}">← Projects</a></p>
+<header class="wb-head wb-head-row"><div class="wb-title-row">{% if project %}{% include "site_admin/_project_icon.html" with large=True %}{% endif %}<div><h1>{{ project.name|default:"New project" }}</h1>{% if project.repo_name or last_push %}<p class="wb-mono">{{ project.repo_name }}{% if last_push %} · last push {{ last_push|date:"M j, g:i A" }}{% endif %}</p>{% endif %}</div></div>
+  {% if project %}<div class="wb-bar">{% if project.is_public %}<span class="wb-pill wb-go">public</span><a class="wb-btn wb-ghost wb-sm" href="{{ project.get_absolute_url }}">View page ↗</a>{% else %}<span class="wb-pill">private</span>{% endif %}</div>{% endif %}
+</header>
+{% if repo_is_private %}<p class="wb-problems wb-below">Its repo turned private, so nothing new is collected. What the site already shows is still up.</p>{% endif %}
+<div class="wb-two">
+  <form method="post" enctype="multipart/form-data" class="wb-stack" data-dirty data-project-form>{% csrf_token %}
+    {% if form.errors %}<div class="wb-problems" role="alert"><b>Nothing was saved.</b> Fix what's marked below.{{ form.non_field_errors }}</div>{% endif %}
+    <section class="wb-card"><h2>What people see</h2><div class="wb-fields wb-detail-body">
+      {% include "site_admin/_field.html" with field=form.name %}{% include "site_admin/_field.html" with field=form.status %}
+      <div class="wb-field wb-wide"><label class="wb-label" for="{{ form.description.id_for_label }}">What it is</label>{{ form.description }}{{ form.description.errors }}<small class="wb-muted">Cards show the start of it. Its own page shows all of it, Markdown included.</small></div>
+      {% include "site_admin/_field.html" with field=form.family %}{% include "site_admin/_field.html" with field=form.stack_text %}
+    </div></section>
+    <section class="wb-card"><h2>Logo</h2><div class="wb-title-row wb-detail-body">{% if project %}{% include "site_admin/_project_icon.html" with large=True %}{% endif %}<div class="wb-grow">{% include "site_admin/_field.html" with field=form.logo_upload label="Pick a file" %}</div></div>
+      <div class="wb-bar wb-note">{% if project.repo_name %}<button class="wb-btn wb-ghost wb-sm" form="repo-logo">Get it from the repo</button>{% endif %}{% if project.logo %}<label class="wb-check">{{ form.remove_logo }} <span>Remove it</span></label>{% endif %}</div>
+      <div class="wb-fields wb-detail-body">{% include "site_admin/_field.html" with field=form.color %}<p class="wb-muted">Without a logo, it shows its first letter on this color.</p></div>
     </section>
-
-    <form method="post" enctype="multipart/form-data" class="flex flex-col gap-6">
-      {% csrf_token %}
-      {% if form.errors %}
-        <div class="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-          <p class="font-semibold">Nothing was saved. Please fix the errors below.</p>
-          {{ form.non_field_errors }}
-        </div>
-      {% endif %}
-
-      <section class="rounded-3xl border border-(--admin-border) bg-(--admin-surface) p-6 shadow-xs">
-        <h2 class="text-lg font-semibold">Visibility</h2>
-        <label for="{{ form.is_public.id_for_label }}" class="mt-3 flex items-center gap-2 text-sm font-semibold">{{ form.is_public }}<span>Public</span></label>
-        <p class="mt-1 text-xs text-(--admin-muted)">{{ form.is_public.help_text }}</p>
-        {% if form.needs_public_confirmation %}
-          <div class="mt-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700">
-            <p class="font-semibold">Make this project public?</p>
-            <p class="mt-1">Anyone will be able to see its name, description, links, and commit messages, and that its posts belong to it.</p>
-            <label for="{{ form.confirm_public.id_for_label }}" class="mt-3 flex items-center gap-2 font-semibold">{{ form.confirm_public }}<span>{{ form.confirm_public.label }}</span></label>
-          </div>
-        {% else %}{{ form.is_public.errors }}{% endif %}
-      </section>
-
-      <section class="rounded-3xl border border-(--admin-border) bg-(--admin-surface) p-6 shadow-xs">
-        <h2 class="text-lg font-semibold">Logo</h2>
-        <p class="mt-1 text-xs text-(--admin-muted)">Without one, the project shows its first letter on its color.</p>
-        <div class="mt-4 grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
-          <div>
-            <label for="{{ form.logo_upload.id_for_label }}" class="text-xs font-semibold uppercase tracking-wide text-(--admin-muted)">{% if project.logo %}Replace the logo{% else %}{{ form.logo_upload.label }}{% endif %}</label>
-            {{ form.logo_upload }}
-            <p class="mt-1 text-xs text-(--admin-muted)">{{ form.logo_upload.help_text }}</p>
-            {{ form.logo_upload.errors }}
-          </div>
-          {% if project.logo %}<img src="{{ project.logo_url }}" alt="Current logo" class="h-12 w-12 rounded-xl border border-(--admin-border) object-contain p-1">{% endif %}
-        </div>
-        {% if project.logo %}<label for="{{ form.remove_logo.id_for_label }}" class="mt-3 flex items-center gap-2 text-sm font-semibold">{{ form.remove_logo }}<span>{{ form.remove_logo.label }}</span></label>{% endif %}
-      </section>
-
-      {% for title, fields in form.sections %}
-        <section class="rounded-3xl border border-(--admin-border) bg-(--admin-surface) p-6 shadow-xs">
-          <h2 class="text-lg font-semibold">{{ title }}</h2>
-          <div class="mt-4 grid gap-4 sm:grid-cols-2">
-            {% for field in fields %}
-              <div>
-                <label for="{{ field.id_for_label }}" class="text-xs font-semibold uppercase tracking-wide text-(--admin-muted)">{{ field.label }}</label>
-                {{ field }}
-                {% if field.help_text %}<p class="mt-1 text-xs text-(--admin-muted)">{{ field.help_text }}</p>{% endif %}
-                {{ field.errors }}
-              </div>
-            {% endfor %}
-          </div>
-          {% if forloop.first %}
-            <div class="mt-4">
-              <label for="{{ form.description.id_for_label }}" class="text-xs font-semibold uppercase tracking-wide text-(--admin-muted)">Description</label>
-              {{ form.description }}
-              {{ form.description.errors }}
-            </div>
-          {% endif %}
-        </section>
-      {% endfor %}
-
-      <div><button type="submit" class="rounded-xl bg-(--admin-accent) px-5 py-2 text-sm font-semibold text-white transition hover:bg-(--admin-accent-strong)">Save project</button></div>
-    </form>
-
+    <section class="wb-card"><h2>Repo and details</h2><div class="wb-fields wb-detail-body">
+      {% include "site_admin/_field.html" with field=form.repo wide=True %}
+      {% include "site_admin/_field.html" with field=form.default_branch label="Branch" %}{% include "site_admin/_field.html" with field=form.live_url label="Live at" %}
+      {% include "site_admin/_field.html" with field=form.started_on label="Started" %}{% include "site_admin/_field.html" with field=form.runs_on label="Runs on" %}
+      {% include "site_admin/_field.html" with field=form.slug label="Address, after /projects/" %}
+      {% if form.related_projects.field.queryset %}<fieldset class="wb-wide"><legend class="wb-label">Goes with</legend><div class="wb-chips wb-pick">{% for option in form.related_projects %}<label class="wb-chip">{{ option.tag }} {{ option.choice_label }}</label>{% endfor %}</div>{{ form.related_projects.errors }}</fieldset>{% endif %}
+    </div></section>
+    <div class="wb-savebar" data-dirty-bar><span>Unsaved changes</span><span class="wb-space"></span><button class="wb-btn wb-hot wb-sm">Save</button></div>
+  </form>
+  <div class="wb-stack">
+    <section class="wb-card"><div class="wb-top"><h2>Its card</h2><span class="wb-mono">live preview</span></div>
+      <article class="wb-card wb-preview"><div class="wb-title-row">{% if project.logo %}{% include "site_admin/_project_icon.html" %}{% else %}<span class="wb-ico wb-letter" data-preview-letter style="background:{{ project.color|default:'#57534e' }}" aria-hidden="true">{{ project.name|slice:":1"|upper }}</span>{% endif %}<h3 data-preview-name>{{ project.name }}</h3>{% if version %}<span class="wb-pill">{{ version.tag }}</span>{% endif %}</div><p class="wb-muted" data-preview-about>{% if project %}{{ project.summary }}{% endif %}</p><span class="wb-pill wb-go" data-preview-status>{{ project.get_status_display|default:"Active"|lower }}</span></article>
+      {% if project.is_public %}<form class="wb-note" method="post" action="{% url 'site_admin:project_feature' slug=project.slug %}" data-quick data-keep>{% csrf_token %}<input type="hidden" name="next" value="{{ request.path }}"><label class="wb-check"><input type="checkbox" class="wb-switch" role="switch" name="featured" data-switch{% if project.featured %} checked{% endif %}> <span>Show it on the homepage</span></label><noscript><button class="wb-link">Save</button></noscript></form>{% endif %}
+    </section>
     {% if project %}
-      <details class="rounded-2xl border border-rose-200 bg-(--admin-surface) p-4">
-        <summary class="cursor-pointer text-sm font-semibold text-rose-700">Danger zone</summary>
-        <div class="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <p class="text-sm text-(--admin-muted)">Deletes the project and its collected commits. Its posts stay, without a project. This cannot be undone.</p>
-          <form method="post" action="{% url 'site_admin:project_delete' slug=project.slug %}" onsubmit="return confirm('Permanently delete this project?');">{% csrf_token %}<button type="submit" class="rounded-xl border border-rose-300 px-4 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50">Delete permanently</button></form>
-        </div>
-      </details>
+    <section class="wb-card"><div class="wb-top"><h2>Written about it</h2></div>
+      {% for post in written %}<div class="wb-row">{% include "site_admin/_kind_icon.html" with kind=post.kind %}<div class="wb-grow"><h3><a href="{% url 'site_admin:post_edit' slug=post.slug %}">{{ post|admin_post_title }}</a></h3><p class="wb-mono">{{ post.published_on|date:"M j, Y"|default:"draft" }}</p></div></div>{% empty %}<p class="wb-muted">Nothing yet.</p>{% endfor %}
+      <p class="wb-note"><a class="wb-btn wb-ghost wb-sm" href="{% url 'site_admin:post_create' %}?project={{ project.slug }}">Write {% if written %}another{% else %}something{% endif %}</a></p>
+    </section>
+    <section class="wb-card"><h2>Who can see it</h2>
+      <form method="post" action="{% url 'site_admin:project_visibility' slug=project.slug %}">{% csrf_token %}
+      {% if project.is_public %}<p class="wb-note">Everyone. Its name, commits and releases are on your site.</p><p class="wb-note"><button class="wb-btn wb-ghost wb-sm" name="public" value="0" onclick="return confirm('Take it off your site? Its page, commits and releases stop showing.')">Make it private</button></p>
+      {% else %}<p class="wb-note">Only you.</p><details class="wb-note"><summary class="wb-link">Make it public…</summary><p class="wb-note">Everyone will see its name, description, links{% if project.repo_name %}, commit messages{% endif %}, and that its posts belong to it.</p><p class="wb-note"><button class="wb-btn wb-hot wb-sm" name="public" value="1">Yes, make it public</button></p></details>{% endif %}</form>
+    </section>
+    <form method="post" id="repo-logo" action="{% url 'site_admin:project_logo_from_repo' slug=project.slug %}">{% csrf_token %}</form>
+    <form method="post" action="{% url 'site_admin:project_delete' slug=project.slug %}" onsubmit="return confirm('Delete this project and its collected commits? Its posts stay. It can\'t be brought back.')">{% csrf_token %}<button class="wb-link">Delete this project</button></form>
     {% endif %}
   </div>
+</div>
+<script>
+(() => {
+  const form = document.querySelector("[data-project-form]");
+  const part = (name) => document.querySelector(`[data-preview-${name}]`);
+  const { name, description, status, color } = form.elements;
+  const draw = () => {
+    part("name").textContent = name.value;
+    // Close to what the site shows: the text without Markdown's marks.
+    const text = description.value.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*_`#>]/g, "").trim();
+    part("about").textContent = text.length > 200 ? `${text.slice(0, 199)}…` : text;
+    part("status").textContent = status.selectedOptions[0].text.toLowerCase();
+    if (!part("letter")) return;
+    part("letter").textContent = name.value.slice(0, 1).toUpperCase();
+    if (/^#[0-9a-f]{6}$/i.test(color.value)) part("letter").style.background = color.value;
+  };
+  form.addEventListener("input", draw);
+  draw();
+})();
+</script>
 {% endblock %}

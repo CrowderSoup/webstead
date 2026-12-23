@@ -20,7 +20,7 @@ LATELY = 6
 
 
 def goals():
-    return cache(lambda: progress_for(Goal.objects.active()))
+    return cache(lambda: progress_for(Goal.objects.current()))
 
 
 def home_context(settings) -> dict:

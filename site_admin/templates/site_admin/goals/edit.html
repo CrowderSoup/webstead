@@ -1,134 +1,45 @@
 {% extends "site_admin/base.html" %}
-
 {% block title %}{% if goal_id %}Edit goal{% else %}New goal{% endif %}{% endblock %}
-
 {% block content %}
-  <div class="flex flex-col gap-6">
-    <section class="flex flex-wrap items-center justify-between gap-4">
-      <div>
-        <div class="text-sm uppercase tracking-[0.2em] text-(--admin-muted)">Goals</div>
-        <h1 class="text-2xl font-semibold">{% if goal_id %}Edit goal{% else %}New goal{% endif %}</h1>
-      </div>
-      <a
-        href="{% url 'site_admin:goal_list' %}"
-        class="rounded-full border border-(--admin-border) px-4 py-2 text-sm font-semibold text-(--admin-ink) transition hover:bg-(--admin-bg)"
-      >
-        Back to goals
-      </a>
-    </section>
-
-    <form method="post" class="flex flex-col gap-6" data-goal-form>
-      {% csrf_token %}
-      {% if form.errors or formset.total_error_count %}
-        <div class="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-          <p class="font-semibold">The goal needs attention.</p>
-          {{ form.non_field_errors }}
-        </div>
-      {% endif %}
-
-      <section class="rounded-3xl border border-(--admin-border) bg-(--admin-surface) p-6 shadow-xs space-y-5">
-        {% include "site_admin/goals/_field.html" with field=form.title %}
-        <div class="grid gap-4 md:grid-cols-2">
-          {% include "site_admin/goals/_field.html" with field=form.target %}
-          {% include "site_admin/goals/_field.html" with field=form.unit %}
-        </div>
-        <div class="grid gap-4 md:grid-cols-2">
-          {% include "site_admin/goals/_field.html" with field=form.year %}
-          <p class="mt-1 text-xs text-(--admin-muted)">Set a year, or clear it and set both dates.</p>
-          {% include "site_admin/goals/_field.html" with field=form.starts_on %}
-          {% include "site_admin/goals/_field.html" with field=form.ends_on %}
-        </div>
-        {% include "site_admin/goals/_field.html" with field=form.note %}
-      </section>
-
-      <section class="rounded-3xl border border-(--admin-border) bg-(--admin-surface) p-6 shadow-xs space-y-5">
-        {% include "site_admin/goals/_field.html" with field=form.mode %}
-        <div class="space-y-5" data-goal-mode="linked_posts">
-          {% include "site_admin/goals/_field.html" with field=form.tag_text %}
-          {% include "site_admin/goals/_field.html" with field=form.posts_text %}
-        </div>
-        <fieldset data-goal-mode="post_kinds">
-          <legend class="text-xs font-semibold uppercase tracking-wide text-(--admin-muted)">{{ form.kinds.label }}</legend>
-          <div class="mt-3 flex flex-wrap gap-2">
-            {% for option in form.kinds %}
-              <label class="flex items-center gap-2 text-sm">{{ option.tag }} {{ option.choice_label }}</label>
-            {% endfor %}
-          </div>
-          {{ form.kinds.errors }}
-        </fieldset>
-        <div class="grid gap-4 md:grid-cols-2" data-goal-mode="strava_best">
-          {% include "site_admin/goals/_field.html" with field=form.metric %}
-          {% include "site_admin/goals/_field.html" with field=form.activity_types %}
-          <datalist id="sport-type-options">
-            {% for sport_type in sport_types %}<option value="{{ sport_type }}"></option>{% endfor %}
-          </datalist>
-        </div>
-        <div class="space-y-5" data-goal-mode="items">
-          {{ formset.management_form }}
-          {{ formset.non_form_errors }}
-          {% for item_form in formset %}
-            <div class="rounded-2xl border border-(--admin-border) bg-white p-4">
-              {{ item_form.id }}
-              <div class="grid gap-4 md:grid-cols-2">
-                {% include "site_admin/goals/_field.html" with field=item_form.title %}
-                {% include "site_admin/goals/_field.html" with field=item_form.creator %}
-                {% include "site_admin/goals/_field.html" with field=item_form.date %}
-                {% include "site_admin/goals/_field.html" with field=item_form.url %}
-              </div>
-              {% if item_form.instance.pk %}
-                <label class="mt-3 flex items-center gap-2 text-sm text-(--admin-warn)">{{ item_form.DELETE }} Remove this item</label>
-              {% endif %}
-            </div>
-          {% endfor %}
-          <p class="text-xs text-(--admin-muted)">Blank rows are ignored. Save to get more.</p>
-        </div>
-      </section>
-
-      <section class="rounded-3xl border border-(--admin-border) bg-(--admin-surface) p-6 shadow-xs space-y-5">
-        <div class="grid gap-4 md:grid-cols-2">
-          {% include "site_admin/goals/_field.html" with field=form.slug %}
-          {% include "site_admin/goals/_field.html" with field=form.order %}
-        </div>
-        <label class="flex items-center gap-2 text-sm">{{ form.is_active }} Active</label>
-      </section>
-
-      <div class="flex flex-wrap items-center gap-3">
-        <button
-          type="submit"
-          class="rounded-full bg-(--admin-accent) px-5 py-2 text-sm font-semibold text-white transition hover:bg-(--admin-accent-strong)"
-        >
-          Save goal
-        </button>
-      </div>
-    </form>
-
-    {% if goal_id %}
-      <form
-        method="post"
-        action="{% url 'site_admin:goal_delete' goal_id=goal_id %}"
-        onsubmit="return confirm('Permanently delete this goal and its items?');"
-      >
-        {% csrf_token %}
-        <button
-          type="submit"
-          class="rounded-full border border-rose-200 px-3 py-1 text-xs font-semibold text-rose-700 transition hover:bg-rose-50"
-        >
-          Delete goal
-        </button>
-      </form>
-    {% endif %}
-  </div>
-  <script>
-    (() => {
-      const form = document.querySelector("[data-goal-form]");
-      const mode = form.querySelector("[name='mode']");
-      const show = () => {
-        form.querySelectorAll("[data-goal-mode]").forEach((section) => {
-          section.hidden = section.dataset.goalMode !== mode.value;
-        });
-      };
-      mode.addEventListener("change", show);
-      show();
-    })();
-  </script>
+<header class="wb-head"><p><a class="wb-link" href="{% url 'site_admin:goal_list' %}">← Goals</a></p><h1>{% if goal_id %}{{ form.instance.title }}{% else %}New goal{% endif %}</h1></header>
+<form method="post" class="wb-stack wb-narrow" data-goal-form data-dirty>
+  {% csrf_token %}
+  {% if form.errors or formset.total_error_count %}<div class="wb-problems" role="alert"><b>Nothing was saved yet.</b> Fix what's marked below.{{ form.non_field_errors }}</div>{% endif %}
+  <section class="wb-card">
+    <h2>How does it count?</h2>
+    <div class="wb-choices">{% for option in form.mode %}<label class="wb-choice">{{ option.tag }}<span><b>{{ option.choice_label }}</b><small class="wb-muted">{% if option.data.value == "linked_posts" %}Hikes, recipes, repairs. You say which ones count, or give them all a tag.{% elif option.data.value == "post_kinds" %}Articles, photos and so on. Each one counts by itself.{% elif option.data.value == "items" %}Books, films, concerts. You add each one here.{% else %}The furthest you've gone, the longest time or the biggest climb. It updates itself.{% endif %}</small></span></label>{% endfor %}</div>
+    {{ form.mode.errors }}
+  </section>
+  <section class="wb-card wb-fields">
+    {% include "site_admin/_field.html" with field=form.title label="What do you want to do?" wide=True %}
+    {% include "site_admin/_field.html" with field=form.target label="How many" %}
+    {% include "site_admin/_field.html" with field=form.unit label="Of what" %}
+    <div class="wb-wide wb-fields wb-tight" data-goal-mode="strava_best">{% include "site_admin/_field.html" with field=form.metric label="Measure" %}{% include "site_admin/_field.html" with field=form.activity_types %}<datalist id="sport-type-options">{% for sport_type in sport_types %}<option value="{{ sport_type }}"></option>{% endfor %}</datalist></div>
+    <fieldset class="wb-wide" data-goal-mode="post_kinds"><legend class="wb-label">Which kinds count</legend><div class="wb-chips wb-pick">{% for option in form.kinds %}<label class="wb-chip">{{ option.tag }} {{ option.choice_label|lower }}</label>{% endfor %}</div>{{ form.kinds.errors }}</fieldset>
+    <div class="wb-wide wb-stack" data-goal-mode="linked_posts">{% include "site_admin/_field.html" with field=form.tag_text %}{% include "site_admin/_field.html" with field=form.posts_text label="Posts you picked" %}</div>
+    {% include "site_admin/_field.html" with field=form.note label="A note about it" wide=True %}
+  </section>
+  <section class="wb-card" data-goal-mode="items">
+    <h2>Logged so far</h2>{{ formset.management_form }}{{ formset.non_form_errors }}
+    {% for item_form in formset %}<div class="wb-item">{{ item_form.id }}
+      {% include "site_admin/_field.html" with field=item_form.title %}{% include "site_admin/_field.html" with field=item_form.creator label="Who made it" %}{% include "site_admin/_field.html" with field=item_form.date %}{% include "site_admin/_field.html" with field=item_form.url %}
+      {% if item_form.instance.pk %}<label class="wb-check">{{ item_form.DELETE }} Remove</label>{% endif %}
+    </div>{% endfor %}
+  </section>
+  <details class="wb-card"{% if form.starts_on.value or form.errors %} open{% endif %}><summary><b>When, order and address</b></summary><div class="wb-fields wb-detail-body">
+    {% include "site_admin/_field.html" with field=form.year %}<p class="wb-muted">Set a year, or clear it and give both dates.</p>
+    {% include "site_admin/_field.html" with field=form.starts_on %}{% include "site_admin/_field.html" with field=form.ends_on %}
+    {% include "site_admin/_field.html" with field=form.order %}{% include "site_admin/_field.html" with field=form.slug label="Short name" %}
+  </div></details>
+  <div class="wb-bar"><label class="wb-check">{{ form.is_active }} <span>Show it on your site</span></label><span class="wb-space"></span><button class="wb-btn wb-hot">Save goal</button></div>
+</form>
+{% if goal_id %}<form class="wb-narrow wb-note" method="post" action="{% url 'site_admin:goal_delete' goal_id=goal_id %}" onsubmit="return confirm('Delete this goal and what you logged for it? It can\'t be brought back.')">{% csrf_token %}<button class="wb-link">Delete this goal</button></form>{% endif %}
+<script>
+(() => {
+  const form = document.querySelector("[data-goal-form]");
+  const show = () => form.querySelectorAll("[data-goal-mode]").forEach((part) => { part.hidden = part.dataset.goalMode !== form.elements.mode.value; });
+  form.addEventListener("change", show);
+  show();
+})();
+</script>
 {% endblock %}

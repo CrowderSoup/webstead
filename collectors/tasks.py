@@ -4,9 +4,10 @@ from datetime import datetime
 from celery import shared_task
 from django.db import close_old_connections
 
-from projects.models import ForgeCommit
+from projects.models import ForgeCommit, Project
 
 from .forge.api import ForgeAPIError
+from .forge.backfill import backfill_project
 from .forge.commits import collect_push
 from .forge.digests import last_finished_week, write_digests
 from .forge.releases import collect_release_event, record_tag, remove_tag
@@ -53,6 +54,26 @@ def write_weekly_digests() -> None:
             if free:
                 with CollectorState.run("forge-digests"):
                     write_digests(last_finished_week())
+    finally:
+        close_old_connections()
+
+
+@shared_task(bind=True, max_retries=5)
+def collect_history(self, project_id: int) -> None:
+    """Collect everything a public project's repo has so far. Safe to run again."""
+    close_old_connections()
+    try:
+        project = Project.objects.public().exclude(repo_name="").filter(pk=project_id).first()
+        if project is None:
+            return
+        with only_one(f"forge-history-{project_id}", seconds=1800) as free:
+            if free:
+                with CollectorState.run("forge-history"):
+                    backfill_project(project)
+    except ForgeAPIError as exc:
+        if exc.retriable and self.request.retries < self.max_retries:
+            raise self.retry(exc=exc, countdown=10 * 60 * 2**self.request.retries)
+        logger.warning("collect_history: %s", exc)
     finally:
         close_old_connections()
 

@@ -65,6 +65,16 @@
     const empty = list?.querySelector("[data-empty]");
     if (empty) empty.hidden = [...list.querySelectorAll(".wb-row")].some((row) => !row.hidden);
   };
+  // A form with data-refresh="#card" gets that part of the page again, as it is now.
+  const refresh = async (selector) => {
+    if (!selector) return;
+    const page = new DOMParser().parseFromString(await (await fetch(location.href)).text(), "text/html");
+    const [old, fresh] = [document.querySelector(selector), page.querySelector(selector)];
+    if (!old || !fresh) return location.reload();
+    const { name } = old.contains(document.activeElement) ? document.activeElement : {};
+    old.replaceWith(fresh);
+    (name && fresh.querySelector(`input[name="${name}"]:not([type=hidden])`))?.focus();
+  };
   const broken = () => pushToast({ level: "error", text: "That didn't go through. Check your connection and try again." });
   document.addEventListener("submit", async (event) => {
     const form = event.target.closest("form[data-quick]");
@@ -76,13 +86,18 @@
     const tell = (name, answer) => form.dispatchEvent(new CustomEvent(name, { bubbles: true, detail: answer }));
     try {
       const answer = await send(form.getAttribute("action") || location.href, new FormData(form, event.submitter));
-      if (!answer.ok) return pushToast(answer);
+      if (!answer.ok) {
+        tell("quick:failed", answer);
+        return pushToast(answer);
+      }
       const { undo } = answer;
-      if (row) row.hidden = true;
+      const stays = "keep" in form.dataset;
+      if (row && !stays) row.hidden = true;
       if ("quickReset" in form.dataset) form.reset();
       showEmpty(row?.closest("[data-list]"));
       countWaiting(answer);
       tell("quick:done", answer);
+      refresh(form.dataset.refresh);
       pushToast({
         ...answer,
         undo: undo && (async () => {
@@ -95,17 +110,109 @@
             showEmpty(row?.closest("[data-list]"));
             countWaiting(back);
             tell("quick:undone", back);
+            refresh(form.dataset.refresh);
           } catch {
             broken();
           }
         }),
       });
     } catch {
+      tell("quick:failed");
       broken();
     } finally {
       delete form.dataset.busy;
     }
   });
+
+  // A switch saves itself, and goes back if that fails
+  document.addEventListener("change", (event) => event.target.matches("[data-switch]") && event.target.form.requestSubmit());
+  document.addEventListener("quick:failed", (event) => {
+    const box = event.target.querySelector("[data-switch]");
+    if (box) box.checked = !box.checked;
+  });
+
+  // Long forms: a bar to save with once something changed, and a warning before losing it
+  document.querySelectorAll("form[data-dirty]").forEach((form) => {
+    const bar = form.querySelector("[data-dirty-bar]");
+    let dirty = Boolean(form.querySelector(".wb-problems"));
+    const show = () => bar && (bar.hidden = !dirty);
+    const touch = () => {
+      dirty = true;
+      show();
+    };
+    form.addEventListener("input", touch);
+    form.addEventListener("change", touch);
+    form.addEventListener("submit", () => (dirty = false));
+    window.addEventListener("beforeunload", (event) => dirty && event.preventDefault());
+    show();
+  });
+
+  // A list put in order by dragging its handles, or with the arrow keys on one
+  document.querySelectorAll("[data-sort]").forEach((list) => {
+    let held = null;
+    let before = "";
+    const rows = () => [...list.querySelectorAll("[data-sort-id]")];
+    const order = () => rows().map((row) => row.dataset.sortId).join(",");
+    const save = async () => {
+      if (order() === before) return;
+      const data = new FormData();
+      data.set("order", order());
+      try {
+        pushToast(await send(list.dataset.sort, data));
+      } catch {
+        broken();
+      }
+    };
+    list.addEventListener("pointerdown", (event) => {
+      const handle = event.target.closest("[data-handle]");
+      if (!handle) return;
+      event.preventDefault();
+      handle.focus();
+      held = handle.closest("[data-sort-id]");
+      before = order();
+      held.classList.add("wb-held");
+    });
+    document.addEventListener("pointermove", (event) => {
+      if (!held) return;
+      const over = rows().find((row) => {
+        const box = row.getBoundingClientRect();
+        return !row.hidden && event.clientY >= box.top && event.clientY < box.bottom;
+      });
+      if (!over || over === held) return;
+      const all = rows();
+      over[all.indexOf(over) > all.indexOf(held) ? "after" : "before"](held);
+    });
+    const drop = () => {
+      if (!held) return;
+      held.classList.remove("wb-held");
+      held = null;
+      save();
+    };
+    document.addEventListener("pointerup", drop);
+    document.addEventListener("pointercancel", drop);
+    list.addEventListener("keydown", (event) => {
+      const row = event.target.closest("[data-handle]") && event.target.closest("[data-sort-id]");
+      if (!row || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+      event.preventDefault();
+      before = order();
+      const shown = rows().filter((other) => !other.hidden);
+      const next = shown[shown.indexOf(row) + (event.key === "ArrowUp" ? -1 : 1)];
+      if (!next) return;
+      next[event.key === "ArrowUp" ? "before" : "after"](row);
+      event.target.focus();
+      save();
+    });
+  });
+
+  // Chips that show only some of a list
+  document.querySelectorAll("[data-pick]").forEach((chip) =>
+    chip.addEventListener("click", () => {
+      chip.parentElement.querySelectorAll("[data-pick]").forEach((other) => other.setAttribute("aria-pressed", other === chip));
+      document.querySelectorAll("[data-group]").forEach((row) => {
+        row.hidden = Boolean(chip.dataset.pick) && row.dataset.group !== chip.dataset.pick;
+      });
+    }),
+  );
 
   // Photos on a quick note each get a description
   document.querySelectorAll("[data-photo-input]").forEach((photos) => {

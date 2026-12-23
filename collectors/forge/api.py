@@ -3,6 +3,7 @@
 Both work without a token for public repos. Error messages end up in the admin,
 so they never include headers, response bodies or query strings.
 """
+import base64
 import json
 import re
 from datetime import datetime, timezone as dt_timezone
@@ -21,6 +22,10 @@ from ..text import clean_text, http_url, parse_date
 TIMEOUT = 15
 MAX_RESPONSE_BYTES = 20 * 1024 * 1024
 MAX_PAGES = 1000
+MAX_LOGO_BYTES = 1024 * 1024  # a page shows many at once
+LOGO_NAMES = ["logo", "icon", "favicon"]
+LOGO_TYPES = ["svg", "png", "webp"]
+LOGO = re.compile(rf"(?:^|/)(?P<name>{'|'.join(LOGO_NAMES)})\.(?P<type>{'|'.join(LOGO_TYPES)})$", re.IGNORECASE)
 SHA = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 
 
@@ -100,6 +105,38 @@ class Client:
 
     def repo(self, name) -> dict:
         return repo_data(self._get(f"/repos/{name}"))
+
+    def about(self, name) -> dict:
+        """``repo`` plus what its page says about it, to fill in a new project."""
+        repo = self._get(f"/repos/{name}")
+        return {
+            **repo_data(repo),
+            "title": clean_text(repo.get("name"), 255),
+            "description": clean_text(repo.get("description"), 1000).strip(),
+            "homepage": http_url(repo.get("homepage") or repo.get("website")),
+            "language": clean_text(repo.get("language"), 40).strip(),
+            "created_at": parse_date(repo.get("created_at")),
+        }
+
+    def logo(self, name, ref) -> tuple[str, bytes] | None:
+        """The repo's logo as (file name, contents), or None if no file looks like one."""
+        tree = self._get(f"/repos/{name}/git/trees/{quote(ref, safe='')}", {"recursive": "1"}).get("tree") or []
+        found = [
+            (LOGO_NAMES.index(match["name"].lower()), LOGO_TYPES.index(match["type"].lower()), item["path"].count("/"), item)
+            for item in tree
+            if item.get("type") == "blob"
+            and (match := LOGO.search(str(item.get("path"))))
+            and 0 < (item.get("size") or 1) <= MAX_LOGO_BYTES
+        ]
+        if not found:
+            return None
+        item = min(found, key=lambda entry: entry[:3])[3]
+        blob = self._get(f"/repos/{name}/git/blobs/{quote(str(item['sha']), safe='')}")
+        try:
+            contents = base64.b64decode(blob["content"])
+        except (KeyError, TypeError, ValueError):
+            raise ForgeAPIError(f"{self.label} sent an unexpected answer.") from None
+        return (item["path"].rsplit("/", 1)[-1], contents) if len(contents) <= MAX_LOGO_BYTES else None
 
     def commit_pages(self, name, ref, *, since=None, page=1):
         """Pages of the commits reachable from ``ref``, newest first, as (page number, commits)."""
