@@ -132,16 +132,16 @@ class RedirectTests(SiteTestCase):
     def test_suggests_pages_that_moved_and_leaves_out_probes(self):
         Page.objects.create(title="About us", slug="about-us", content="x", published_on=timezone.now(), author=self.staff)
         Redirect.objects.create(from_path="/done/", to_path="/")
-        for path in ("/.env", "/wp-login.php", "/api/.env", "/done", "/page/about-us"):
+        for path in ("/.env", "/wp-login.php", "/phpinfo", "/old", "/page/x.php", "/done", "/page/about-us"):
             self.missing(path, people=5)
         self.missing("/about-us.html", people=4)
         self.missing("/index.xml", people=3)
-        self.missing("/gone/")
-        self.missing("/once/", people=1)
-        self.missing("/crawled/", is_suspected_bot=True)
+        self.missing("/page/gone/")
+        self.missing("/page/once/", people=1)
+        self.missing("/page/crawled/", is_suspected_bot=True)
         rows = self.client.get(self.url).context["missing"]
         self.assertEqual([(row["path"], row["guess"]) for row in rows], [
-            ("/about-us.html", "/page/about-us/"), ("/index.xml", "/blog/feed/"), ("/gone/", ""),
+            ("/about-us.html", "/page/about-us/"), ("/index.xml", "/blog/feed/"), ("/page/gone/", ""),
         ])
 
     def test_add_edit_remove_and_undo(self):
