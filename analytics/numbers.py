@@ -2,12 +2,14 @@
 
 import difflib
 import re
-from collections import Counter
-from datetime import timedelta
+from collections import Counter, defaultdict
+from datetime import datetime, time, timedelta
+from functools import cache
 from statistics import median
 from urllib.parse import urlsplit
 
 from django.db.models import Count, Min, Q
+from django.db.models.functions import TruncDate
 from django.urls import reverse
 from django.utils import timezone
 
@@ -16,20 +18,16 @@ from core.models import MenuItem, Page, Redirect
 from core.theme_pages import page_urls, url_for_page
 from projects.models import Project
 
-from .models import Visit
-from .reports import daily_counts
+from .models import EXCLUDED_PATH_PREFIXES, Visit
 
 # Addresses that answer, but that nobody reads.
-NOT_PAGES = (
+NOT_PAGES = re.compile(
     r"^/(blog/feed|blog/tags/|indieauth|micropub|microsub|webmention|\.well-known|robots\.txt|sitemap|healthz"
     r"|favicon|llms\.txt|static/|media/|mastodon/|strava/|webhooks/)|/(comment|delete)/?$"
 )
-# What scanners look for. Everything else that is missing may be a page that moved.
-PROBE = re.compile(
-    r"/[._~]|/(wp|cgi|xmlrpc|vendor|actuator|api|ipfs|admin|login|graphql|console|backup|config|phpmyadmin|server-status)\b"
-    r"|\.(?!html?$|xml$|rss$|atom$)[\w~]+$|[^\w/.%-]",
-    re.I,
-)
+# Where pages have lived, here or on the kind of blog a site moves from. Scanners try
+# every other word there is, so anything else has to match a page by name.
+PAGE_LIKE = re.compile(r"^/(page|blog|posts?|articles?|notes|projects|tags?|categor(y|ies)|(19|20)\d\d)/[\w/%-]+(\.html?)?$", re.I)
 SEARCH = re.compile(r"(^|\.)(google|bing|duckduckgo|yahoo|ecosia|startpage|qwant|kagi|baidu|yandex)\.")
 SITES = {
     "t.co": "X", "x.com": "X", "twitter.com": "X", "bsky.app": "Bluesky", "go.bsky.app": "Bluesky",
@@ -40,47 +38,54 @@ SITES = {
 SHOWN = 6
 
 
-def read_pages(since, until):
-    """Pages people opened. Feeds, sign-ins and other machinery don't count."""
-    return (
-        Visit.objects.tracked().between(since, until).humans()
-        .filter(Q(response_status_code=200) | Q(response_status_code=None))
-        .exclude(path__regex=NOT_PAGES)
-    )
-
-
 def report(days, *, own_hosts=()):
     until = timezone.localdate()
     since = until - timedelta(days=days - 1)
-    visits = read_pages(since, until)
-    daily = daily_counts(visits, since, until)
-    total = sum(count for _day, count in daily)
+    before = since - timedelta(days=days)
+    daily = {since + timedelta(days=number): 0 for number in range(days)}
+    earlier, paths, sources, countries = 0, defaultdict(Counter), Counter(), Counter()
+    is_page = cache(lambda path: not NOT_PAGES.search(path) and not path.startswith(EXCLUDED_PATH_PREFIXES))
+    for day, path, referrer, country, count in _visits(before):
+        if not is_page(path):
+            continue
+        if day not in daily:
+            earlier += count
+            continue
+        daily[day] += count
+        paths[day][path.rstrip("/") + "/"] += count
+        sources[referrer] += count
+        countries[country] += count
+    del countries[""]
+    first = Visit.objects.aggregate(first=Min("started_at"))["first"]
+    total = sum(daily.values())
     return {
         "total": total,
         "since": since,
         "until": until,
-        "change": _change(total, since, days),
-        "bars": _bars(daily),
-        "peak": _peak(daily, visits),
-        "pages": _rows(_by_page(visits), names=titles),
-        "sources": _rows(_by_source(visits, own_hosts)),
-        "countries": _rows(Counter(dict(_count(visits.exclude(country=""), "country")))),
-        "bots": Visit.objects.tracked().between(since, until).filter(is_suspected_bot=True).count(),
+        # On the same number of days before, if those are still kept
+        "change": round((total - earlier) / earlier * 100) if earlier and timezone.localtime(first).date() <= before else None,
+        "bars": _bars(list(daily.items())),
+        "peak": _peak(daily, paths),
+        "pages": _rows(sum(paths.values(), Counter()), names=titles),
+        "sources": _rows(_by_source(sources, own_hosts)),
+        "countries": _rows(countries),
+        "bots": Visit.objects.filter(started_at__gte=_midnight(since), is_suspected_bot=True).count(),
     }
 
 
-def _count(visits, field):
-    return visits.order_by().values_list(field).annotate(count=Count("pk"))
+def _midnight(day):
+    return timezone.make_aware(datetime.combine(day, time.min))
 
 
-def _change(total, since, days):
-    """Percent up or down on the same number of days before, if those are still kept."""
-    before = since - timedelta(days=days)
-    first = Visit.objects.aggregate(first=Min("started_at"))["first"]
-    if first is None or timezone.localtime(first).date() > before:
-        return None
-    earlier = read_pages(before, since - timedelta(days=1)).count()
-    return round((total - earlier) / earlier * 100) if earlier else None
+def _visits(since):
+    """(day, path, referrer, country, count) for what people opened. One pass over a big
+    table: sorting out which paths are pages is much faster here than in the database."""
+    return (
+        Visit.objects.humans()
+        .filter(Q(response_status_code=200) | Q(response_status_code=None), started_at__gte=_midnight(since))
+        .order_by().annotate(day=TruncDate("started_at"))
+        .values_list("day", "path", "referrer", "country").annotate(count=Count("pk"))
+    )
 
 
 def _bars(daily):
@@ -94,27 +99,20 @@ def _bars(daily):
     return bars
 
 
-def _peak(daily, visits):
+def _peak(daily, paths):
     """The day that stands out, and what people came for."""
-    day, count = max(daily, key=lambda row: row[1])
-    if count < 20 or count < 2 * median(number for _day, number in daily):
+    day, count = max(daily.items(), key=lambda row: row[1])
+    if count < 20 or count < 2 * median(daily.values()):
         return None
-    (path, _count_there), = _by_page(visits.filter(started_at__date=day)).most_common(1)
+    ((path, _count),) = paths[day].most_common(1)
     return {"day": day, "count": count, "page": titles([path])[path]}
 
 
-def _by_page(visits):
-    pages = Counter()
-    for path, count in _count(visits, "path"):
-        pages[path.rstrip("/") + "/"] += count
-    return pages
-
-
-def _by_source(visits, own_hosts):
+def _by_source(referrers, own_hosts):
     """Where people came from. Going from one page of the site to the next isn't arriving."""
     own = {host.removeprefix("www.") for host in own_hosts if host}
     sources = Counter()
-    for referrer, count in _count(visits, "referrer"):
+    for referrer, count in referrers.items():
         if not referrer:
             sources["Directly"] += count
             continue
@@ -165,7 +163,7 @@ def destinations():
 
 
 def missing_pages(limit=5, days=30):
-    """Addresses that several people asked for and that look like a page, most wanted
+    """Addresses that several people asked for and that look like a page of this site, most wanted
     first, each with a guess at where it went."""
     since = timezone.now() - timedelta(days=days)
     wanted = (
@@ -180,24 +178,30 @@ def missing_pages(limit=5, days=30):
     fixed = {url.rstrip("/") for url in known} | {
         path.rstrip("/") for path in Redirect.objects.values_list("from_path", flat=True)
     }
+    by_slug = {url.rstrip("/").rsplit("/", 1)[-1]: url for url in known if url.startswith("/") and url != "/"}
     rows = []
     for row in wanted.iterator():
         path = row["path"]
-        if PROBE.search(path) or path.rstrip("/") in fixed:
+        if path.rstrip("/") in fixed:
             continue
-        rows.append({**row, "guess": _guess(path, known)})
+        page_like = bool(PAGE_LIKE.search(path))
+        guess = _guess(path, by_slug, close=page_like)
+        if not guess and not page_like:
+            continue
+        rows.append({**row, "guess": guess})
         if len(rows) == limit:
             break
     return rows
 
 
-def _guess(path, known):
-    if re.search(r"\b(feed|rss|atom|index\.xml)\b", path):
+def _guess(path, by_slug, *, close):
+    if re.search(r"^/([\w-]+/)?(feed|rss|atom|index)(\.xml|\.rss|/)?$", path):
         return reverse("posts_feed")
-    by_slug = {url.rstrip("/").rsplit("/", 1)[-1]: url for url in known if url.startswith("/") and url != "/"}
-    slug = re.sub(r"\.\w+$", "", path.rstrip("/").rsplit("/", 1)[-1]).lower()
-    close = difflib.get_close_matches(slug, by_slug, n=1, cutoff=0.8)
-    return by_slug[close[0]] if close else ""
+    slug = re.sub(r"\.html?$", "", path.rstrip("/").rsplit("/", 1)[-1]).lower()
+    if slug in by_slug or not close:
+        return by_slug.get(slug, "")
+    found = difflib.get_close_matches(slug, by_slug, n=1, cutoff=0.8)
+    return by_slug[found[0]] if found else ""
 
 
 def broken_pages(hours=24):

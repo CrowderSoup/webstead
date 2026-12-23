@@ -4,56 +4,18 @@
     {% include "site_admin/_head.html" %}
     <title>Sign in · {{ settings.title }}</title>
   </head>
-  <body class="min-h-screen bg-(--admin-bg) text-(--admin-ink)">
-    <main class="mx-auto flex min-h-screen w-full max-w-5xl items-center px-4 py-12">
-      <div class="grid w-full gap-8 rounded-3xl border border-(--admin-border) bg-(--admin-surface) p-8 shadow-xs lg:grid-cols-[1.2fr,1fr]">
-        <section class="space-y-4">
-          <p class="text-xs uppercase tracking-[0.3em] text-(--admin-muted)">
-            Site Admin
-          </p>
-          <h1 class="text-3xl font-semibold leading-tight">
-            Sign in to manage your site.
-          </h1>
-          <p class="text-sm text-(--admin-muted)">
-            Use your staff credentials to access pages, posts, and site settings.
-          </p>
-        </section>
-        <section>
-          <form method="post" class="wb-login space-y-5">
-            {% csrf_token %}
-            <input type="hidden" name="next" value="{{ next }}" />
-            {% if form.non_field_errors %}
-              {{ form.non_field_errors }}
-            {% endif %}
-            <div>
-              <label
-                for="{{ form.username.id_for_label }}"
-                class="text-sm font-medium text-(--admin-muted)"
-              >
-                Username
-              </label>
-              {{ form.username }}
-              {{ form.username.errors }}
-            </div>
-            <div>
-              <label
-                for="{{ form.password.id_for_label }}"
-                class="text-sm font-medium text-(--admin-muted)"
-              >
-                Password
-              </label>
-              {{ form.password }}
-              {{ form.password.errors }}
-            </div>
-            <button
-              type="submit"
-              class="inline-flex w-full items-center justify-center rounded-full bg-(--admin-accent) px-4 py-2 text-sm font-semibold text-white transition hover:bg-(--admin-accent-strong)"
-            >
-              Sign in
-            </button>
-          </form>
-        </section>
-      </div>
+  <body>
+    <main class="wb-login">
+      <form method="post" class="wb-card wb-stack">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ next }}">
+        <h1>Sign in</h1>
+        <p class="wb-muted">to look after {{ settings.title|default:"your site" }}</p>
+        {{ form.non_field_errors }}
+        {% include "site_admin/_field.html" with field=form.username %}
+        {% include "site_admin/_field.html" with field=form.password %}
+        <button class="wb-btn wb-hot">Sign in</button>
+      </form>
     </main>
   </body>
 </html>

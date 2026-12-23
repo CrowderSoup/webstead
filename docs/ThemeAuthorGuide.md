@@ -29,7 +29,7 @@ If something affects how data is fetched, stored, or processed, it does not belo
 
 A theme has a published revision, which visitors see when the theme is active, and at most one draft.
 
-1. Save changes to the draft, by asking Claude or by uploading a zip in **Settings → Themes**. The whole theme is checked first. When something is wrong nothing is saved, and the message names the file and line.
+1. Save changes to the draft, by asking Claude or by uploading a zip in **Site → Theme**. The whole theme is checked first. When something is wrong nothing is saved, and the message names the file and line.
 2. Open the preview link. Each save makes a new link.
 3. Publish. If the theme is active, visitors see it on their next page.
 4. If it was a mistake, go back to an earlier revision, from the same page or with `revert_theme`.
@@ -143,7 +143,7 @@ Provided by the `core.context_processors.site_configuration` context processor:
 - `menu_items` — queryset of `MenuItem` objects for the main menu, or `None`
 - `footer_menu_items` — queryset of `MenuItem` objects for the footer menu, or `None`
 - `feed_url` — absolute URL to the posts RSS feed, or `None`
-- `home_feed_mode` — `"home"` or `"blog"` (from Site settings)
+- `home_feed_mode` — `"home"` or `"blog"` (from **Site** in the admin)
 - `posts_index_url` — absolute URL to the posts listing (`/stream/` when the theme has it, the homepage when `home_feed_mode` is `"home"`, otherwise `/blog/`)
 - `theme_pages` — URLs of the [pages your theme switches on](#pages-your-theme-switches-on), by name
 - `live_commit` — the newest commit of a public project (`project`, `subject`, `url`, `authored_at`), or `None`
@@ -352,7 +352,7 @@ The posts listing template lives at `blog/posts.html`.
 - `post_kinds` — list of `(value, label)` tuples for the post kinds to offer as filters. Hidden kinds are left out, and so are `release` and `digest` until the site has one
 - `selected_kinds` — list of currently filtered kind strings
 - `selected_tags` — list of currently filtered tag strings
-- `default_kinds` — list of kind strings active when no filter is applied (the kinds placed in the main feed in Site settings; `article`, `note`, `photo`, and `release` on a new site)
+- `default_kinds` — list of kind strings active when no filter is applied (the kinds placed in the main feed under **Site** in the admin; `article`, `note`, `photo`, and `release` on a new site)
 - `filter_query` — URL-encoded query string for pagination links
 - `feed_filter_query` — URL-encoded query string for the RSS feed link. Without a query, the feed is the main feed kinds only; it accepts `kind`, `tag`, and `all=1` (every kind that isn't hidden), and always stops at 50 items
 - `has_active_filters` — boolean; `True` when any filter is applied
@@ -403,7 +403,7 @@ Always available:
 
 Each of these is looked up only when a template uses it. `get_theme_contract` (MCP) lists their fields.
 
-When `home_feed_mode` is `"home"` (set in Site settings), the full posts listing context is also merged into the index context. This means all variables from the Posts Listing context above are available in `core/index.html` as well. Use this to build a single-page feed layout. When it is `"blog"`, those variables are missing, so list `recent_posts` instead.
+When `home_feed_mode` is `"home"` (set under **Site** in the admin), the full posts listing context is also merged into the index context. This means all variables from the Posts Listing context above are available in `core/index.html` as well. Use this to build a single-page feed layout. When it is `"blog"`, those variables are missing, so list `recent_posts` instead.
 
 ---
 

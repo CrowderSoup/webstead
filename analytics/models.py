@@ -69,12 +69,6 @@ class UserAgentIgnore(models.Model):
         deleted, _ = Visit.objects.filter(user_agent=user_agent).delete()
         return created, deleted
 
-    @classmethod
-    def ignored_among(cls, user_agents) -> set[str]:
-        return set(
-            cls.objects.filter(user_agent__in=list(user_agents)).values_list("user_agent", flat=True)
-        )
-
 
 class UserAgentBotRule(models.Model):
     pattern = models.TextField(blank=True, default="")

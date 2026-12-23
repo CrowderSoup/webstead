@@ -198,16 +198,7 @@
         const titleField = parentForm.querySelector("[name='title']");
         const contentField = parentForm.querySelector("textarea[name='content']");
         const title = titleField ? titleField.value : "";
-        let content = "";
-        if (contentField) {
-          const container = contentField.closest(".EasyMDEContainer");
-          if (container) {
-            const cm = container.querySelector(".CodeMirror");
-            content = cm && cm.CodeMirror ? cm.CodeMirror.getValue() : contentField.value;
-          } else {
-            content = contentField.value;
-          }
-        }
+        const content = contentField ? contentField.value : "";
 
         suggestBtn.disabled = true;
         suggestBtn.textContent = "Suggesting\u2026";
